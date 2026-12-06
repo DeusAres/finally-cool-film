@@ -14,6 +14,8 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.63**: **Grana di default 2.2×** (era 3.1×, la Gold misurata): Azzera la riporta a 2.2×. La scala resta quella:
+  3.1× è sempre la Gold 200 misurata.
 - **v4.62**: **Icona**: favicon e icona per la schermata Home (iOS) dal rullino mascotte, in pixel art
   (scripts/icons/make_icons.py le genera da web/lib/rullino.js).
 - **v4.61**: **Preset**: nuova tab Preset. In alto un campo per il nome e Salva (salva l'attuale), sotto l'elenco

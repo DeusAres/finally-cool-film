@@ -55,9 +55,9 @@ export const labModel = (u, model) => (u.labBright === 0 ? model
 export const HS_UM = 12, HS_MAX = 1.0, HS_T0 = 0.03, HS_T1 = 0.08;
 
 // v4: the film alone. Pre-film modifiers that are not the film (Texture, the lens) start at 0, the user can still add them;
-// grain and halation are the film's own and start (and reset, Azzera) at its values: Grana at the measured Gold 200 strength
-// (the v3 default 2.5× is ~80 % of the full-frame Gold scans, README v3.32), Halation at the stock's antihalation (1).
-export const V4_FILM = { grain: 3.1, halation: 1 };
+// grain and halation are the film's own and start (and reset, Azzera) at its values: Grana 2.2× (user 2026-12-06; ~71 % of
+// the measured Gold 200 strength, 3.1×: V4_GRAIN_SCALE's unit), Halation at the stock's antihalation (1).
+export const V4_FILM = { grain: 2.2, halation: 1 };
 
 // v4 DIR couplers (film stage): inter-image inhibition, same layer and between layers, 0.6 / 0.6 -> 1.0 / 1.0. Measured against
 // real Gold 200 (eval/gold200, eval/V4.md): the film's chroma on the same registered pixels, 0.84 / 0.88 -> 0.91 / 0.97 of the
@@ -317,5 +317,5 @@ export const V4_GRAIN = {
   scan_noise: 0.005, scan_noise_slope: 0.6, scan_noise_chroma: 0.15,   // scan_noise per 10 um pixel
 };
 
-export const V4_GRAIN_SCALE = 1.547;   // Grana's slider unit for this grain: the fitted amount (4.60: 3.12) at the default Grana (V4_FILM)
+export const V4_GRAIN_SCALE = 1.547;   // Grana's slider unit for this grain: the fitted amount (4.60: 3.12) at Grana 3.1× (the default until 4.63)
 export const GRAIN_UNIT = 0.65;   // slider 1× -> engine amount (= old slider 0.25 / old default 0.4)
