@@ -11,8 +11,8 @@ const BASE = path.join(__dirname, '..', '..', '..', 'eval', 'check', 'sliders_ba
 const DIRECTION = [
   ['labD', 4, 'frontier', 'L', +1],            // Densità +: a brighter print
   ['labGrad', 3, 'frontier', 'spread', +1],    // Gradazione Hard: more contrast (p95 - p5)
-  ['labHi', -1, 'frontier', 'p95', -1],        // Tono luci Soft: lights held down
-  ['labLo', -1, 'frontier', 'p5', +1],         // Tono ombre Soft: lifted blacks
+  ['labHi', -5, 'frontier', 'p95', -1],        // Tono luci Soft 5 (the old Soft): lights held down
+  ['labLo', -5, 'frontier', 'p5', +1],         // Tono ombre Soft 5 (the old Soft): lifted blacks
   ['labSat', 6, 'frontier', 'C', +1],          // Saturazione +
   ['labBright', 4, 'frontier', 'C', +1],       // Bright +: primaries more saturated
   ['htHi', 5, 'frontier', 'p95', -1],          // Hyper Tone luci: lights recovered (darker)

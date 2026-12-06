@@ -35,14 +35,18 @@ export const GRAD_C = [-0.383, -0.271, -0.145, 0, 0.074, 0.157, 0.25, 0.34, 0.43
 // frontier.rs HIGHLIGHT_UP; Soft, 4.56: a softer curve above mid grey, lights lower and more separation in the top stops, see
 // frontier.rs SOFT_FULL); the frame's brightness is Densità's (the negative as a whole, the shoulder keeps the whites' detail);
 // black lift +-0.15 of black_lift_max (Soft: lifted blacks; Hard: deeper, the darkest tones clip).
-export const TONE_HI = 0.5, TONE_LO = 0.15, TONE_NAMES = ['Soft', 'Standard', 'Hard'];
+// 4.66 (user 2026-12-06: "staccano troppo tra poco e tanto, almeno 10 punti tra -5 e 5"): TONE_STEPS steps each way up to the
+// same full level (Soft 5 / Hard 5 = the old Soft / Hard); the engine's keys are continuous (frontier.rs: highlight in -1..1,
+// monotone; black_lift linear), so each step is a fifth of the old one. Presets saved before store +-1 (presets.js migrates).
+export const TONE_HI = 0.5, TONE_LO = 0.15, TONE_STEPS = 5;
+export const toneName = (v) => (v ? `${v < 0 ? 'Soft' : 'Hard'} ${Math.abs(v)}` : 'Standard');
 // Saturazione: 5 % per step on the scanner's saturation. Bright (Fujifilm: "saturation of primary colors ... without affecting
 // the saturation of neutral colors or skin tones", IS&T ICIS 2006): +8 % per step on the green, cyan, blue and magenta knots of
 // hue_saturation (red / yellow, where skin sits, untouched; greys have no hue).
 export const LAB_SAT = 0.05, LAB_BRIGHT = 0.08;
 export const labKeys = (u) => ({
-  density: u.labD * LAB_D_EV, contrast: u.contrast + GRAD_C[u.labGrad + 3], highlight: u.highlight + u.labHi * TONE_HI,
-  black_lift: u.black - u.labLo * TONE_LO, saturation: 1 + u.labSat * LAB_SAT,
+  density: u.labD * LAB_D_EV, contrast: u.contrast + GRAD_C[u.labGrad + 3], highlight: u.highlight + u.labHi / TONE_STEPS * TONE_HI,
+  black_lift: u.black - u.labLo / TONE_STEPS * TONE_LO, saturation: 1 + u.labSat * LAB_SAT,
 });
 export const labModel = (u, model) => (u.labBright === 0 ? model
   : { ...model, hue_saturation: model.hue_saturation.map((g, i) => (i >= 2 ? g * (1 + u.labBright * LAB_BRIGHT) : g)) });

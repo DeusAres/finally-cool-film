@@ -1,7 +1,9 @@
 // Libreria (desktop, UI 2; user 2026-12-06: "stile Lightroom, vista griglia, apri una foto e vedi sotto scorrevole le altre"):
 // many photos in one session. Two views: Libreria (a grid of every photo; the right-hand column holds the batch actions:
 // a preset, copy / paste of the settings, export, reset, on the selected photos or on all of them) and Sviluppo (the editor as
-// it was, with a filmstrip of the other photos under the photo). Session only (user's choice): nothing is kept across a reload.
+// it was, with a filmstrip of the other photos under the photo). The index (catalog.js; user 2026-12-06, it was session only
+// until 4.66) keeps each photo's settings, rating and look thumbnail in this browser: after a reload the grid comes back with
+// them, and a photo is editable again once its file is found (its folder reopened, or the file added again).
 // Phones and portrait tablets (no DESK) keep the one-photo app: there the library is never shown.
 //
 // Unlimited photos (user: "carica quello che è necessario all'apertura, mantieni in cache quelle editate"): an entry holds the
@@ -19,6 +21,7 @@ import { DESK, store } from './util.js';
 import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
 import { parseTIFF } from './dng.js';
+import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -34,6 +37,7 @@ const DECODERS = 2;         // thumbnails decoded at once (a choice: enough to f
 const STRIP_H = 96;         // filmstrip height, px (the photo keeps the rest)
 // Sviluppo's grid areas (index.html / ui2.js CSS): the strip goes under the photo, in the photo's column
 const keyOf = (f) => `${f.name}|${f.size}|${f.lastModified}`;
+const cmpName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.key.localeCompare(b.key);
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A partial snapshot `p` laid over `s` (the sliders merged, the rest replaced): a preset, a paste, two patches in a row. */
@@ -52,24 +56,43 @@ export function initLibrary(api) {
     <section id="lbview" hidden><div class="lbbar" id="lbbar"></div><div class="lbgrid" id="lbgrid"></div></section>
     <aside id="lbcol" hidden></aside><div class="lbtoast" id="lbtoast"></div>`);
   const grid = $('lbgrid'), strip = $('lbstrip');
-  // a whole folder (and its subfolders): only the photos in it are taken (add)
+  // a whole folder (and its subfolders): only the photos in it are taken (add). Chrome / Edge: through a folder handle, kept in
+  // the index so the folder can be read again after a reload (reopen); elsewhere the plain folder input (re-pick it).
   const dirPick = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true });
   dirPick.webkitdirectory = true;
   dirPick.onchange = () => { const fs = [...dirPick.files]; dirPick.value = ''; add(fs); };
   document.body.append(dirPick);
+  async function pickDir() {
+    if (!window.showDirectoryPicker) { dirPick.click(); return; }
+    let h;
+    try { h = await window.showDirectoryPicker({ id: 'fcf-lib', mode: 'read' }); } catch { return; }   // cancelled
+    const id = await putDir(h).catch(() => null);
+    dirs = await allDirs();
+    await add(await walk(h), id);
+  }
+  /** Read a kept folder again (`d` from the index): the browser asks once if it has no permission now; its photos' files are
+   * attached to their records, new ones added. */
+  async function reopen(d) {
+    try {
+      if ((await d.handle.queryPermission({ mode: 'read' })) !== 'granted' && (await d.handle.requestPermission({ mode: 'read' })) !== 'granted') return;
+      toast(`Leggo «${d.name}»…`);
+      await add(await walk(d.handle), d.id);
+    } catch (e) { toast(`«${d.name}» non leggibile: ${e?.message || e}`); }
+  }
 
-  let entries = [], byKey = new Map(), cur = null, shown = null, sel = new Set(), anchor = null;
+  let entries = [], byKey = new Map(), cur = null, shown = null, sel = new Set(), anchor = null, dirs = [];
   let view = 'dev', filter = 'all', scope = 'sel', clip = null, size = 170, busyBatch = false, openSeq = 0;
   let nextId = 0;
   // Ordina (user 2026-12-06): by name, or by the file's stars (exif.js readRating: Windows' Classificazione), most first, the
   // rejected last, then by name. The order is the grid's, the strip's, the arrows' and Shift's range. Remembered (a convenience).
   let sort = store.get('fcf_libsort') === 'stars' ? 'stars' : 'name';
-  const byName = (a, b) => a.i - b.i;   // entries are kept in name order (add)
+  const byName = (a, b) => a.i - b.i;   // entries are kept in name order (reindex)
   const byStars = (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byName(a, b);
   const ordered = () => (sort === 'stars' ? [...entries].sort(byStars) : entries);
   const visibleEntries = () => ordered().filter((e) => filter === 'all' || (filter === 'ed' ? edited(e) : !edited(e)));
   const targets = () => (scope === 'all' ? visibleEntries() : ordered().filter((e) => sel.has(e.id)));
   const edited = (e) => !!e.patch || (!!e.state && !!e.base && !sameJson(e.state, e.base));
+  const offline = (e) => !e.file && !e.photo;   // in the index, its file not found yet this session
   const toast = (t) => { const el = $('lbtoast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2200); };
 
   // ---------- thumbnails ----------
@@ -88,7 +111,7 @@ export function initLibrary(api) {
   async function pump() {
     while (decoding < DECODERS && queue.size) {
       const e = queue.values().next().value; queue.delete(e);
-      if (e.thumb || e.look || !e.inView) continue;
+      if (e.thumb || e.look || !e.inView || !e.file) continue;
       decoding++;
       thumbOf(e.file).then((url) => {
         if (!url) { e.noThumb = true; paint(e); return; }
@@ -104,7 +127,7 @@ export function initLibrary(api) {
       const img = c.querySelector('img'), url = picOf(e);
       if (url && img.getAttribute('src') !== url) img.src = url;
       img.hidden = !url;
-      c.classList.toggle('ed', edited(e)); c.classList.toggle('look', !!e.look);
+      c.classList.toggle('ed', edited(e)); c.classList.toggle('look', !!e.look); c.classList.toggle('off', offline(e));
       const p = c.querySelector('.lbp'); if (p) p.textContent = e.preset || '';
     }
   }
@@ -116,8 +139,8 @@ export function initLibrary(api) {
     while (rating < RATERS && rateQ.length) {
       const e = rateQ.shift();
       rating++;
-      readRating(e.file).catch(() => 0).then((v) => {
-        e.rating = v;
+      (e.file ? readRating(e.file) : Promise.resolve(e.rating ?? 0)).catch(() => 0).then((v) => {
+        e.rating = v; save(e);
         for (const c of document.querySelectorAll(`#lbgrid [data-id="${e.id}"] .lbr`)) c.textContent = stars(e);
         // the stars' order follows as they arrive (one redraw for a batch of them)
         if (sort === 'stars' && v && view === 'lib') { clearTimeout(rateTimer); rateTimer = setTimeout(drawGrid, 300); }
@@ -126,19 +149,22 @@ export function initLibrary(api) {
   }
 
   // ---------- cells ----------
-  const cell = (e, i, small) => `<div class="lbc${sel.has(e.id) ? ' sel' : ''}${e === cur ? ' cur' : ''}${edited(e) ? ' ed' : ''}${e.look ? ' look' : ''}" data-id="${e.id}" data-i="${i}" title="${esc(e.file.name)}">
-    <div class="lbpic"><img alt="" ${picOf(e) ? `src="${picOf(e)}"` : 'hidden'} draggable="false"><span class="lbn">${esc(e.file.name)}</span></div>
-    ${small ? '' : `<div class="lbtag"><span>${esc(e.file.name)}</span><span class="lbp">${esc(e.preset || '')}</span><span class="lbr">${stars(e)}</span></div>`}</div>`;
+  const cell = (e, i, small) => `<div class="lbc${offline(e) ? ' off' : ''}${sel.has(e.id) ? ' sel' : ''}${e === cur ? ' cur' : ''}${edited(e) ? ' ed' : ''}${e.look ? ' look' : ''}" data-id="${e.id}" data-i="${i}" title="${esc(e.name)}${offline(e) ? ' (file da ricollegare)' : ''}">
+    <div class="lbpic"><img alt="" ${picOf(e) ? `src="${picOf(e)}"` : 'hidden'} draggable="false"><span class="lbn">${esc(e.name)}</span></div>
+    ${small ? '' : `<div class="lbtag"><span>${esc(e.name)}</span><span class="lbp">${esc(e.preset || '')}</span><span class="lbr">${stars(e)}</span></div>`}</div>`;
   const stars = (e) => (e.rating > 0 ? '★'.repeat(e.rating) : e.rating < 0 ? '✕' : '');
   function observe(root) { io.disconnect(); for (const c of root.querySelectorAll('.lbc')) io.observe(c); }
   function drawGrid() {
     const vis = visibleEntries(), y = grid.scrollTop;
     const nEd = entries.filter(edited).length;
-    $('lbbar').innerHTML = `<span>${entries.length} foto · ${nEd} modificate · <b>${sel.size} selezionate</b></span><span class="lbsp"></span>
+    const nOff = entries.filter(offline).length, need = dirs.filter((d) => entries.some((e) => offline(e) && e.dir === d.id));
+    $('lbbar').innerHTML = `${nOff ? `<div class="lbrelink">${nOff} foto dall'indice senza file: ${need.map((d) => `<button class="lbchip on" data-dir="${d.id}">Riapri «${esc(d.name)}»</button>`).join('')}
+      <span>${need.length ? 'oppure riaggiungile' : 'riaggiungile'} (Aggiungi foto / Cartella): ritrovano le loro modifiche.</span></div>` : ''}
+      <span>${entries.length} foto · ${nEd} modificate · <b>${sel.size} selezionate</b></span><span class="lbsp"></span>
       ${[['all', 'Tutte'], ['ed', 'Modificate'], ['raw', 'Da modificare']].map(([k, t]) => `<button class="lbchip${filter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}
       <span class="lbsortl">Ordina</span>${[['name', 'Nome'], ['stars', 'Stelle ★']].map(([k, t]) => `<button class="lbchip${sort === k ? ' on' : ''}" data-o="${k}">${t}</button>`).join('')}
       <label class="lbsize" title="Dimensione miniature"><input type="range" id="lbsize" min="110" max="300" value="${size}" aria-label="Dimensione miniature"></label>
-      <button class="lbchip" id="lbadd">Aggiungi foto…</button>${'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
+      <button class="lbchip" id="lbadd">Aggiungi foto…</button>${window.showDirectoryPicker || 'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
     grid.style.setProperty('--ts', size + 'px');
     grid.innerHTML = vis.map((e) => cell(e, e.i)).join('') || '<div class="lbempty">Nessuna foto in questo filtro</div>';
     grid.scrollTop = y;
@@ -147,7 +173,8 @@ export function initLibrary(api) {
     $('lbbar').querySelectorAll('[data-o]').forEach((b) => b.onclick = () => { sort = b.dataset.o; store.set('fcf_libsort', sort); drawGrid(); });
     $('lbsize').oninput = (ev) => { size = +ev.target.value; grid.style.setProperty('--ts', size + 'px'); };
     $('lbadd').onclick = () => $('pick').click();
-    if ($('lbdir')) $('lbdir').onclick = () => dirPick.click();
+    if ($('lbdir')) $('lbdir').onclick = pickDir;
+    $('lbbar').querySelectorAll('[data-dir]').forEach((b) => b.onclick = () => { const d = dirs.find((x) => x.id === +b.dataset.dir); if (d) reopen(d); });
   }
   function drawStrip() {
     const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
@@ -181,12 +208,13 @@ export function initLibrary(api) {
   function stash() {
     const e = shown;
     if (!e || api.current() !== e.photo) return;
-    e.state = api.snapshot(); e.hist = api.history();
+    e.state = api.snapshot(); e.hist = api.history(); save(e);
   }
   /** Show `e` in the editor: its kept decode, or a fresh decode + Auto; then its settings (or its pending patch). False when
    * a newer open replaced it or the decode failed. */
   async function open(e) {
     if (shown === e && api.current() === e.photo) return true;
+    if (offline(e)) { toast(`${e.name}: file da ricollegare (riapri la cartella o riaggiungilo)`); return false; }
     const my = ++openSeq;
     stash(); shown = null;
     const adopted = !!e.photo;   // a kept decode shows its source until its settings are restored (and rendered)
@@ -208,7 +236,7 @@ export function initLibrary(api) {
     e.state = api.snapshot();
     api.setHistory(e.hist || null);
     shown = e;
-    paint(e);
+    paint(e); save(e);
     return true;
   }
   /** The last PHOTO_KEEP opened photos keep their decode; the older ones drop it (their settings stay). */
@@ -235,9 +263,9 @@ export function initLibrary(api) {
     e.lookTimer = setTimeout(() => {
       if (!p.after) return;
       if (shown === e) e.state = api.snapshot();
-      thumbFromImage(p.after).then((url) => {
+      thumbFromImage(p.after).then((blob) => {
         if (e.look) URL.revokeObjectURL(e.look);
-        e.look = url;
+        e.lookBlob = blob; e.look = URL.createObjectURL(blob); e.stale = false; save(e);
         if (e.thumb) { URL.revokeObjectURL(e.thumb); e.thumb = null; thumbsMade = thumbsMade.filter((x) => x !== e); }
         paint(e); bgSoon();
       });
@@ -249,7 +277,7 @@ export function initLibrary(api) {
   function bgSoon() { clearTimeout(bgTimer); bgTimer = setTimeout(bg, 400); }
   async function bg() {
     if (bgRunning || busyBatch || view !== 'lib') return;
-    const e = entries.find((x) => x.inView && (x.patch || x.stale));
+    const e = entries.find((x) => x.inView && !offline(x) && (x.patch || x.stale));
     if (!e) return;
     bgRunning = true;
     try {
@@ -268,7 +296,7 @@ export function initLibrary(api) {
       if (e === shown) { await api.restore(over(api.snapshot(), patch)); api.edited(); e.state = api.snapshot(); }
       else if (e.state) { e.state = over(e.state, patch); e.stale = true; }
       else e.patch = e.patch ? over(e.patch, patch) : patch;
-      paint(e);
+      paint(e); save(e);
     }
     toast(msg.replace('#', ts.length));
     drawGrid(); drawCol(); bgSoon();
@@ -276,7 +304,7 @@ export function initLibrary(api) {
   function applyPreset(p) {
     const v = Object.fromEntries(Object.entries(p.v).filter(([id]) => api.presetIds.includes(id)));
     return applyAll({ ...(p.scanner ? { scanner: p.scanner } : {}), v }, `${p.name}: applicato a # foto`).then(() => {
-      for (const e of targets()) e.preset = p.name;
+      for (const e of targets()) { e.preset = p.name; save(e); }
       drawGrid();
     });
   }
@@ -284,8 +312,8 @@ export function initLibrary(api) {
     if (!cur?.state && cur !== shown) { toast('Apri prima la foto da cui copiare'); return; }
     const s = cur === shown ? api.snapshot() : cur.state, { rot: _, v, ...rest } = s;
     clip = { ...rest, v: Object.fromEntries(Object.entries(v).filter(([id]) => !api.baseIds.includes(id))) };
-    clip.from = cur.file.name;
-    toast(`Copiate le impostazioni di ${cur.file.name} (Base esclusa)`); drawCol();
+    clip.from = cur.name;
+    toast(`Copiate le impostazioni di ${cur.name} (Base esclusa)`); drawCol();
   }
   function paste() {
     if (!clip) return;
@@ -298,7 +326,7 @@ export function initLibrary(api) {
       e.patch = null; e.preset = '';
       if (e === shown) { await api.restore(e.base); api.edited(); e.state = api.snapshot(); }
       else if (e.base) { e.state = e.base; e.stale = true; }
-      paint(e);
+      paint(e); save(e);
     }
     toast(`${ts.length} foto azzerate`); drawGrid(); drawCol(); bgSoon();
   }
@@ -318,7 +346,7 @@ export function initLibrary(api) {
       for (const e of ts) {
         if (!busyBatch) break;   // Annulla
         n++;
-        $('lbexst').textContent = `${n}/${ts.length} · ${e.file.name}`;
+        $('lbexst').textContent = `${n}/${ts.length} · ${e.name}`;
         bar().style.width = `${100 * (n - 1) / ts.length}%`;
         if (!(await open(e))) continue;
         let write = null;
@@ -346,7 +374,7 @@ export function initLibrary(api) {
       <h3>Preset</h3>
       <div class="lbpre">${presets.length ? presets.map((p, i) => `<button data-p="${i}" ${n ? '' : 'disabled'}>${esc(p.name)}</button>`).join('')
         : '<p class="lbnote">Nessun preset: salvane uno da Sviluppo, tab Preset</p>'}</div>
-      <p class="lbnote">Scanner ed Effetti, come in Sviluppo. Base e Trasforma restano quelli di ogni foto.</p>
+      <p class="lbnote">Come in Sviluppo: tutto il look (Base tranne l'esposizione, Scanner, Effetti, bordo e cornice); esposizione, raddrizza e ritaglio restano di ogni foto.</p>
       <h3>Impostazioni</h3>
       <div class="lbtwo"><button class="lbbtn" id="lbcopy" ${cur ? '' : 'disabled'}>Copia</button><button class="lbbtn" id="lbpaste" ${clip && n ? '' : 'disabled'}>Incolla (${n})</button></div>
       <p class="lbnote">${clip ? `Copiate da ${esc(clip.from)}. ` : ''}Tutto tranne Base (esposizione, luce, vividezza, grana, halation) e la rotazione di 90°.</p>
@@ -354,15 +382,65 @@ export function initLibrary(api) {
       ${busyBatch ? `<button class="lbbtn" id="lbstop">Annulla</button>` : `<button class="lbbtn lbpri" id="lbexp" ${n ? '' : 'disabled'}>Esporta ${n} foto</button>`}
       <div class="lbprog" ${busyBatch ? '' : 'hidden'}><div class="lbexst" id="lbexst"></div><div class="u2bar"><i id="lbpg"></i></div></div>
       <p class="lbnote">Una alla volta, a risoluzione piena${window.showDirectoryPicker ? ', nella cartella che scegli' : ''}. Qualità JPEG: quella dell'export singolo.</p>
-      <button class="lbbtn" id="lbreset" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:18px">Azzera ${n} foto</button>`;
+      <button class="lbbtn" id="lbreset" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:18px">Azzera ${n} foto</button>
+      <button class="lbbtn" id="lbremove" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:6px">Rimuovi ${n} dalla libreria</button>
+      <p class="lbnote">Toglie le foto e le loro modifiche dall'indice; i file restano dove sono.</p>`;
     col.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { scope = b.dataset.s; drawCol(); });
     col.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { const p = presets[+b.dataset.p]; if (p) applyPreset(p); });
     col.querySelector('#lbcopy').onclick = copy;
     col.querySelector('#lbpaste').onclick = paste;
     col.querySelector('#lbreset').onclick = resetAll;
+    col.querySelector('#lbremove').onclick = remove;
     if ($('lbexp')) $('lbexp').onclick = exportAll;
     if ($('lbstop')) $('lbstop').onclick = () => { busyBatch = false; drawCol(); };
   }
+
+  /** Remove the targets from the library and the index (their files are not touched). */
+  function remove() {
+    const ts = new Set(targets());
+    if (!ts.size || busyBatch) return;
+    deletePhotos([...ts].map((e) => e.key));
+    for (const e of ts) {
+      byKey.delete(e.key); sel.delete(e.id);
+      for (const u of [e.look, e.thumb]) if (u) URL.revokeObjectURL(u);
+      if (e === shown) shown = null;
+    }
+    const next = ordered().find((e) => !ts.has(e) && ordered().indexOf(e) > ordered().indexOf(cur)) || ordered().find((e) => !ts.has(e));
+    entries = entries.filter((e) => !ts.has(e)); kept = kept.filter((e) => !ts.has(e));
+    reindex();
+    if (ts.has(cur)) { cur = next || null; if (cur) { sel.add(cur.id); anchor = cur; } }
+    toast(`${ts.size} foto rimosse dalla libreria`);
+    syncChrome();
+    if (entries.length) { drawGrid(); drawCol(); } else setView('dev');
+  }
+  /** Entries in name order, `i` their index (the cells' data-i). */
+  function reindex() { entries.sort(cmpName); entries.forEach((e, i) => { e.i = i; }); }
+
+  // ---------- the index (catalog.js): one record per photo, written shortly after each change ----------
+  const record = (e) => ({ key: e.key, name: e.name, rating: e.rating ?? null, state: e.state ?? null, base: e.base ?? null,
+    patch: e.patch ?? null, preset: e.preset || '', look: e.lookBlob || null, stale: !!e.stale, dir: e.dir ?? null });
+  function save(e) { clearTimeout(e.saveT); e.saveT = setTimeout(() => { if (byKey.get(e.key) === e) putPhoto(record(e)); }, 400); }
+  // closing the tab: the shown photo's last settings (its look follows on the next open)
+  addEventListener('pagehide', () => { stash(); if (shown) putPhoto(record(shown)); });
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stash(); });
+  /** The index back at start: every photo as it was, without its file; kept folders the browser still lets us read are read
+   * again at once (the others wait for a click: Riapri). */
+  const restored = (async () => {
+    const recs = await allPhotos();
+    dirs = await allDirs();
+    for (const r of recs) {
+      if (byKey.has(r.key)) continue;
+      const e = { ...r, id: nextId++, file: null, lookBlob: r.look || null, look: r.look ? URL.createObjectURL(r.look) : null };
+      entries.push(e); byKey.set(e.key, e);
+    }
+    reindex();
+    if (!entries.length) return;
+    syncChrome();
+    if (DESK.matches) await setView('lib');
+    for (const d of dirs) {
+      if (entries.some((e) => offline(e) && e.dir === d.id) && (await d.handle.queryPermission({ mode: 'read' }).catch(() => '')) === 'granted') await addNow(await walk(d.handle), d.id);
+    }
+  })().catch((e) => api.status('Indice della libreria non letto: ' + (e?.message || e)));
 
   // ---------- views ----------
   async function setView(v) {
@@ -396,27 +474,50 @@ export function initLibrary(api) {
       if (!e) return;
       ev.preventDefault();
       if (view === 'dev') go(e); else { pick(e, {}); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); }
+    } else if ((k === 'Delete' || k === 'Backspace') && view === 'lib' && sel.size) {
+      ev.preventDefault(); scope = 'sel'; remove();
     } else if ((ev.metaKey || ev.ctrlKey) && (k === 'a' || k === 'A') && view === 'lib') {
       ev.preventDefault(); sel = new Set(visibleEntries().map((e) => e.id)); marks(); drawCol();
     } else return;
   });
 
-  /** Add photos (the picker, a folder, a drop): new ones only (same name, size and date: the same file). One photo: straight to
-   * Sviluppo; several: Libreria. */
-  async function add(files) {
-    const fresh = [...files].filter(isPhoto).filter((f) => !byKey.has(keyOf(f)))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    if (!fresh.length) { if (files.length) toast('Nessuna foto nuova'); return; }
-    for (const f of fresh) { const e = { id: nextId++, i: entries.length, file: f }; entries.push(e); byKey.set(keyOf(f), e); rateQ.push(e); }
-    rate();
+  /** Add photos (the picker, a folder, a drop; `dir`: the kept folder they come from): a photo already in the index without its
+   * file gets it back (and its settings with it); one already there with its file is skipped (same name, size and date: the
+   * same file). One photo: straight to Sviluppo; several: Libreria. */
+  const add = async (files, dir = null) => { await restored; return addNow(files, dir); };
+  async function addNow(files, dir = null) {
+    let back = 0;
+    const fresh = [];
+    for (const f of [...files].filter(isPhoto)) {
+      const e = byKey.get(keyOf(f));
+      if (!e) fresh.push(f);
+      else if (!e.file) { e.file = f; if (dir !== null) e.dir = dir; back++; paint(e); if (!e.look) { queue.add(e); pump(); } }
+    }
+    if (back) toast(`${back} foto ricollegate all'indice`);
+    if (!fresh.length) { if (!back && files.length) toast('Nessuna foto nuova'); if (back && view === 'lib') drawGrid(); return; }
+    for (const f of fresh) {
+      const e = { id: nextId++, key: keyOf(f), name: f.name, file: f, dir };
+      entries.push(e); byKey.set(e.key, e); rateQ.push(e); save(e);
+    }
+    reindex(); rate();
     syncChrome();
-    const first = byKey.get(keyOf(fresh[0]));
+    const first = byKey.get(keyOf(fresh.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))[0]));
     if (!cur || fresh.length === 1) { cur = first; sel = new Set([first.id]); anchor = first; }
     if (entries.length > 1 && fresh.length > 1) await setView('lib');
     else await setView('dev');
   }
 
   return { add, rendered, active: () => document.body.classList.contains('lbon') };
+}
+
+/** Every photo in a folder handle and its subfolders, as Files. */
+async function walk(dir) {
+  const out = [];
+  for await (const h of dir.values()) {
+    if (h.kind === 'directory') out.push(...await walk(h));
+    else if (PHOTO.test(h.name)) out.push(await h.getFile());
+  }
+  return out;
 }
 
 // ---------- thumbnail decoding ----------
@@ -427,27 +528,27 @@ async function thumbOf(file) {
     const pv = await rawPreview(file);
     if (!pv) return null;
     const bmp = await createImageBitmap(pv.blob);
-    try { return await toUrl(bmp, pv.orientation); } finally { bmp.close(); }
+    try { return URL.createObjectURL(await toJpeg(bmp, pv.orientation)); } finally { bmp.close(); }
   }
   const bmp = await createImageBitmap(file, { resizeHeight: THUMB_H, resizeQuality: 'medium' });   // EXIF orientation applied
-  try { return await toUrl(bmp, 1); } finally { bmp.close(); }
+  try { return URL.createObjectURL(await toJpeg(bmp, 1)); } finally { bmp.close(); }
 }
-/** A rendered frame (ImageData) as a thumbnail. */
+/** A rendered frame (ImageData) as a thumbnail (a JPEG blob: the index keeps it). */
 async function thumbFromImage(img) {
   const c = new OffscreenCanvas(img.width, img.height);
   c.getContext('2d', { colorSpace: img.colorSpace }).putImageData(img, 0, 0);
   const bmp = await createImageBitmap(c, { resizeHeight: THUMB_H, resizeQuality: 'high' });
-  try { return await toUrl(bmp, 1); } finally { bmp.close(); }
+  try { return await toJpeg(bmp, 1); } finally { bmp.close(); }
 }
-/** `bmp` scaled to THUMB_H (long side for a turned raw) and turned by a TIFF orientation (1, 3, 6, 8), as a JPEG object URL. */
-async function toUrl(bmp, orientation) {
+/** `bmp` scaled to THUMB_H (long side for a turned raw) and turned by a TIFF orientation (1, 3, 6, 8), as a JPEG blob. */
+async function toJpeg(bmp, orientation) {
   const side = orientation === 6 || orientation === 8, k = Math.min(1, THUMB_H / (side ? bmp.width : bmp.height));
   const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
   const c = new OffscreenCanvas(side ? h : w, side ? w : h), g = c.getContext('2d');
   g.translate(c.width / 2, c.height / 2);
   g.rotate({ 3: Math.PI, 6: Math.PI / 2, 8: -Math.PI / 2 }[orientation] || 0);
   g.drawImage(bmp, -w / 2, -h / 2, w, h);
-  return URL.createObjectURL(await c.convertToBlob({ type: 'image/jpeg', quality: 0.82 }));
+  return c.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
 }
 /** A DNG's embedded JPEG preview (the largest under 4 MB: IFD0's chain and its SubIFDs, JPEG-compressed or a JPEGInterchange
  * pair) and IFD0's orientation; null if none. Reads the whole file (the previews can sit anywhere in it). */
@@ -505,7 +606,8 @@ body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2expor
 .lbempty { color: var(--muted); padding: 30px; }
 .lbc { position: relative; aspect-ratio: 1; border-radius: 6px; padding: 10px 10px 24px; border: 1px solid transparent; background: #141210; user-select: none; -webkit-user-select: none;
   content-visibility: auto; contain-intrinsic-size: auto 170px; cursor: default; }
-.lbc:hover { background: #1d1a17; } .lbc.sel { background: #3a2c16; border-color: var(--accent); } .lbc.cur { outline: 2px solid var(--fg); outline-offset: -2px; }
+.lbc:hover { background: #1d1a17; } .lbc.off .lbpic { opacity: .45; }
+.lbrelink { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 6px; color: var(--fg); } .lbc.sel { background: #3a2c16; border-color: var(--accent); } .lbc.cur { outline: 2px solid var(--fg); outline-offset: -2px; }
 #lbstrip .lbc { padding: 5px; }
 .lbpic { width: 100%; height: 100%; display: grid; place-items: center; position: relative; overflow: hidden; }
 .lbpic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }

@@ -25,7 +25,7 @@ import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt
 import { tiltRuler } from './lib/ruler.js';
 import { hyperToneMap, hyperArray, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
-import { initUI2, BASE_IDS, PRESET_IDS } from './lib/ui2.js';
+import { initUI2, BASE_IDS, PRESET_IDS, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
 import { GRAIN_BLUR, GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_DIR, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, V4_STOCK, V4_TOE_SLOPE, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
@@ -1163,7 +1163,9 @@ $('resetAll').addEventListener('click', () => {
 $('export').addEventListener('click', () => exportFull());
 // UI 2 (lib/ui2.js): the edit state it snapshots for undo / redo is every slider, the scanner, Raddrizza and the crop; a tool
 // resets to what Azzera impostazioni gives it (the photo's exposure, the film's grain / halation, else 0).
-const UI2_IDS = () => [...Object.keys(FORMAT)];
+// 4.66: with the frame around the picture (ui2.js MAT_IDS: Bordo, its colour, Spessore; Cornice is a FORMAT slider), part of a
+// preset and of each Libreria photo's settings
+const UI2_IDS = () => [...new Set([...Object.keys(FORMAT), ...MAT_IDS])];
 if (V4) {
   $('resetAll').insertAdjacentHTML('afterend', `<button class="btn ghost wide" id="ui2toggle">${UI2 ? 'Interfaccia classica' : 'Nuova interfaccia'}</button>`);
   $('ui2toggle').addEventListener('click', () => { store.set('fcf_ui2', UI2 ? '0' : null); location.reload(); });
@@ -1174,16 +1176,20 @@ async function ui2Restore(st) {
   // the 90° turn first (it turns the crop with it), then the crop as it was in that turn
   const q = photo ? (st.rot - photo.rot + 4) & 3 : 0;
   if (q) await rotate(q === 3 ? -1 : q);
-  for (const [id, v] of Object.entries(st.v)) $(id).value = v;
+  for (const [id, v] of Object.entries(st.v)) {
+    if (!MAT_IDS.includes(id)) { $(id).value = v; continue; }
+    // the frame's controls: their dials, swatches and remembered values follow their input events (ui2.js)
+    if ($(id).value !== String(v)) { $(id).value = v; $(id).dispatchEvent(new Event('input')); }
+  }
   syncOutputs();
   $('tilt').value = st.tilt; tiltDial.sync();
   cropUI.restore(st);
   if (st.scanner !== scanner) await setScanner(st.scanner); else if (photo) { drawOverlays(); render(); }
 }
 /** Libreria: a photo opened for the first time starts from the defaults (Azzera impostazioni's, without its render: the load
- * renders), not from the last photo's sliders; Cornice stays, a preference remembered across photos like Bordo (ui2.js). */
+ * renders), not from the last photo's sliders; the frame around the picture (MAT_IDS) stays, remembered across photos (ui2.js). */
 function quietDefaults() {
-  for (const id of UI2_IDS()) if (id !== 'frame') $(id).value = sliderBase(id);
+  for (const id of UI2_IDS()) if (!MAT_IDS.includes(id)) $(id).value = sliderBase(id);
   syncOutputs(); resetTransform();
 }
 if (UI2) {

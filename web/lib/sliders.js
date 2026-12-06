@@ -1,7 +1,7 @@
 // The sliders' shown values and their double-tap reset (from app.js, 4.45).
 import { LIGHT_REF } from './color.js';
 import { FRAME_STYLES, FRAME_NAMES } from './filmframe.js';
-import { HYPER_NAMES, GRAD_NAMES, TONE_NAMES } from './look.js';
+import { HYPER_NAMES, GRAD_NAMES, toneName } from './look.js';
 
 export const sign = (v) => (v > 0 ? '+' : '');
 const pct = (v) => `${Math.round(v * 100)}`;
@@ -18,7 +18,7 @@ export const FORMAT = {
   ca: pctOff, vignette: pctOff,
   falloff: pct,
   texture: signPct, clarity: signPct, sharp: signPct, dust: pctOff, frame: (v) => FRAME_NAMES[FRAME_STYLES[v]], black: pctOff, htHi: (v) => HYPER_NAMES[v], htLo: (v) => HYPER_NAMES[v], hypersharp: pctOff,
-  labD: (v) => `${sign(v)}${v}`, labGrad: (v) => GRAD_NAMES[v + 3], labHi: (v) => TONE_NAMES[v + 1], labLo: (v) => TONE_NAMES[v + 1],
+  labD: (v) => `${sign(v)}${v}`, labGrad: (v) => GRAD_NAMES[v + 3], labHi: toneName, labLo: toneName,
   labSat: (v) => `${sign(v)}${v}`, labBright: (v) => `${sign(v)}${v}`, nbBright: (v) => `${sign(v)}${v}`,
 };
 

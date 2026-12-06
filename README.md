@@ -14,6 +14,15 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.66**: **Indice della Libreria**: le foto della Libreria, le loro modifiche, le stelle e le miniature col look restano
+  nel browser (IndexedDB) anche chiudendo la pagina. Al ritorno la griglia è com'era; per modificare o esportare serve di
+  nuovo il file: su Chrome / Edge «Riapri cartella» (la cartella scelta con Cartella… è ricordata, il browser chiede il
+  permesso una volta), altrove si riaggiungono le foto e ritrovano le modifiche. Nuovo «Rimuovi dalla libreria» (anche col
+  tasto Canc): toglie le foto dall'indice, i file restano. **Tono luci / ombre** da -5 a +5 (Soft 5 … Standard … Hard 5): gli
+  estremi sono i Soft / Hard di prima, in mezzo 4 passi per lato; i preset salvati prima vengono convertiti. **Preset** più
+  completi: anche Base tranne l'esposizione (luce, vividezza, grana, halation), il bordo (spessore e colore), la cornice e lo
+  spessore del Carrier limato; esposizione, raddrizza e ritaglio restano della foto. Bordo e cornice ora fanno parte delle
+  impostazioni di ogni foto (e di Annulla).
 - **v4.65**: **Libreria: ordina per stelle**. In alto Ordina: Nome / Stelle ★ (prima le 5 stelle, poi giù; le scartate in
   fondo; a parità, per nome), ricordato. Le stelle sono quelle del file: la Classificazione di Windows (Proprietà > Dettagli,
   EXIF Rating) o l'xmp:Rating di Lightroom / Bridge; si leggono all'aggiunta delle foto e compaiono sotto ogni miniatura.

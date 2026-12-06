@@ -26,7 +26,11 @@ const GROUPS = [
   { id: 'presets', name: 'Preset', icon: 'preset', tools: [] },
 ];
 // What a preset holds: the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
-export const PRESET_IDS = GROUPS.filter((g) => g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools).filter((id) => id !== 'scan');
+// 4.66 (user 2026-12-06): also Base but Esposizione (light, vividness, grain, halation) and the frame around the picture (Bordo:
+// width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
+export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct'];
+export const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
+  .filter((id) => id !== 'scan' && id !== 'ev'), ...MAT_IDS];
 // Base: the photo's own (exposure, light, the film's grain / halation); what Libreria's Copia leaves out (lib/library.js)
 export const BASE_IDS = GROUPS.find((g) => g.id === 'base').tools;
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -198,7 +202,7 @@ export function initUI2(api) {
       <button class="u2psave">${svg('save')}<span>Salva</span></button></div>
       <div class="u2plist">${list.length ? list.map((p, i) => `<div class="u2pitem"><button class="u2papply" data-i="${i}">${esc(p.name)}</button>
         <button class="u2pdel" data-i="${i}" aria-label="Elimina ${esc(p.name)}">${svg('trash')}</button></div>`).join('')
-        : '<div class="u2pempty">Nessun preset: imposta Scanner ed Effetti e salva</div>'}</div></div>`;
+        : '<div class="u2pempty">Nessun preset: imposta il look e salva</div>'}</div></div>`;
   }
   function body(g) {
     if (g === 'presets') return presetsPane();
@@ -379,6 +383,8 @@ export function initUI2(api) {
   for (const id of ['tilt']) $(id)?.addEventListener('change', commit);
   ['cropFormats', 'cropBox'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(() => { commit(); if (group === 'transform') refreshTransformChips(); }, 30)));
   $('tiltRuler')?.addEventListener('pointerup', () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
+  // the frame around the picture is part of the edit state since 4.66 (MAT_IDS): its dials, swatches and styles commit too
+  ['borderRuler', 'filedRuler', 'borderSwatches', 'frameChips'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(commit, 30)));
   function refreshTransformChips() {
     if (group !== 'transform') return;
     const v = (t) => slot.lastElementChild?.querySelector(`.u2t[data-t="${t}"] .v`);
@@ -414,7 +420,9 @@ export function initUI2(api) {
       sw.querySelector('.u2hex').textContent = bc.value.toUpperCase();
       refreshTransformChips();
     };
-    const setC = (c) => { bc.value = c; store.set('fcf_borderColor', c); bc.dispatchEvent(new Event('input')); syncB(); };
+    const setC = (c) => { bc.value = c; bc.dispatchEvent(new Event('input')); };
+    // any change of these (a tap here, a preset or an undo, app.js ui2Restore) is remembered for the next photo and shown
+    bc.addEventListener('input', () => { store.set('fcf_borderColor', bc.value); syncB(); });
     sw.querySelectorAll('[data-c]').forEach((x) => x.onclick = () => { setC(x.dataset.c); haptic(); });
     sw.querySelector('input').oninput = (e) => setC(e.target.value);
     bp.addEventListener('input', () => { store.set('fcf_borderPct', bp.value); syncB(); });
@@ -431,10 +439,10 @@ export function initUI2(api) {
     };
     fc.querySelectorAll('[data-f]').forEach((x) => x.onclick = () => {
       if (+fr.value === +x.dataset.f) return;
-      fr.value = x.dataset.f; store.set('fcf_frame', FRAME_STYLES[+fr.value]); haptic();
+      fr.value = x.dataset.f; haptic();
       fr.dispatchEvent(new Event('input')); syncF();
     });
-    fr.addEventListener('input', syncF);
+    fr.addEventListener('input', () => { store.set('fcf_frame', FRAME_STYLES[+fr.value]); syncF(); });
     syncB(); syncF();
   }
 
@@ -614,7 +622,7 @@ body.ui2:not(.u2desk) #u2mascot { bottom: calc(34px + var(--u2h, 0px)); }
 .u2row .u2name { grid-area: name; font-size: 14px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   overflow: hidden; touch-action: manipulation; cursor: default; user-select: none; -webkit-user-select: none; }
 .u2row .u2track { grid-area: track; }
-/* 8ch of the value's monospace (tabular) font: the longest one-word value (Standard, TONE_NAMES); two-word ones wrap (molto basso) */
+/* 8ch of the value's monospace (tabular) font: the longest one-word value (Standard, look.js toneName); two-word ones wrap (molto basso) */
 .u2row .u2val { grid-area: val; width: 8ch; font-size: 14px; line-height: 1.15; text-align: right; }
 .u2acts { grid-area: acts; display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .u2track { position: relative; height: 40px; --th: 28px; }
