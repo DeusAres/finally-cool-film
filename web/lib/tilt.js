@@ -48,7 +48,13 @@ export function frameMap(W, H, deg, crop = FULL) {
  * The A/B 'before' view (RGBA 8-bit) and the Hyper Tone map's thumb (RGB float) are made with it. */
 export function frameImage(data, W, H, ch, deg, crop = FULL) {
   const { w, h } = cropPx(W, H, crop), map = frameMap(W, H, deg, crop);
-  if (!map) return { data, w, h };
+  if (!map) {
+    // no tilt and the crop's corner at (0, 0) (map null means "the same position", not "the same size"): its top-left w×h rows
+    if (w === W && h === H) return { data, w, h };
+    const out = new data.constructor(w * h * ch);
+    for (let y = 0; y < h; y++) out.set(data.subarray(y * W * ch, (y * W + w) * ch), y * w * ch);
+    return { data: out, w, h };
+  }
   const out = new data.constructor(w * h * ch), T = new Float64Array(2);
   for (let y = 0, o = 0; y < h; y++) {
     for (let x = 0; x < w; x++, o += ch) {

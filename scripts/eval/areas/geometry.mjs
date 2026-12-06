@@ -1,7 +1,7 @@
 // Area check: geometry (Raddrizza, Ritaglia, quarter turns, film frame / mat margins). Pure functions of web/lib, no browser,
 // no engine: invariants that must hold for every input (a broken transform fails here in milliseconds).
 // node scripts/eval/areas/geometry.mjs   (exit 1 on a failure)
-import { FULL, cropPx, turnCrop, tiltScale, frameMap } from '../../../web/lib/tilt.js';
+import { FULL, cropPx, turnCrop, tiltScale, frameMap, frameImage } from '../../../web/lib/tilt.js';
 import { resizedCrop, fitCrop } from '../../../web/lib/cropui.js';
 import { FRAME_STYLES, frameMargins } from '../../../web/lib/filmframe.js';
 
@@ -11,7 +11,8 @@ const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
 const inside = (c, e = 1e-9) => c.x >= -e && c.y >= -e && c.w > 0 && c.h > 0 && c.x + c.w <= 1 + e && c.y + c.h <= 1 + e;
 const same = (a, b) => near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
 const FRAMES = [[1500, 2000], [2000, 1500], [3648, 2736], [1000, 1000], [4032, 1816]];   // portrait, landscape, 4:3 raw, square, pano-ish
-const CROPS = [FULL, { x: 0.1, y: 0.2, w: 0.5, h: 0.3 }, { x: 0, y: 0.125, w: 1, h: 0.75 }, { x: 0.7, y: 0.6, w: 0.3, h: 0.4 }];
+const CROPS = [FULL, { x: 0.1, y: 0.2, w: 0.5, h: 0.3 }, { x: 0, y: 0.125, w: 1, h: 0.75 }, { x: 0.7, y: 0.6, w: 0.3, h: 0.4 },
+  { x: 0, y: 0, w: 0.6, h: 0.8 }];   // the last: corner at (0, 0), no offset (4.67: frameImage returned the whole frame for it)
 
 // quarter turns: four the same way, or one each way, give the crop back; the area is kept
 for (const c of CROPS) {
@@ -36,6 +37,16 @@ for (const [W, H] of FRAMES) {
         ok(o[0] >= -0.5 && o[1] >= -0.5 && o[0] <= W - 0.5 && o[1] <= H - 0.5, `tilt ${deg} ${W}x${H} crop ${JSON.stringify(c)} corner ${x},${y} -> ${o.map((v) => v.toFixed(2))}`);
       }
     }
+  }
+}
+// frameImage (A/B 'before', Hyper Tone thumb): w×h×ch values, the same pixels as the crop (no tilt: exact copy)
+for (const [W, H] of [[40, 30], [30, 40]]) {
+  const src = new Uint8ClampedArray(W * H * 4).map((_, i) => (i * 7) & 255);
+  for (const c of CROPS) {
+    const r = frameImage(src, W, H, 4, 0, c), p = cropPx(W, H, c), at = (x, y) => r.data[(y * r.w + x) * 4], s = (x, y) => src[((y + p.oy) * W + x + p.ox) * 4];
+    ok(r.w === p.w && r.h === p.h && r.data.length === p.w * p.h * 4, `frameImage size ${W}x${H} ${JSON.stringify(c)}`);
+    ok(at(0, 0) === s(0, 0) && at(p.w - 1, p.h - 1) === s(p.w - 1, p.h - 1), `frameImage pixels ${W}x${H} ${JSON.stringify(c)}`);
+    for (const deg of [-10, 3]) { const t = frameImage(src, W, H, 4, deg, c); ok(t.data.length === t.w * t.h * 4, `frameImage tilt ${deg} ${W}x${H} ${JSON.stringify(c)}`); }
   }
 }
 // crop box: a corner drag stays inside the frame, keeps the minimum side, keeps the ratio when locked, leaves the opposite corner

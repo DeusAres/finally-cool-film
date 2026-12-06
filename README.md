@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.68**: corretto un crash con il **ritaglio che parte dall'angolo in alto a sinistra** (solo ridotto da destra / dal basso,
+  senza spostarlo): la vista «prima» (e quindi la rotazione di 90° e l'apertura dalla Libreria) dava `IndexSizeError`, e la
+  mappa di Hyper Tone era letta storta. `tilt.js frameImage` restituiva il fotogramma intero con le misure del ritaglio;
+  ora lo ritaglia. Nuovo caso nel check di geometria.
 - **v4.67**: **Export in serie della Libreria** senza chiedere niente: va dritto nei download, una foto come JPEG, più foto in
   un unico **zip** (`gold200_AAAAMMGG-HHMM.zip`, JPEG non ricompressi). Le foto si esportano una alla volta come prima (stessa
   memoria dell'export singolo); i JPEG finiti restano come Blob fino allo zip, che non li copia. Oltre 2 GB lo zip si divide
