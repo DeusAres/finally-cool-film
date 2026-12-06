@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.67**: **Export in serie della Libreria** senza chiedere niente: va dritto nei download, una foto come JPEG, più foto in
+  un unico **zip** (`gold200_AAAAMMGG-HHMM.zip`, JPEG non ricompressi). Le foto si esportano una alla volta come prima (stessa
+  memoria dell'export singolo); i JPEG finiti restano come Blob fino allo zip, che non li copia. Oltre 2 GB lo zip si divide
+  in parti (`_parte1`, `_parte2`…). Annulla o un errore scaricano comunque quelle già fatte.
 - **v4.66**: **Indice della Libreria**: le foto della Libreria, le loro modifiche, le stelle e le miniature col look restano
   nel browser (IndexedDB) anche chiudendo la pagina. Al ritorno la griglia è com'era; per modificare o esportare serve di
   nuovo il file: su Chrome / Edge «Riapri cartella» (la cartella scelta con Cartella… è ricordata, il browser chiede il

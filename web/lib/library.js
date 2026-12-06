@@ -22,6 +22,7 @@ import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
 import { parseTIFF } from './dng.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
+import { zipWriter, ZIP_PART_MAX } from './zip.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -330,18 +331,21 @@ export function initLibrary(api) {
     }
     toast(`${ts.length} foto azzerate`); drawGrid(); drawCol(); bgSoon();
   }
-  // Export: one photo at a time through the app's own export (same memory as a single one). Chrome / Edge: into a folder
-  // picked once; elsewhere a download each (the browser may ask once to allow several).
+  // Export: one photo at a time through the app's own export (same memory as a single one), straight to the downloads, nothing
+  // to pick (user 2026-12-06: "salvate subito senza chiedere nome e posizione"). One photo: its JPEG; more: one ZIP of them
+  // (lib/zip.js; the finished JPEGs are kept as Blobs until the end, not copied). Annulla or an error still delivers what is
+  // done. A ZIP past ZIP_PART_MAX is downloaded at once and the next photos go into a second one (…_parte2.zip).
   async function exportAll() {
     const ts = targets();
     if (!ts.length || busyBatch) return;
-    let dir = null;
-    if (window.showDirectoryPicker) {
-      try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'fcf-export' }); } catch (e) { if (e?.name === 'AbortError') return; }
-    }
     busyBatch = true; drawCol();
-    const names = new Set(), bar = () => $('lbpg');
-    let ok = 0, n = 0;
+    const names = new Set(), bar = () => $('lbpg'), stamp = new Date().toISOString().slice(0, 16).replace(/\D/g, '').replace(/(\d{8})/, '$1-');
+    let ok = 0, n = 0, zip = null, part = 0, single = null;
+    // split: this ZIP is full and more may follow, so it and the next are numbered parts
+    const flush = (split) => {
+      if (zip?.count()) api.download(zip.blob(), `gold200_${stamp}${split || part > 1 ? `_parte${part}` : ''}.zip`);
+      zip = null;
+    };
     try {
       for (const e of ts) {
         if (!busyBatch) break;   // Annulla
@@ -349,20 +353,23 @@ export function initLibrary(api) {
         $('lbexst').textContent = `${n}/${ts.length} · ${e.name}`;
         bar().style.width = `${100 * (n - 1) / ts.length}%`;
         if (!(await open(e))) continue;
-        let write = null;
-        await api.exportFull(false, (blob, name) => {
-          let nm = name, k = 1;
-          while (names.has(nm)) nm = name.replace(/(\.jpg)$/, `_${++k}$1`);
-          names.add(nm);
-          write = dir ? dir.getFileHandle(nm, { create: true }).then((h) => h.createWritable()).then(async (w) => { await w.write(blob); await w.close(); })
-            : Promise.resolve(api.download(blob, nm));
-        });
-        if (write) { await write; ok++; }
+        let got = null;
+        await api.exportFull(false, (blob, name) => { got = { blob, name }; });
+        if (!got) continue;   // the export failed: its error is on the status line
+        let nm = got.name, k = 1;
+        while (names.has(nm)) nm = got.name.replace(/(\.jpg)$/, `_${++k}$1`);
+        names.add(nm); ok++;
+        if (ts.length === 1) { single = { blob: got.blob, name: nm }; continue; }
+        if (!zip) { zip = zipWriter(); part++; }
+        await zip.add(nm, got.blob);
+        if (zip.size() >= ZIP_PART_MAX) flush(true);
       }
     } catch (e) { api.status('Export in serie fallito: ' + (e?.message || e)); }
     finally {
+      if (single) api.download(single.blob, single.name);
+      flush(false);
       busyBatch = false;
-      toast(`${ok}/${ts.length} foto esportate${dir ? ` in «${dir.name}»` : ''}`);
+      toast(`${ok}/${ts.length} foto esportate${ok > 1 ? ' in uno zip' : ''}`);
       drawCol(); bgSoon();
     }
   }
@@ -381,7 +388,7 @@ export function initLibrary(api) {
       <h3>Esporta</h3>
       ${busyBatch ? `<button class="lbbtn" id="lbstop">Annulla</button>` : `<button class="lbbtn lbpri" id="lbexp" ${n ? '' : 'disabled'}>Esporta ${n} foto</button>`}
       <div class="lbprog" ${busyBatch ? '' : 'hidden'}><div class="lbexst" id="lbexst"></div><div class="u2bar"><i id="lbpg"></i></div></div>
-      <p class="lbnote">Una alla volta, a risoluzione piena${window.showDirectoryPicker ? ', nella cartella che scegli' : ''}. Qualità JPEG: quella dell'export singolo.</p>
+      <p class="lbnote">A risoluzione piena, nei download: una foto come JPEG, più foto in un unico zip. Qualità JPEG: quella dell'export singolo.</p>
       <button class="lbbtn" id="lbreset" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:18px">Azzera ${n} foto</button>
       <button class="lbbtn" id="lbremove" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:6px">Rimuovi ${n} dalla libreria</button>
       <p class="lbnote">Toglie le foto e le loro modifiche dall'indice; i file restano dove sono.</p>`;
