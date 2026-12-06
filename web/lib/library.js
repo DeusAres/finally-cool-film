@@ -15,7 +15,8 @@
 // grain, halation: the photo's own; user: "non vogliamo alzare o abbassare la luminosità inconsapevolmente") and the quarter
 // turn (the photo's orientation). On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
 // with the look is made in the background for the patched photos in view (one at a time, Libreria only).
-import { DESK } from './util.js';
+import { DESK, store } from './util.js';
+import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
 import { parseTIFF } from './dng.js';
 
@@ -28,6 +29,7 @@ const RAW = /\.(dng|orf)$/i;
 const THUMB_H = 300;        // grid thumbnail height, px (the grid's largest cell at 2x is ~280 css px wide: a choice)
 const THUMB_KEEP = 800;     // original thumbnails kept (~15-30 KB each); the oldest beyond are dropped and redone in view (a choice)
 const PHOTO_KEEP = 6;       // opened photos whose decode is kept (~30-50 MB each: the preview, its render and maps; a choice)
+const RATERS = 4;           // ratings read at once (a few KB to 1 MB from each file's head; a choice)
 const DECODERS = 2;         // thumbnails decoded at once (a choice: enough to fill a screen in a second or two, the UI stays responsive)
 const STRIP_H = 96;         // filmstrip height, px (the photo keeps the rest)
 // Sviluppo's grid areas (index.html / ui2.js CSS): the strip goes under the photo, in the photo's column
@@ -59,8 +61,14 @@ export function initLibrary(api) {
   let entries = [], byKey = new Map(), cur = null, shown = null, sel = new Set(), anchor = null;
   let view = 'dev', filter = 'all', scope = 'sel', clip = null, size = 170, busyBatch = false, openSeq = 0;
   let nextId = 0;
-  const visibleEntries = () => entries.filter((e) => filter === 'all' || (filter === 'ed' ? edited(e) : !edited(e)));
-  const targets = () => (scope === 'all' ? visibleEntries() : entries.filter((e) => sel.has(e.id)));
+  // Ordina (user 2026-12-06): by name, or by the file's stars (exif.js readRating: Windows' Classificazione), most first, the
+  // rejected last, then by name. The order is the grid's, the strip's, the arrows' and Shift's range. Remembered (a convenience).
+  let sort = store.get('fcf_libsort') === 'stars' ? 'stars' : 'name';
+  const byName = (a, b) => a.i - b.i;   // entries are kept in name order (add)
+  const byStars = (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byName(a, b);
+  const ordered = () => (sort === 'stars' ? [...entries].sort(byStars) : entries);
+  const visibleEntries = () => ordered().filter((e) => filter === 'all' || (filter === 'ed' ? edited(e) : !edited(e)));
+  const targets = () => (scope === 'all' ? visibleEntries() : ordered().filter((e) => sel.has(e.id)));
   const edited = (e) => !!e.patch || (!!e.state && !!e.base && !sameJson(e.state, e.base));
   const toast = (t) => { const el = $('lbtoast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2200); };
 
@@ -101,16 +109,34 @@ export function initLibrary(api) {
     }
   }
 
+  // ---------- star ratings: every file's, read once as it is added (the sort needs them all) ----------
+  const rateQ = [];
+  let rating = 0, rateTimer = 0;
+  function rate() {
+    while (rating < RATERS && rateQ.length) {
+      const e = rateQ.shift();
+      rating++;
+      readRating(e.file).catch(() => 0).then((v) => {
+        e.rating = v;
+        for (const c of document.querySelectorAll(`#lbgrid [data-id="${e.id}"] .lbr`)) c.textContent = stars(e);
+        // the stars' order follows as they arrive (one redraw for a batch of them)
+        if (sort === 'stars' && v && view === 'lib') { clearTimeout(rateTimer); rateTimer = setTimeout(drawGrid, 300); }
+      }).finally(() => { rating--; rate(); });
+    }
+  }
+
   // ---------- cells ----------
   const cell = (e, i, small) => `<div class="lbc${sel.has(e.id) ? ' sel' : ''}${e === cur ? ' cur' : ''}${edited(e) ? ' ed' : ''}${e.look ? ' look' : ''}" data-id="${e.id}" data-i="${i}" title="${esc(e.file.name)}">
     <div class="lbpic"><img alt="" ${picOf(e) ? `src="${picOf(e)}"` : 'hidden'} draggable="false"><span class="lbn">${esc(e.file.name)}</span></div>
-    ${small ? '' : `<div class="lbtag"><span>${esc(e.file.name)}</span><span class="lbp">${esc(e.preset || '')}</span></div>`}</div>`;
+    ${small ? '' : `<div class="lbtag"><span>${esc(e.file.name)}</span><span class="lbp">${esc(e.preset || '')}</span><span class="lbr">${stars(e)}</span></div>`}</div>`;
+  const stars = (e) => (e.rating > 0 ? '★'.repeat(e.rating) : e.rating < 0 ? '✕' : '');
   function observe(root) { io.disconnect(); for (const c of root.querySelectorAll('.lbc')) io.observe(c); }
   function drawGrid() {
     const vis = visibleEntries(), y = grid.scrollTop;
     const nEd = entries.filter(edited).length;
     $('lbbar').innerHTML = `<span>${entries.length} foto · ${nEd} modificate · <b>${sel.size} selezionate</b></span><span class="lbsp"></span>
       ${[['all', 'Tutte'], ['ed', 'Modificate'], ['raw', 'Da modificare']].map(([k, t]) => `<button class="lbchip${filter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}
+      <span class="lbsortl">Ordina</span>${[['name', 'Nome'], ['stars', 'Stelle ★']].map(([k, t]) => `<button class="lbchip${sort === k ? ' on' : ''}" data-o="${k}">${t}</button>`).join('')}
       <label class="lbsize" title="Dimensione miniature"><input type="range" id="lbsize" min="110" max="300" value="${size}" aria-label="Dimensione miniature"></label>
       <button class="lbchip" id="lbadd">Aggiungi foto…</button>${'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
     grid.style.setProperty('--ts', size + 'px');
@@ -118,12 +144,13 @@ export function initLibrary(api) {
     grid.scrollTop = y;
     observe(grid);
     $('lbbar').querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { filter = b.dataset.f; drawGrid(); drawCol(); });
+    $('lbbar').querySelectorAll('[data-o]').forEach((b) => b.onclick = () => { sort = b.dataset.o; store.set('fcf_libsort', sort); drawGrid(); });
     $('lbsize').oninput = (ev) => { size = +ev.target.value; grid.style.setProperty('--ts', size + 'px'); };
     $('lbadd').onclick = () => $('pick').click();
     if ($('lbdir')) $('lbdir').onclick = () => dirPick.click();
   }
   function drawStrip() {
-    const vis = visibleEntries().includes(cur) ? visibleEntries() : entries;
+    const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
     strip.innerHTML = vis.map((e) => cell(e, e.i, true)).join('');
     observe(strip);
     strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -361,7 +388,7 @@ export function initLibrary(api) {
   // Cmd / Ctrl+A selects every photo in the filter. Not while typing or on a slider (its own arrows).
   addEventListener('keydown', (ev) => {
     if (!document.body.classList.contains('lbon') || ev.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.u2modal')) return;
-    const k = ev.key, vis = visibleEntries().includes(cur) ? visibleEntries() : entries;
+    const k = ev.key, vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
     if (k === 'g' || k === 'G') setView('lib');
     else if (k === 'd' || k === 'D' || (k === 'Enter' && view === 'lib')) setView('dev');
     else if (k === 'ArrowRight' || k === 'ArrowLeft') {
@@ -380,7 +407,8 @@ export function initLibrary(api) {
     const fresh = [...files].filter(isPhoto).filter((f) => !byKey.has(keyOf(f)))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (!fresh.length) { if (files.length) toast('Nessuna foto nuova'); return; }
-    for (const f of fresh) { const e = { id: nextId++, i: entries.length, file: f }; entries.push(e); byKey.set(keyOf(f), e); }
+    for (const f of fresh) { const e = { id: nextId++, i: entries.length, file: f }; entries.push(e); byKey.set(keyOf(f), e); rateQ.push(e); }
+    rate();
     syncChrome();
     const first = byKey.get(keyOf(fresh[0]));
     if (!cur || fresh.length === 1) { cur = first; sel = new Set([first.id]); anchor = first; }
@@ -486,7 +514,9 @@ body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2expor
 .lbpic img:not([hidden]) + .lbn { display: none; }
 #lbstrip .lbn { font-size: 9px; }
 .lbtag { position: absolute; left: 9px; right: 9px; bottom: 5px; display: flex; gap: 6px; justify-content: space-between; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-.lbtag span:first-child { overflow: hidden; text-overflow: ellipsis; } .lbp { color: var(--accent); }
+.lbtag span:first-child { overflow: hidden; text-overflow: ellipsis; flex: 1; } .lbp { color: var(--accent); overflow: hidden; text-overflow: ellipsis; }
+.lbr { color: var(--accent); flex: none; letter-spacing: -1px; } .lbr:empty { display: none; }
+.lbsortl { margin-left: 8px; }
 .lbc.ed .lbtag span:first-child::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 5px; }
 #lbcol h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); } #lbcol h3:first-child { margin-top: 0; }
 .lbscope { margin: 0; }

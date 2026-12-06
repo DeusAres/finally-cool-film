@@ -161,14 +161,15 @@ async function exifFromHeic(file) {
   return skip < item.length ? item.subarray(skip) : null;
 }
 
-/** The TIFF block holding an input's EXIF, or null: JPEG (APP1/Exif payload), DNG/TIFF (the file itself), HEIC (Exif item). */
-async function readTiff(file) {
+/** The TIFF block holding an input's EXIF, or null: JPEG (APP1/Exif payload), DNG/TIFF (the file itself, its first `rawHead`
+ * bytes: the export's carry-over takes 8 MB, the IFDs and their tag data sit near the start), HEIC (Exif item). */
+async function readTiff(file, rawHead = 8 << 20) {
   if (!file) return null;
   const id = `${file.type || ''} ${file.name || ''}`;
   // TIFF-based raws (DNG, ORF, TIFF) by header too: phone raws are often named without an extension (Indigo's IDG_...).
   const h = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (tiffMagic(h) || /image\/(x-adobe-dng|x-olympus-orf|tiff)/i.test(file.type || '') || /\.(dng|orf|tiff?)$/i.test(file.name || '')) {
-    return new Uint8Array(await file.slice(0, 8 << 20).arrayBuffer());
+    return new Uint8Array(await file.slice(0, rawHead).arrayBuffer());
   }
   if (/hei[cf]/i.test(id)) return exifFromHeic(file);
   if (!/jpe?g/i.test(id)) return null;
@@ -188,6 +189,24 @@ async function readTiff(file) {
   }
   return null;
 }
+
+// Star rating (Libreria's sort; user 2026-12-06: Windows shows it as "Classificazione" in a file's Properties). Windows writes
+// it twice: EXIF IFD0 Rating (0x4746, Microsoft's tag, 0-5) and XMP xmp:Rating (also Lightroom / Bridge / Capture One: 0-5,
+// -1 rejected). The EXIF tag first; the XMP packet (JPEG APP1, a DNG's tag 700) read as text from the file's head when absent.
+const RATING_TAG = 0x4746, RATING_HEAD = 512 << 10;   // head read for the XMP: a JPEG's APP1 segments, a DNG's IFD0 data (a choice)
+/** The file's star rating: 1..5, -1 rejected, 0 none (or unreadable). Reads at most RATING_HEAD bytes (twice for a raw). */
+export async function readRating(file) {
+  const tiff = await readTiff(file, RATING_HEAD).catch(() => null);
+  if (tiff && tiff.length >= 8) {
+    const le = tiff[0] === 0x49, dv = new DataView(tiff.buffer, tiff.byteOffset, tiff.length);
+    const e = readIfd(tiff, dv, le, dv.getUint32(4, le)).find((x) => x.tag === RATING_TAG);
+    if (e) return clampRating(e.type === 3 ? e.data[0] | (e.data[1] << 8) : e.data[0]);
+  }
+  const head = new TextDecoder('latin1').decode(await file.slice(0, RATING_HEAD).arrayBuffer());
+  const m = head.match(/xmp:Rating\s*(?:=\s*["']|>)\s*(-?\d)/);
+  return m ? clampRating(+m[1]) : 0;
+}
+const clampRating = (v) => (v < 0 ? -1 : Math.min(5, v));
 
 /** The export's APP1/Exif segment: the input's tags (if readable; `log` says why not) with `desc` as ImageDescription. */
 export async function exportExif(file, desc, log) {

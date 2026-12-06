@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.65**: **Libreria: ordina per stelle**. In alto Ordina: Nome / Stelle ★ (prima le 5 stelle, poi giù; le scartate in
+  fondo; a parità, per nome), ricordato. Le stelle sono quelle del file: la Classificazione di Windows (Proprietà > Dettagli,
+  EXIF Rating) o l'xmp:Rating di Lightroom / Bridge; si leggono all'aggiunta delle foto e compaiono sotto ogni miniatura.
+  L'ordine vale anche per la striscia di Sviluppo, le frecce e la selezione con Shift.
 - **v4.64**: **Libreria (desktop)**: si possono aprire tante foto insieme (scelta multipla, una cartella, trascinandole).
   Due viste in alto: **Libreria**, la griglia di tutte le foto (clic, Shift / Cmd per selezionarne più, Cmd+A, doppio clic
   apre; filtri Tutte / Modificate / Da modificare), e a destra le azioni in serie sulle selezionate o su tutte: un preset,
