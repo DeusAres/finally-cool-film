@@ -17,7 +17,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 - **v4.68**: corretto un crash con il **ritaglio che parte dall'angolo in alto a sinistra** (solo ridotto da destra / dal basso,
   senza spostarlo): la vista «prima» (e quindi la rotazione di 90° e l'apertura dalla Libreria) dava `IndexSizeError`, e la
   mappa di Hyper Tone era letta storta. `tilt.js frameImage` restituiva il fotogramma intero con le misure del ritaglio;
-  ora lo ritaglia. Nuovo caso nel check di geometria.
+  ora lo ritaglia. Nuovo caso nel check di geometria. **Copia / Incolla** della Libreria prende ora esattamente quello che
+  salva un preset (una sola funzione, `ui2.js lookOf`): anche Base tranne l'esposizione, bordo e cornice; mai raddrizza,
+  ritaglio o rotazione (prima Incolla portava con sé raddrizza e ritaglio). Il doppio clic su una foto che la Libreria sta già
+  aprendo in background non la decodifica più una seconda volta.
 - **v4.67**: **Export in serie della Libreria** senza chiedere niente: va dritto nei download, una foto come JPEG, più foto in
   un unico **zip** (`gold200_AAAAMMGG-HHMM.zip`, JPEG non ricompressi). Le foto si esportano una alla volta come prima (stessa
   memoria dell'export singolo); i JPEG finiti restano come Blob fino allo zip, che non li copia. Oltre 2 GB lo zip si divide

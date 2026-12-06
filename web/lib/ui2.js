@@ -29,10 +29,12 @@ const GROUPS = [
 // 4.66 (user 2026-12-06): also Base but Esposizione (light, vividness, grain, halation) and the frame around the picture (Bordo:
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct'];
-export const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
+const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
   .filter((id) => id !== 'scan' && id !== 'ev'), ...MAT_IDS];
-// Base: the photo's own (exposure, light, the film's grain / halation); what Libreria's Copia leaves out (lib/library.js)
-export const BASE_IDS = GROUPS.find((g) => g.id === 'base').tools;
+/** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
+ * "copia tutto quello che salverebbe un preset"): { scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn. */
+export const lookOf = (s) => ({ ...(s.scanner ? { scanner: s.scanner } : {}),
+  v: Object.fromEntries(PRESET_IDS.map((id) => [id, s.v?.[id]]).filter(([, v]) => v !== undefined)) });
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Short names for the strip (the full label, from the row, is the big slider's title).
 const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
@@ -238,7 +240,7 @@ export function initUI2(api) {
     const save = () => {
       const snap = api.snapshot();
       const nm = name.value.trim() || `Preset ${loadPresets().length + 1}`;
-      savePreset({ name: nm, scanner: snap.scanner, v: Object.fromEntries(PRESET_IDS.map((id) => [id, snap.v[id]]).filter(([, v]) => v !== undefined)) });
+      savePreset({ name: nm, ...lookOf(snap) });
       haptic(); draw(false);
     };
     pg.querySelector('.u2psave').onclick = save;
@@ -247,7 +249,8 @@ export function initUI2(api) {
       const p = loadPresets()[+b.dataset.i], snap = api.snapshot();
       if (!p) return;
       haptic();
-      await api.restore({ ...snap, scanner: p.scanner || snap.scanner, v: { ...snap.v, ...Object.fromEntries(Object.entries(p.v).filter(([id]) => PRESET_IDS.includes(id))) } });
+      const look = lookOf(p);
+      await api.restore({ ...snap, scanner: look.scanner || snap.scanner, v: { ...snap.v, ...look.v } });
       commit();
     });
     pg.querySelectorAll('.u2pdel').forEach((b) => b.onclick = () => { const p = loadPresets()[+b.dataset.i]; if (p) { deletePreset(p.name); haptic(); draw(false); } });

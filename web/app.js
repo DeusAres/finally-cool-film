@@ -25,7 +25,7 @@ import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt
 import { tiltRuler } from './lib/ruler.js';
 import { hyperToneMap, hyperArray, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
-import { initUI2, BASE_IDS, PRESET_IDS, MAT_IDS } from './lib/ui2.js';
+import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
 import { GRAIN_BLUR, GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_DIR, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, V4_STOCK, V4_TOE_SLOPE, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
@@ -1206,7 +1206,7 @@ if (UI2) {
     snapshot: UI2_SNAPSHOT, restore: (st) => ui2Restore(st), edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull: (ig, deliver) => exportFull(ig, deliver), download, status,
-    baseIds: BASE_IDS, presetIds: PRESET_IDS,
+    lookOf,
   });
 }
 $('exportIG').addEventListener('click', () => exportFull(true));

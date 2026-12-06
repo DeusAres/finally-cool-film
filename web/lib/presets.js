@@ -1,6 +1,7 @@
 // Presets (user, 2026-11-26): a saved look, made of every tool of the Scanner and Effetti groups (the scanner and its keys,
 // Hyper Tone, the lens, texture...); since 4.66 (user) also Base but the exposure and the frame around the picture (Bordo,
-// its colour, Cornice, Spessore): ui2.js PRESET_IDS. The exposure, Raddrizza, the crop and the turns stay the photo's. Kept in this browser (localStorage),
+// its colour, Cornice, Spessore): ui2.js PRESET_IDS / lookOf, which Libreria's Copia uses too. The exposure, Raddrizza, the crop
+// and the turns stay the photo's. Kept in this browser (localStorage),
 // newest first; a name saved again replaces the old one. No DOM: the UI is lib/ui2.js.
 import { store } from './util.js';
 import { TONE_STEPS } from './look.js';

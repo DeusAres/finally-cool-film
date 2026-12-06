@@ -12,10 +12,9 @@
 // as its thumbnail, and its decode (the app's `photo`: preview, AutoSetup, maps) for the last PHOTO_KEEP opened, so going
 // back to one of them skips the decode and Auto. The editor stays one engine for one photo at a time (app.js).
 //
-// Settings: the app's UI 2 snapshot (every slider, Raddrizza, the crop, the scanner, the quarter turn). A preset is the
-// Scanner + Effetti tools (presets.js); Copia / Incolla takes everything except Base (BASE_IDS: exposure, light, vividness,
-// grain, halation: the photo's own; user: "non vogliamo alzare o abbassare la luminosità inconsapevolmente") and the quarter
-// turn (the photo's orientation). On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
+// Settings: the app's UI 2 snapshot (every slider, Raddrizza, the crop, the scanner, the quarter turn). A preset and Copia /
+// Incolla take the same part of it, the look (ui2.js lookOf, user 2026-12-06): no exposure (user: "non vogliamo alzare o
+// abbassare la luminosità inconsapevolmente"), no Raddrizza, crop or quarter turn: the photo's own. On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
 // with the look is made in the background for the patched photos in view (one at a time, Libreria only).
 import { DESK, store } from './util.js';
 import { readRating } from './exif.js';
@@ -47,7 +46,7 @@ const over = (s, p) => ({ ...s, ...p, v: { ...s.v, ...p.v } });
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
  * shown photo; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); status(msg);
- * baseIds, presetIds: the Base tools and a preset's tools (ui2.js) }. Returns { add(files), rendered(photo), active() }.
+ * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js) }. Returns { add(files), rendered(photo), active() }.
  */
 export function initLibrary(api) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
@@ -212,8 +211,16 @@ export function initLibrary(api) {
     e.state = api.snapshot(); e.hist = api.history(); save(e);
   }
   /** Show `e` in the editor: its kept decode, or a fresh decode + Auto; then its settings (or its pending patch). False when
-   * a newer open replaced it or the decode failed. */
-  async function open(e) {
+   * a newer open replaced it or the decode failed. The same photo asked again while it opens (a double click on the photo the
+   * background look is decoding) waits for that open instead of decoding it again ("load superseded" in the log). */
+  let opening = null;   // { e, done }
+  function open(e) {
+    if (opening?.e === e) return opening.done;
+    const done = openNow(e).finally(() => { if (opening?.done === done) opening = null; });
+    opening = { e, done };
+    return done;
+  }
+  async function openNow(e) {
     if (shown === e && api.current() === e.photo) return true;
     if (offline(e)) { toast(`${e.name}: file da ricollegare (riapri la cartella o riaggiungilo)`); return false; }
     const my = ++openSeq;
@@ -230,8 +237,9 @@ export function initLibrary(api) {
       if (!e.state) e.state = e.base;
     }
     keep(e);
-    const st = e.patch ? over(e.state, e.patch) : e.state;
-    e.patch = null;
+    // the patch into the state before the restore: an open that a newer one supersedes during the restore keeps it
+    if (e.patch) { e.state = over(e.state, e.patch); e.patch = null; }
+    const st = e.state;
     if (adopted || !sameJson(st, api.snapshot())) await api.restore(st);   // a new photo at its defaults: its load rendered it
     if (my !== openSeq) return false;
     e.state = api.snapshot();
@@ -303,18 +311,15 @@ export function initLibrary(api) {
     drawGrid(); drawCol(); bgSoon();
   }
   function applyPreset(p) {
-    const v = Object.fromEntries(Object.entries(p.v).filter(([id]) => api.presetIds.includes(id)));
-    return applyAll({ ...(p.scanner ? { scanner: p.scanner } : {}), v }, `${p.name}: applicato a # foto`).then(() => {
+    return applyAll(api.lookOf(p), `${p.name}: applicato a # foto`).then(() => {
       for (const e of targets()) { e.preset = p.name; save(e); }
       drawGrid();
     });
   }
   function copy() {
     if (!cur?.state && cur !== shown) { toast('Apri prima la foto da cui copiare'); return; }
-    const s = cur === shown ? api.snapshot() : cur.state, { rot: _, v, ...rest } = s;
-    clip = { ...rest, v: Object.fromEntries(Object.entries(v).filter(([id]) => !api.baseIds.includes(id))) };
-    clip.from = cur.name;
-    toast(`Copiate le impostazioni di ${cur.name} (Base esclusa)`); drawCol();
+    clip = { ...api.lookOf(cur === shown ? api.snapshot() : cur.state), from: cur.name };
+    toast(`Copiato il look di ${cur.name}`); drawCol();
   }
   function paste() {
     if (!clip) return;
@@ -384,7 +389,7 @@ export function initLibrary(api) {
       <p class="lbnote">Come in Sviluppo: tutto il look (Base tranne l'esposizione, Scanner, Effetti, bordo e cornice); esposizione, raddrizza e ritaglio restano di ogni foto.</p>
       <h3>Impostazioni</h3>
       <div class="lbtwo"><button class="lbbtn" id="lbcopy" ${cur ? '' : 'disabled'}>Copia</button><button class="lbbtn" id="lbpaste" ${clip && n ? '' : 'disabled'}>Incolla (${n})</button></div>
-      <p class="lbnote">${clip ? `Copiate da ${esc(clip.from)}. ` : ''}Tutto tranne Base (esposizione, luce, vividezza, grana, halation) e la rotazione di 90°.</p>
+      <p class="lbnote">${clip ? `Copiate da ${esc(clip.from)}. ` : ''}Lo stesso di un preset: tutto il look; esposizione, raddrizza, ritaglio e rotazione restano di ogni foto.</p>
       <h3>Esporta</h3>
       ${busyBatch ? `<button class="lbbtn" id="lbstop">Annulla</button>` : `<button class="lbbtn lbpri" id="lbexp" ${n ? '' : 'disabled'}>Esporta ${n} foto</button>`}
       <div class="lbprog" ${busyBatch ? '' : 'hidden'}><div class="lbexst" id="lbexst"></div><div class="u2bar"><i id="lbpg"></i></div></div>
