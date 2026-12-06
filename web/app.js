@@ -25,7 +25,8 @@ import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt
 import { tiltRuler } from './lib/ruler.js';
 import { hyperToneMap, hyperArray, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
-import { initUI2 } from './lib/ui2.js';
+import { initUI2, BASE_IDS, PRESET_IDS } from './lib/ui2.js';
+import { initLibrary } from './lib/library.js';
 import { GRAIN_BLUR, GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_DIR, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, V4_STOCK, V4_TOE_SLOPE, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 // Engine default; sets the physical pixel size of the engine's own effects (grain, halation, DIR diffusion) as the frame's
@@ -72,6 +73,7 @@ if (QUERY.has('ui2')) store.set('fcf_ui2', null);
 if (QUERY.has('ui1')) store.set('fcf_ui2', '0');
 const UI2 = V4 && store.get('fcf_ui2') !== '0';
 let ui2 = null;   // its handle once started (end of this file)
+let lib = null;   // Libreria (desktop, UI 2: lib/library.js), its handle once started
 // v3 highlight dodging (Luci auto, lib/dodge.js) changes the scene light before the film: off in v4 (the film alone).
 const DODGE = V3 && !V4;
 let photo = null;           // { file, size: { w, h } of the full decode, preview, after, auto: scanner AutoSetup [d, c, m, y], rot: quarter turns clockwise, ... }
@@ -458,7 +460,7 @@ async function render() {
       const t1 = performance.now();
       if (view.width !== w || view.height !== h) sizeView();   // the crop changed the output frame
       if (!showingBefore && low) drawReduced(img);
-      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); }
+      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); }
       const t2 = performance.now(), ms = (v) => Math.round(v);
       status(`${r.w}×${r.h} · ${ms(t2 - t0)} ms (render ${ms(t1 - t0)} · display ${ms(t2 - t1)})${gpu ? '' : ' CPU'}`);
       log(`render #${n} ${ms(t1 - t0)}+${ms(t2 - t1)} ms`);
@@ -717,6 +719,29 @@ function photoUsable() {
   $('export').disabled = $('auto').disabled = $('exportIG').disabled = false;
   ui2?.photoLoaded();
   $('exportIG').hidden = $('newPhoto').hidden = false;
+}
+
+/** Libreria (lib/library.js): show `p`, a photo decoded earlier and kept (its preview, AutoSetup, maps), without decoding it
+ * again: its frame back on the GPU, a fresh engine (its input colour space is the photo's). Its settings are the library's to
+ * restore; the render follows them. False when a newer pick replaced it. */
+async function adoptPhoto(p) {
+  if (exporting) return false;
+  const my = ++loadSeq;
+  loadingPhoto = true;
+  loadAbort?.abort(new Error('decodifica annullata'));
+  try {
+    while (rendering || exporting || internoBusy || rotBusy) await sleep(20);   // the engine and the GPU frame are shared
+    if (my !== loadSeq) return false;
+    photo = p; photo.film = null;
+    if (gpu) { if (p.preview.raw) uploadRaw(sf, p.preview.raw); else uploadFrame(p.preview.data, p.preview.w, p.preview.h); }
+    engine?.free(); engine = null;
+    $('indoor').checked = false; rotPending = 0;   // UI 2 has no Interno; the turn is the photo's (photo.rot)
+    showPreview();
+    photoUsable();
+    return true;
+  } finally {
+    if (my === loadSeq) { loadingPhoto = false; if (!rendering && !exporting) setBusy(null); }
+  }
 }
 
 /** Canvas, dust layer, 'before' image and fit for the current photo.preview (new photo or a turn). */
@@ -1084,8 +1109,12 @@ $('reseed').addEventListener('click', () => {
   if (!dustAmount()) { $('dust').value = DUST_RESEED; syncOutputs(); }
   drawOverlays();
 });
-$('pick').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadPhoto(f); });
-// Drag & drop a photo anywhere on the page (desktop): same path as Scegli foto. Only file drags are taken.
+/** Photos picked or dropped: the desktop's Libreria takes them all, else the first is opened (the one-photo app). */
+const addFiles = (files) => { if (lib && DESK.matches) lib.add(files); else if (files[0]) loadPhoto(files[0]); };
+$('pick').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addFiles(fs); });
+if (UI2 && DESK.matches) $('pick').multiple = true;   // the desktop's library (the phone's picker stays one photo)
+DESK.addEventListener('change', () => { $('pick').multiple = UI2 && DESK.matches; });
+// Drag & drop photos anywhere on the page (desktop): same path as Scegli foto. Only file drags are taken.
 {
   const isFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
   let depth = 0;
@@ -1095,8 +1124,7 @@ $('pick').addEventListener('change', (e) => { const f = e.target.files[0]; e.tar
   addEventListener('drop', (e) => {
     if (!isFiles(e)) return;
     e.preventDefault(); depth = 0; document.body.classList.remove('dropping');
-    const f = e.dataTransfer.files[0];
-    if (f) loadPhoto(f);
+    addFiles([...e.dataTransfer.files]);
   });
 }
 $('newPhoto').addEventListener('click', () => $('pick').click());
@@ -1140,24 +1168,39 @@ if (V4) {
   $('resetAll').insertAdjacentHTML('afterend', `<button class="btn ghost wide" id="ui2toggle">${UI2 ? 'Interfaccia classica' : 'Nuova interfaccia'}</button>`);
   $('ui2toggle').addEventListener('click', () => { store.set('fcf_ui2', UI2 ? '0' : null); location.reload(); });
 }
+/** UI 2's edit state (undo / redo, Libreria's per-photo settings): every slider, Raddrizza, the crop, the scanner, the turn. */
+const UI2_SNAPSHOT = () => ({ v: Object.fromEntries(UI2_IDS().map((id) => [id, $(id).value])), tilt: $('tilt').value, ...cropUI.state(), scanner, rot: photo?.rot ?? 0 });
+async function ui2Restore(st) {
+  // the 90° turn first (it turns the crop with it), then the crop as it was in that turn
+  const q = photo ? (st.rot - photo.rot + 4) & 3 : 0;
+  if (q) await rotate(q === 3 ? -1 : q);
+  for (const [id, v] of Object.entries(st.v)) $(id).value = v;
+  syncOutputs();
+  $('tilt').value = st.tilt; tiltDial.sync();
+  cropUI.restore(st);
+  if (st.scanner !== scanner) await setScanner(st.scanner); else if (photo) { drawOverlays(); render(); }
+}
+/** Libreria: a photo opened for the first time starts from the defaults (Azzera impostazioni's, without its render: the load
+ * renders), not from the last photo's sliders; Cornice stays, a preference remembered across photos like Bordo (ui2.js). */
+function quietDefaults() {
+  for (const id of UI2_IDS()) if (id !== 'frame') $(id).value = sliderBase(id);
+  syncOutputs(); resetTransform();
+}
 if (UI2) {
   ui2 = initUI2({
     baseOf: sliderBase, renderDefault,
-    snapshot: () => ({ v: Object.fromEntries(UI2_IDS().map((id) => [id, $(id).value])), tilt: $('tilt').value, ...cropUI.state(), scanner, rot: photo?.rot ?? 0 }),
-    restore: async (st) => {
-      // the 90° turn first (it turns the crop with it), then the crop as it was in that turn
-      const q = photo ? (st.rot - photo.rot + 4) & 3 : 0;
-      if (q) await rotate(q === 3 ? -1 : q);
-      for (const [id, v] of Object.entries(st.v)) $(id).value = v;
-      syncOutputs();
-      $('tilt').value = st.tilt; tiltDial.sync();
-      cropUI.restore(st);
-      if (st.scanner !== scanner) setScanner(st.scanner); else if (photo) { drawOverlays(); render(); }
-    },
+    snapshot: UI2_SNAPSHOT, restore: ui2Restore,
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => cropUI.setEditing(on),
     rotate: (q) => rotate(q),
     exportFull: (ig, deliver) => exportFull(ig, deliver),
+  });
+  lib = initLibrary({
+    load: loadPhoto, adopt: adoptPhoto, current: () => photo, defaults: quietDefaults,
+    snapshot: UI2_SNAPSHOT, restore: (st) => ui2Restore(st), edited: () => ui2.edited(),
+    history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
+    exportFull: (ig, deliver) => exportFull(ig, deliver), download, status,
+    baseIds: BASE_IDS, presetIds: PRESET_IDS,
   });
 }
 $('exportIG').addEventListener('click', () => exportFull(true));

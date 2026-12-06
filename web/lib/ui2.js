@@ -26,7 +26,9 @@ const GROUPS = [
   { id: 'presets', name: 'Preset', icon: 'preset', tools: [] },
 ];
 // What a preset holds: the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
-const PRESET_IDS = GROUPS.filter((g) => g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools).filter((id) => id !== 'scan');
+export const PRESET_IDS = GROUPS.filter((g) => g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools).filter((id) => id !== 'scan');
+// Base: the photo's own (exposure, light, the film's grain / halation); what Libreria's Copia leaves out (lib/library.js)
+export const BASE_IDS = GROUPS.find((g) => g.id === 'base').tools;
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Short names for the strip (the full label, from the row, is the big slider's title).
 const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
@@ -564,6 +566,9 @@ export function initUI2(api) {
   });
   return {
     photoLoaded() { hist = [api.snapshot()]; at = 0; syncUndo(); draw(false); mascot.reset(); },
+    // Libreria (lib/library.js): each photo keeps its own undo history; null starts one from the photo's current state
+    history: () => ({ hist, at }),
+    setHistory(h) { if (h) ({ hist, at } = h); else { hist = [api.snapshot()]; at = 0; } syncUndo(); draw(false); },
     rendered(img, look) { mascot.update(img, look); },
     // an edit made outside UI 2's own controls (the 90° turns, app.js): the strip follows, undo / redo gets it
     edited() { commit(); refreshTransformChips(); },

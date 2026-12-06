@@ -14,6 +14,15 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.64**: **Libreria (desktop)**: si possono aprire tante foto insieme (scelta multipla, una cartella, trascinandole).
+  Due viste in alto: **Libreria**, la griglia di tutte le foto (clic, Shift / Cmd per selezionarne più, Cmd+A, doppio clic
+  apre; filtri Tutte / Modificate / Da modificare), e a destra le azioni in serie sulle selezionate o su tutte: un preset,
+  Copia / Incolla delle impostazioni (tutto tranne Base e la rotazione di 90°), Esporta (una alla volta, in una cartella su
+  Chrome / Edge), Azzera; **Sviluppo**, l'editor di prima con sotto la striscia delle altre foto (frecce ← →). Tasti G / D.
+  Si carica solo ciò che serve: le miniature man mano che entrano in vista; ogni foto aperta tiene le sue impostazioni e
+  la sua storia di Annulla, la miniatura diventa quella col look, e le ultime 6 aperte restano decodificate (si riaprono
+  senza ricaricarle). Una foto nuova parte dai valori di default (non più da quelli della foto precedente). Solo per la
+  sessione: ricaricando la pagina la libreria si svuota. Telefono invariato.
 - **v4.63**: **Grana di default 2.2×** (era 3.1×, la Gold misurata): Azzera la riporta a 2.2×. La scala resta quella:
   3.1× è sempre la Gold 200 misurata.
 - **v4.62**: **Icona**: favicon e icona per la schermata Home (iOS) dal rullino mascotte, in pixel art

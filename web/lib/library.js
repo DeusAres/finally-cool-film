@@ -1,0 +1,505 @@
+// Libreria (desktop, UI 2; user 2026-12-06: "stile Lightroom, vista griglia, apri una foto e vedi sotto scorrevole le altre"):
+// many photos in one session. Two views: Libreria (a grid of every photo; the right-hand column holds the batch actions:
+// a preset, copy / paste of the settings, export, reset, on the selected photos or on all of them) and Sviluppo (the editor as
+// it was, with a filmstrip of the other photos under the photo). Session only (user's choice): nothing is kept across a reload.
+// Phones and portrait tablets (no DESK) keep the one-photo app: there the library is never shown.
+//
+// Unlimited photos (user: "carica quello che è necessario all'apertura, mantieni in cache quelle editate"): an entry holds the
+// File only; its grid thumbnail is decoded when it scrolls into view (a small JPEG blob, THUMB_KEEP of them kept, the oldest
+// dropped and decoded again if needed). A photo opened in Sviluppo keeps its settings for the whole session, its rendered look
+// as its thumbnail, and its decode (the app's `photo`: preview, AutoSetup, maps) for the last PHOTO_KEEP opened, so going
+// back to one of them skips the decode and Auto. The editor stays one engine for one photo at a time (app.js).
+//
+// Settings: the app's UI 2 snapshot (every slider, Raddrizza, the crop, the scanner, the quarter turn). A preset is the
+// Scanner + Effetti tools (presets.js); Copia / Incolla takes everything except Base (BASE_IDS: exposure, light, vividness,
+// grain, halation: the photo's own; user: "non vogliamo alzare o abbassare la luminosità inconsapevolmente") and the quarter
+// turn (the photo's orientation). On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
+// with the look is made in the background for the patched photos in view (one at a time, Libreria only).
+import { DESK } from './util.js';
+import { loadPresets } from './presets.js';
+import { parseTIFF } from './dng.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// What the app opens (index.html #pick's accept): images and the raws raw.js decodes
+const PHOTO = /\.(jpe?g|png|webp|heic|heif|avif|tiff?|dng|orf)$/i;
+const isPhoto = (f) => PHOTO.test(f.name) || /^image\//.test(f.type);
+const RAW = /\.(dng|orf)$/i;
+const THUMB_H = 300;        // grid thumbnail height, px (the grid's largest cell at 2x is ~280 css px wide: a choice)
+const THUMB_KEEP = 800;     // original thumbnails kept (~15-30 KB each); the oldest beyond are dropped and redone in view (a choice)
+const PHOTO_KEEP = 6;       // opened photos whose decode is kept (~30-50 MB each: the preview, its render and maps; a choice)
+const DECODERS = 2;         // thumbnails decoded at once (a choice: enough to fill a screen in a second or two, the UI stays responsive)
+const STRIP_H = 96;         // filmstrip height, px (the photo keeps the rest)
+// Sviluppo's grid areas (index.html / ui2.js CSS): the strip goes under the photo, in the photo's column
+const keyOf = (f) => `${f.name}|${f.size}|${f.lastModified}`;
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A partial snapshot `p` laid over `s` (the sliders merged, the rest replaced): a preset, a paste, two patches in a row. */
+const over = (s, p) => ({ ...s, ...p, v: { ...s.v, ...p.v } });
+
+/**
+ * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
+ * shown photo; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); status(msg);
+ * baseIds, presetIds: the Base tools and a preset's tools (ui2.js) }. Returns { add(files), rendered(photo), active() }.
+ */
+export function initLibrary(api) {
+  document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
+  document.querySelector('.u2head').insertAdjacentHTML('beforebegin', `<div class="lbseg" id="lbseg" hidden>
+    <button data-v="lib" title="Libreria (G)">Libreria</button><button data-v="dev" title="Sviluppo (D)">Sviluppo</button></div>`);
+  document.body.insertAdjacentHTML('beforeend', `<div id="lbstrip" hidden></div>
+    <section id="lbview" hidden><div class="lbbar" id="lbbar"></div><div class="lbgrid" id="lbgrid"></div></section>
+    <aside id="lbcol" hidden></aside><div class="lbtoast" id="lbtoast"></div>`);
+  const grid = $('lbgrid'), strip = $('lbstrip');
+  // a whole folder (and its subfolders): only the photos in it are taken (add)
+  const dirPick = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true });
+  dirPick.webkitdirectory = true;
+  dirPick.onchange = () => { const fs = [...dirPick.files]; dirPick.value = ''; add(fs); };
+  document.body.append(dirPick);
+
+  let entries = [], byKey = new Map(), cur = null, shown = null, sel = new Set(), anchor = null;
+  let view = 'dev', filter = 'all', scope = 'sel', clip = null, size = 170, busyBatch = false, openSeq = 0;
+  let nextId = 0;
+  const visibleEntries = () => entries.filter((e) => filter === 'all' || (filter === 'ed' ? edited(e) : !edited(e)));
+  const targets = () => (scope === 'all' ? visibleEntries() : entries.filter((e) => sel.has(e.id)));
+  const edited = (e) => !!e.patch || (!!e.state && !!e.base && !sameJson(e.state, e.base));
+  const toast = (t) => { const el = $('lbtoast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2200); };
+
+  // ---------- thumbnails ----------
+  let thumbsMade = [];   // original thumbnails, oldest first (THUMB_KEEP)
+  const queue = new Set();
+  let decoding = 0;
+  const io = new IntersectionObserver((xs) => {
+    for (const x of xs) {
+      const e = entries[+x.target.dataset.i];
+      if (!e) continue;
+      e.inView = x.isIntersecting;
+      if (x.isIntersecting && !e.thumb && !e.look) { queue.add(e); pump(); }
+    }
+    bgSoon();
+  }, { rootMargin: '100% 0px' });   // one screen ahead: the next scroll finds them ready
+  async function pump() {
+    while (decoding < DECODERS && queue.size) {
+      const e = queue.values().next().value; queue.delete(e);
+      if (e.thumb || e.look || !e.inView) continue;
+      decoding++;
+      thumbOf(e.file).then((url) => {
+        if (!url) { e.noThumb = true; paint(e); return; }
+        e.thumb = url; thumbsMade.push(e); paint(e);
+        while (thumbsMade.length > THUMB_KEEP) { const o = thumbsMade.shift(); if (o.thumb && !o.inView) { URL.revokeObjectURL(o.thumb); o.thumb = null; } }
+      }).catch(() => { e.noThumb = true; paint(e); }).finally(() => { decoding--; pump(); });
+    }
+  }
+  // a cell's picture: the look once rendered, else the original, else the file's name
+  const picOf = (e) => e.look || e.thumb;
+  function paint(e) {
+    for (const c of document.querySelectorAll(`[data-id="${e.id}"]`)) {
+      const img = c.querySelector('img'), url = picOf(e);
+      if (url && img.getAttribute('src') !== url) img.src = url;
+      img.hidden = !url;
+      c.classList.toggle('ed', edited(e)); c.classList.toggle('look', !!e.look);
+      const p = c.querySelector('.lbp'); if (p) p.textContent = e.preset || '';
+    }
+  }
+
+  // ---------- cells ----------
+  const cell = (e, i, small) => `<div class="lbc${sel.has(e.id) ? ' sel' : ''}${e === cur ? ' cur' : ''}${edited(e) ? ' ed' : ''}${e.look ? ' look' : ''}" data-id="${e.id}" data-i="${i}" title="${esc(e.file.name)}">
+    <div class="lbpic"><img alt="" ${picOf(e) ? `src="${picOf(e)}"` : 'hidden'} draggable="false"><span class="lbn">${esc(e.file.name)}</span></div>
+    ${small ? '' : `<div class="lbtag"><span>${esc(e.file.name)}</span><span class="lbp">${esc(e.preset || '')}</span></div>`}</div>`;
+  function observe(root) { io.disconnect(); for (const c of root.querySelectorAll('.lbc')) io.observe(c); }
+  function drawGrid() {
+    const vis = visibleEntries(), y = grid.scrollTop;
+    const nEd = entries.filter(edited).length;
+    $('lbbar').innerHTML = `<span>${entries.length} foto · ${nEd} modificate · <b>${sel.size} selezionate</b></span><span class="lbsp"></span>
+      ${[['all', 'Tutte'], ['ed', 'Modificate'], ['raw', 'Da modificare']].map(([k, t]) => `<button class="lbchip${filter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}
+      <label class="lbsize" title="Dimensione miniature"><input type="range" id="lbsize" min="110" max="300" value="${size}" aria-label="Dimensione miniature"></label>
+      <button class="lbchip" id="lbadd">Aggiungi foto…</button>${'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
+    grid.style.setProperty('--ts', size + 'px');
+    grid.innerHTML = vis.map((e) => cell(e, e.i)).join('') || '<div class="lbempty">Nessuna foto in questo filtro</div>';
+    grid.scrollTop = y;
+    observe(grid);
+    $('lbbar').querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { filter = b.dataset.f; drawGrid(); drawCol(); });
+    $('lbsize').oninput = (ev) => { size = +ev.target.value; grid.style.setProperty('--ts', size + 'px'); };
+    $('lbadd').onclick = () => $('pick').click();
+    if ($('lbdir')) $('lbdir').onclick = () => dirPick.click();
+  }
+  function drawStrip() {
+    const vis = visibleEntries().includes(cur) ? visibleEntries() : entries;
+    strip.innerHTML = vis.map((e) => cell(e, e.i, true)).join('');
+    observe(strip);
+    strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+  function marks() {   // selection / current / edited marks without a redraw (a click)
+    for (const c of document.querySelectorAll('#lbgrid .lbc, #lbstrip .lbc')) {
+      const e = entries[+c.dataset.i];
+      c.classList.toggle('sel', sel.has(e.id)); c.classList.toggle('cur', e === cur); c.classList.toggle('ed', edited(e));
+    }
+    const b = $('lbbar').querySelector('b'); if (b) b.textContent = `${sel.size} selezionate`;
+  }
+  const cellAt = (t) => t.closest?.('.lbc');
+  function pick(e, ev) {
+    const vis = visibleEntries();
+    if (ev.shiftKey && anchor) {
+      const a = vis.indexOf(anchor), b = vis.indexOf(e);
+      if (a >= 0 && b >= 0) vis.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => sel.add(x.id));
+    } else if (ev.metaKey || ev.ctrlKey) { sel.has(e.id) ? sel.delete(e.id) : sel.add(e.id); anchor = e; }
+    else { sel = new Set([e.id]); anchor = e; }
+    cur = e; marks(); drawCol();
+  }
+  grid.onclick = (ev) => { const c = cellAt(ev.target); if (c) pick(entries[+c.dataset.i], ev); };
+  grid.ondblclick = (ev) => { const c = cellAt(ev.target); if (c) { cur = entries[+c.dataset.i]; sel = new Set([cur.id]); anchor = cur; setView('dev'); } };
+  strip.onclick = (ev) => { const c = cellAt(ev.target); if (c) go(entries[+c.dataset.i]); };
+
+  // ---------- open a photo in the editor ----------
+  /** Keep the shown photo's settings and undo history (its decode stays in `e.photo`). */
+  function stash() {
+    const e = shown;
+    if (!e || api.current() !== e.photo) return;
+    e.state = api.snapshot(); e.hist = api.history();
+  }
+  /** Show `e` in the editor: its kept decode, or a fresh decode + Auto; then its settings (or its pending patch). False when
+   * a newer open replaced it or the decode failed. */
+  async function open(e) {
+    if (shown === e && api.current() === e.photo) return true;
+    const my = ++openSeq;
+    stash(); shown = null;
+    const adopted = !!e.photo;   // a kept decode shows its source until its settings are restored (and rendered)
+    if (adopted) {
+      if (!(await api.adopt(e.photo)) || my !== openSeq) return false;
+    } else {
+      if (!e.state) api.defaults();   // a new photo starts from the defaults (its load runs Auto for the exposure)
+      await api.load(e.file);
+      const p = api.current();
+      if (my !== openSeq || !p || p.file !== e.file) return false;
+      e.photo = p; e.base = api.snapshot();
+      if (!e.state) e.state = e.base;
+    }
+    keep(e);
+    const st = e.patch ? over(e.state, e.patch) : e.state;
+    e.patch = null;
+    if (adopted || !sameJson(st, api.snapshot())) await api.restore(st);   // a new photo at its defaults: its load rendered it
+    if (my !== openSeq) return false;
+    e.state = api.snapshot();
+    api.setHistory(e.hist || null);
+    shown = e;
+    paint(e);
+    return true;
+  }
+  /** The last PHOTO_KEEP opened photos keep their decode; the older ones drop it (their settings stay). */
+  let kept = [];
+  function keep(e) {
+    kept = [e, ...kept.filter((x) => x !== e)];
+    for (const o of kept.slice(PHOTO_KEEP)) if (o !== shown && o !== cur) o.photo = null;
+    kept = kept.filter((x) => x.photo);
+  }
+  /** Sviluppo: show `e`, and mark it as the selection. */
+  async function go(e) {
+    if (!e) return;
+    cur = e; sel = new Set([e.id]); anchor = e;
+    marks(); strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    await open(e);
+  }
+  /** A render of the shown photo (app.js, full renders only): its look becomes the thumbnail (debounced: a slider drag). */
+  // By the photo, not by `shown`: a render still running when the next photo was asked for (arrows) lands after it, and its
+  // look still belongs to its own photo.
+  function rendered(p) {
+    const e = kept.find((x) => x.photo === p);
+    if (!e || !p.after) return;
+    clearTimeout(e.lookTimer);   // per photo: the next photo's render must not cancel this one's
+    e.lookTimer = setTimeout(() => {
+      if (!p.after) return;
+      if (shown === e) e.state = api.snapshot();
+      thumbFromImage(p.after).then((url) => {
+        if (e.look) URL.revokeObjectURL(e.look);
+        e.look = url;
+        if (e.thumb) { URL.revokeObjectURL(e.thumb); e.thumb = null; thumbsMade = thumbsMade.filter((x) => x !== e); }
+        paint(e); bgSoon();
+      });
+    }, 300);
+  }
+
+  // ---------- background looks: patched photos in view (Libreria only, one at a time) ----------
+  let bgTimer = 0, bgRunning = false;
+  function bgSoon() { clearTimeout(bgTimer); bgTimer = setTimeout(bg, 400); }
+  async function bg() {
+    if (bgRunning || busyBatch || view !== 'lib') return;
+    const e = entries.find((x) => x.inView && (x.patch || x.stale));
+    if (!e) return;
+    bgRunning = true;
+    try {
+      e.stale = false;
+      if (await open(e)) await waitLook(e);
+    } finally { bgRunning = false; bgSoon(); }
+  }
+  // the look thumbnail lands ~300 ms after the render (rendered): wait for it, at most a few seconds
+  const waitLook = (e) => new Promise((r) => { const old = e.look, t0 = performance.now(); const t = setInterval(() => { if (e.look !== old || performance.now() - t0 > 8000) { clearInterval(t); r(); } }, 100); });
+
+  // ---------- batch actions (Libreria's column) ----------
+  /** `patch` (a partial snapshot) onto each target: the shown photo at once (one undo step), the others kept for their open. */
+  async function applyAll(patch, msg) {
+    const ts = targets();
+    for (const e of ts) {
+      if (e === shown) { await api.restore(over(api.snapshot(), patch)); api.edited(); e.state = api.snapshot(); }
+      else if (e.state) { e.state = over(e.state, patch); e.stale = true; }
+      else e.patch = e.patch ? over(e.patch, patch) : patch;
+      paint(e);
+    }
+    toast(msg.replace('#', ts.length));
+    drawGrid(); drawCol(); bgSoon();
+  }
+  function applyPreset(p) {
+    const v = Object.fromEntries(Object.entries(p.v).filter(([id]) => api.presetIds.includes(id)));
+    return applyAll({ ...(p.scanner ? { scanner: p.scanner } : {}), v }, `${p.name}: applicato a # foto`).then(() => {
+      for (const e of targets()) e.preset = p.name;
+      drawGrid();
+    });
+  }
+  function copy() {
+    if (!cur?.state && cur !== shown) { toast('Apri prima la foto da cui copiare'); return; }
+    const s = cur === shown ? api.snapshot() : cur.state, { rot: _, v, ...rest } = s;
+    clip = { ...rest, v: Object.fromEntries(Object.entries(v).filter(([id]) => !api.baseIds.includes(id))) };
+    clip.from = cur.file.name;
+    toast(`Copiate le impostazioni di ${cur.file.name} (Base esclusa)`); drawCol();
+  }
+  function paste() {
+    if (!clip) return;
+    const { from: _, ...p } = clip;
+    applyAll(p, 'Impostazioni incollate su # foto');
+  }
+  async function resetAll() {
+    const ts = targets();
+    for (const e of ts) {
+      e.patch = null; e.preset = '';
+      if (e === shown) { await api.restore(e.base); api.edited(); e.state = api.snapshot(); }
+      else if (e.base) { e.state = e.base; e.stale = true; }
+      paint(e);
+    }
+    toast(`${ts.length} foto azzerate`); drawGrid(); drawCol(); bgSoon();
+  }
+  // Export: one photo at a time through the app's own export (same memory as a single one). Chrome / Edge: into a folder
+  // picked once; elsewhere a download each (the browser may ask once to allow several).
+  async function exportAll() {
+    const ts = targets();
+    if (!ts.length || busyBatch) return;
+    let dir = null;
+    if (window.showDirectoryPicker) {
+      try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'fcf-export' }); } catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    busyBatch = true; drawCol();
+    const names = new Set(), bar = () => $('lbpg');
+    let ok = 0, n = 0;
+    try {
+      for (const e of ts) {
+        if (!busyBatch) break;   // Annulla
+        n++;
+        $('lbexst').textContent = `${n}/${ts.length} · ${e.file.name}`;
+        bar().style.width = `${100 * (n - 1) / ts.length}%`;
+        if (!(await open(e))) continue;
+        let write = null;
+        await api.exportFull(false, (blob, name) => {
+          let nm = name, k = 1;
+          while (names.has(nm)) nm = name.replace(/(\.jpg)$/, `_${++k}$1`);
+          names.add(nm);
+          write = dir ? dir.getFileHandle(nm, { create: true }).then((h) => h.createWritable()).then(async (w) => { await w.write(blob); await w.close(); })
+            : Promise.resolve(api.download(blob, nm));
+        });
+        if (write) { await write; ok++; }
+      }
+    } catch (e) { api.status('Export in serie fallito: ' + (e?.message || e)); }
+    finally {
+      busyBatch = false;
+      toast(`${ok}/${ts.length} foto esportate${dir ? ` in «${dir.name}»` : ''}`);
+      drawCol(); bgSoon();
+    }
+  }
+
+  function drawCol() {
+    const col = $('lbcol'), n = targets().length, presets = loadPresets();
+    col.innerHTML = `<h3>Applica a</h3>
+      <div class="u2seg lbscope"><button data-s="sel" class="${scope === 'sel' ? 'on' : ''}">Selezionate (${sel.size})</button><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Tutte (${visibleEntries().length})</button></div>
+      <h3>Preset</h3>
+      <div class="lbpre">${presets.length ? presets.map((p, i) => `<button data-p="${i}" ${n ? '' : 'disabled'}>${esc(p.name)}</button>`).join('')
+        : '<p class="lbnote">Nessun preset: salvane uno da Sviluppo, tab Preset</p>'}</div>
+      <p class="lbnote">Scanner ed Effetti, come in Sviluppo. Base e Trasforma restano quelli di ogni foto.</p>
+      <h3>Impostazioni</h3>
+      <div class="lbtwo"><button class="lbbtn" id="lbcopy" ${cur ? '' : 'disabled'}>Copia</button><button class="lbbtn" id="lbpaste" ${clip && n ? '' : 'disabled'}>Incolla (${n})</button></div>
+      <p class="lbnote">${clip ? `Copiate da ${esc(clip.from)}. ` : ''}Tutto tranne Base (esposizione, luce, vividezza, grana, halation) e la rotazione di 90°.</p>
+      <h3>Esporta</h3>
+      ${busyBatch ? `<button class="lbbtn" id="lbstop">Annulla</button>` : `<button class="lbbtn lbpri" id="lbexp" ${n ? '' : 'disabled'}>Esporta ${n} foto</button>`}
+      <div class="lbprog" ${busyBatch ? '' : 'hidden'}><div class="lbexst" id="lbexst"></div><div class="u2bar"><i id="lbpg"></i></div></div>
+      <p class="lbnote">Una alla volta, a risoluzione piena${window.showDirectoryPicker ? ', nella cartella che scegli' : ''}. Qualità JPEG: quella dell'export singolo.</p>
+      <button class="lbbtn" id="lbreset" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:18px">Azzera ${n} foto</button>`;
+    col.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { scope = b.dataset.s; drawCol(); });
+    col.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { const p = presets[+b.dataset.p]; if (p) applyPreset(p); });
+    col.querySelector('#lbcopy').onclick = copy;
+    col.querySelector('#lbpaste').onclick = paste;
+    col.querySelector('#lbreset').onclick = resetAll;
+    if ($('lbexp')) $('lbexp').onclick = exportAll;
+    if ($('lbstop')) $('lbstop').onclick = () => { busyBatch = false; drawCol(); };
+  }
+
+  // ---------- views ----------
+  async function setView(v) {
+    if (!entries.length) v = 'dev';
+    view = v;
+    document.body.classList.toggle('lblib', v === 'lib');
+    $('lbseg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    $('lbview').hidden = $('lbcol').hidden = v !== 'lib';
+    if (v === 'lib') { stash(); drawGrid(); drawCol(); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); bgSoon(); }
+    else { drawStrip(); if (cur) await open(cur); }
+  }
+  $('lbseg').querySelectorAll('button').forEach((b) => b.onclick = () => setView(b.dataset.v));
+  function syncChrome() {
+    const on = entries.length > 0 && DESK.matches;
+    document.body.classList.toggle('lbon', on);
+    document.body.classList.toggle('lbstrip', on && entries.length > 1);
+    $('lbseg').hidden = !on; strip.hidden = !(on && entries.length > 1);
+    if (!on && view === 'lib') setView('dev');
+  }
+  DESK.addEventListener('change', syncChrome);
+
+  // keys: G / D the views, arrows the next photo (Sviluppo: the strip's order; Libreria: moves the selection), Enter opens,
+  // Cmd / Ctrl+A selects every photo in the filter. Not while typing or on a slider (its own arrows).
+  addEventListener('keydown', (ev) => {
+    if (!document.body.classList.contains('lbon') || ev.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.u2modal')) return;
+    const k = ev.key, vis = visibleEntries().includes(cur) ? visibleEntries() : entries;
+    if (k === 'g' || k === 'G') setView('lib');
+    else if (k === 'd' || k === 'D' || (k === 'Enter' && view === 'lib')) setView('dev');
+    else if (k === 'ArrowRight' || k === 'ArrowLeft') {
+      const e = vis[vis.indexOf(cur) + (k === 'ArrowRight' ? 1 : -1)];
+      if (!e) return;
+      ev.preventDefault();
+      if (view === 'dev') go(e); else { pick(e, {}); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); }
+    } else if ((ev.metaKey || ev.ctrlKey) && (k === 'a' || k === 'A') && view === 'lib') {
+      ev.preventDefault(); sel = new Set(visibleEntries().map((e) => e.id)); marks(); drawCol();
+    } else return;
+  });
+
+  /** Add photos (the picker, a folder, a drop): new ones only (same name, size and date: the same file). One photo: straight to
+   * Sviluppo; several: Libreria. */
+  async function add(files) {
+    const fresh = [...files].filter(isPhoto).filter((f) => !byKey.has(keyOf(f)))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (!fresh.length) { if (files.length) toast('Nessuna foto nuova'); return; }
+    for (const f of fresh) { const e = { id: nextId++, i: entries.length, file: f }; entries.push(e); byKey.set(keyOf(f), e); }
+    syncChrome();
+    const first = byKey.get(keyOf(fresh[0]));
+    if (!cur || fresh.length === 1) { cur = first; sel = new Set([first.id]); anchor = first; }
+    if (entries.length > 1 && fresh.length > 1) await setView('lib');
+    else await setView('dev');
+  }
+
+  return { add, rendered, active: () => document.body.classList.contains('lbon') };
+}
+
+// ---------- thumbnail decoding ----------
+/** A small JPEG of `file` for the grid (an object URL), THUMB_H tall: the browser's decode, or a raw's embedded preview; null
+ * when neither is there (an ORF: its preview sits in the maker note, not read). */
+async function thumbOf(file) {
+  if (RAW.test(file.name)) {
+    const pv = await rawPreview(file);
+    if (!pv) return null;
+    const bmp = await createImageBitmap(pv.blob);
+    try { return await toUrl(bmp, pv.orientation); } finally { bmp.close(); }
+  }
+  const bmp = await createImageBitmap(file, { resizeHeight: THUMB_H, resizeQuality: 'medium' });   // EXIF orientation applied
+  try { return await toUrl(bmp, 1); } finally { bmp.close(); }
+}
+/** A rendered frame (ImageData) as a thumbnail. */
+async function thumbFromImage(img) {
+  const c = new OffscreenCanvas(img.width, img.height);
+  c.getContext('2d', { colorSpace: img.colorSpace }).putImageData(img, 0, 0);
+  const bmp = await createImageBitmap(c, { resizeHeight: THUMB_H, resizeQuality: 'high' });
+  try { return await toUrl(bmp, 1); } finally { bmp.close(); }
+}
+/** `bmp` scaled to THUMB_H (long side for a turned raw) and turned by a TIFF orientation (1, 3, 6, 8), as a JPEG object URL. */
+async function toUrl(bmp, orientation) {
+  const side = orientation === 6 || orientation === 8, k = Math.min(1, THUMB_H / (side ? bmp.width : bmp.height));
+  const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+  const c = new OffscreenCanvas(side ? h : w, side ? w : h), g = c.getContext('2d');
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate({ 3: Math.PI, 6: Math.PI / 2, 8: -Math.PI / 2 }[orientation] || 0);
+  g.drawImage(bmp, -w / 2, -h / 2, w, h);
+  return URL.createObjectURL(await c.convertToBlob({ type: 'image/jpeg', quality: 0.82 }));
+}
+/** A DNG's embedded JPEG preview (the largest under 4 MB: IFD0's chain and its SubIFDs, JPEG-compressed or a JPEGInterchange
+ * pair) and IFD0's orientation; null if none. Reads the whole file (the previews can sit anywhere in it). */
+async function rawPreview(file) {
+  const buf = await file.arrayBuffer(), P = parseTIFF(buf), u8 = new Uint8Array(buf);
+  const ifds = [], seen = new Set();
+  const walk = (off) => {
+    for (let n = 0; off && off < buf.byteLength && !seen.has(off) && n < 16; n++) {
+      seen.add(off);
+      const d = P.readIFD(off); ifds.push(d);
+      for (const s of P.values(d, 330) || []) walk(s);   // SubIFDs
+      off = d.next;
+    }
+  };
+  walk(P.dv.getUint32(4, P.le));
+  let best = null;
+  for (const d of ifds) {
+    const at = P.one(d, 513, 0) || (P.one(d, 259, 0) === 7 || P.one(d, 259, 0) === 6 ? (P.values(d, 273) || [])[0] : 0);
+    const len = P.one(d, 514, 0) || (P.values(d, 279) || [])[0] || 0;
+    if (!at || !len || at + len > u8.length || len > 4e6 || u8[at] !== 0xff || u8[at + 1] !== 0xd8) continue;
+    if (P.one(d, 262, 0) === 32803 || P.one(d, 262, 0) === 34892) continue;   // the raw itself (CFA, LinearRaw)
+    if (!best || len > best.len) best = { at, len };
+  }
+  return best && { blob: new Blob([u8.subarray(best.at, best.at + best.len)], { type: 'image/jpeg' }), orientation: P.one(P.ifd0, 274, 1) };
+}
+
+const CSS = `
+/* Sviluppo with the strip: a row under the photo, in its column (ui2.js's grid; Movie keeps its empty left column) */
+body.u2desk.lbstrip { grid-template-rows: auto minmax(0, 1fr) ${STRIP_H}px; grid-template-areas: "head head" "stage u2" "strip u2"; }
+body.u2desk.u2movie.lbstrip { grid-template-areas: "head head head" ". stage u2" ". strip u2"; }
+#lbstrip { display: none; }
+body.u2desk.lbstrip #lbstrip:not([hidden]) { grid-area: strip; display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; padding: 8px 10px;
+  border-top: 1px solid var(--line); background: var(--bg); align-items: center; scrollbar-width: thin; }
+#lbstrip .lbc { flex: none; width: 104px; height: 78px; padding: 5px; }
+#lbstrip .lbc.ed::after { content: ""; position: absolute; right: 6px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+/* Libreria: over the photo's area and the column (the editor stays laid out under it: no refit, no resize) */
+#lbview, #lbcol { display: none; }
+body.u2desk.lblib #lbview:not([hidden]) { grid-row: 2 / -1; grid-column: 1 / 2; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--bg); z-index: 20; }
+body.u2desk.u2movie.lblib #lbview:not([hidden]) { grid-column: 2 / 3; }
+body.u2desk.lblib #lbcol:not([hidden]) { grid-row: 2 / -1; grid-column: -2 / -1; display: block; overflow-y: auto; background: var(--card); border-left: 1px solid var(--line);
+  padding: 14px 16px 20px; z-index: 20; scrollbar-width: thin; }
+.lbseg { display: none; }
+body.u2desk.lbon .lbseg:not([hidden]) { display: flex; margin: 0 auto 0 14px; background: #0f0e0d; border-radius: 10px; padding: 3px; }
+.lbseg button { border: 0; background: none; color: var(--muted); padding: 5px 14px; border-radius: 8px; font: 500 13px -apple-system, system-ui, sans-serif; }
+.lbseg button.on { background: #2f2923; color: var(--fg); }
+body.u2desk.lbon header h1 { flex: none; }
+/* Libreria: the header's undo / redo and Esporta act on the photo in Sviluppo, which the grid hides (the column exports) */
+body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2export { visibility: hidden; }
+.lbbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.lbbar b { color: var(--fg); font-weight: 500; } .lbsp { flex: 1; }
+.lbchip { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px; padding: 4px 11px; font: 13px -apple-system, system-ui, sans-serif; }
+.lbchip.on { border-color: var(--accent); color: var(--accent); } .lbchip:hover { color: var(--fg); }
+.lbsize input { width: 90px; vertical-align: middle; accent-color: #fff; }
+.lbgrid { overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ts, 170px), 1fr)); gap: 10px; align-content: start; scrollbar-width: thin; }
+.lbempty { color: var(--muted); padding: 30px; }
+.lbc { position: relative; aspect-ratio: 1; border-radius: 6px; padding: 10px 10px 24px; border: 1px solid transparent; background: #141210; user-select: none; -webkit-user-select: none;
+  content-visibility: auto; contain-intrinsic-size: auto 170px; cursor: default; }
+.lbc:hover { background: #1d1a17; } .lbc.sel { background: #3a2c16; border-color: var(--accent); } .lbc.cur { outline: 2px solid var(--fg); outline-offset: -2px; }
+#lbstrip .lbc { padding: 5px; }
+.lbpic { width: 100%; height: 100%; display: grid; place-items: center; position: relative; overflow: hidden; }
+.lbpic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.lbc.look .lbpic img { box-shadow: 0 0 0 2px #fff; }
+.lbn { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 11px; color: var(--muted); padding: 4px; word-break: break-all; }
+.lbpic img:not([hidden]) + .lbn { display: none; }
+#lbstrip .lbn { font-size: 9px; }
+.lbtag { position: absolute; left: 9px; right: 9px; bottom: 5px; display: flex; gap: 6px; justify-content: space-between; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.lbtag span:first-child { overflow: hidden; text-overflow: ellipsis; } .lbp { color: var(--accent); }
+.lbc.ed .lbtag span:first-child::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 5px; }
+#lbcol h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); } #lbcol h3:first-child { margin-top: 0; }
+.lbscope { margin: 0; }
+.lbpre { display: flex; flex-direction: column; border-top: 1px solid #262320; }
+.lbpre button { text-align: left; border: 0; border-bottom: 1px solid #262320; background: none; color: var(--fg); padding: 9px 4px; font: 14px -apple-system, system-ui, sans-serif; }
+.lbpre button:hover:not(:disabled) { color: var(--accent); } .lbpre button:disabled { opacity: .4; }
+.lbnote { font-size: 12px; color: var(--muted); margin: 6px 0 0; line-height: 1.35; }
+.lbtwo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.lbbtn { display: block; width: 100%; padding: 9px; border-radius: 10px; border: 1px solid #3a342e; background: #24211d; color: var(--fg); font: 500 14px -apple-system, system-ui, sans-serif; }
+.lbbtn:hover:not(:disabled) { background: #2d2924; } .lbbtn:disabled { opacity: .4; }
+.lbpri { background: var(--accent); border-color: var(--accent); color: #1a1307; font-weight: 600; } .lbpri:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.lbprog { margin-top: 10px; } .lbexst { font-size: 12px; color: var(--muted); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lbtoast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #2a2622; color: var(--fg); padding: 8px 14px; border-radius: 10px; font-size: 13px;
+  opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
+.lbtoast.on { opacity: 1; }
+`;
