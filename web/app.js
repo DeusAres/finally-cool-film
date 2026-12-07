@@ -198,6 +198,7 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
 
 function renderParamsJson(u, noGrain = false, tileMm = 0, region = null) {
   const p = renderParams(u, { noGrain, region });
+  p.io.film_cache = !tileMm;   // a preview (full or reduced): the engine may keep its developed film; an export tile not
   return JSON.stringify(tileMm ? deepMerge(p, { camera: { film_format_mm: tileMm } }) : p);
 }
 
@@ -409,12 +410,13 @@ function sliderInput(id) {
   clearTimeout(sliderRest);
   sliderRest = setTimeout(() => { if (photo?.reduced) render(); }, SLIDER_REST_MS);
 }
-// While a slider that re-runs the film is dragged, the preview renders at LOW_SCALE of its side (a choice, user: half the long
-// side, ~4x fewer pixels; the user's PC (integrated GPU) took ~270-340 ms a film step at 1500x2000; measured on SwiftShader,
-// an Esposizione step on the IDG 1500x2000 preview: 2.8 s at 750x1000 vs 13-15 s full) and is drawn scaled up;
-// the engine works in physical units (pixel = film_format_mm / long side), so grain and halation keep their size, softer. A
-// slider whose render hits the developed film (the GPU film cache: the scanner, the lab, the output pass) stays at full size: a
-// reduced render would re-run the film at its own size, and so would the full one after it.
+// While any slider is dragged, the preview renders at LOW_SCALE of its side (a choice, user: half the long side, ~4x fewer
+// pixels; the user's PC (integrated GPU) took ~270-340 ms a film step at 1500x2000; measured on SwiftShader, an Esposizione step
+// on the IDG 1500x2000 preview: 2.8 s at 750x1000 vs 13-15 s full) and is drawn scaled up; the engine works in physical units
+// (pixel = film_format_mm / long side), so grain and halation keep their size, softer. 4.71 (user: "su tutti gli slider"):
+// the scanner, lab and output sliders too (until then full size, ~0.5 s a step on SwiftShader): the engine keeps the reduced
+// developed film beside the full one (wgpu_backend FILM_SLOTS, io.film_cache), so their reduced steps skip the film and the
+// full render at rest still finds its own.
 const LOW_SCALE = 0.5;
 let lowCtx = null;   // the reduced render's canvas, drawn scaled onto the view
 /** Draw `img` (a reduced render) over the whole view canvas, scaled up. */
@@ -425,13 +427,6 @@ function drawReduced(img) {
   lowCtx.putImageData(img, 0, 0);
   ctx.drawImage(lowCtx.canvas, 0, 0, view.width, view.height);
 }
-/** What the developed film of a full-frame w×h preview render depends on (the engine's film_key, wgpu_backend.rs): the film's
- * params (all but the scanner) and the input pass. */
-function filmOf(u, w, h) {
-  const { scanner: _, ...film } = renderParams(u, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h } }), g = gpuInput(photo.preview, 0, 0, w, h, u);
-  return { key: JSON.stringify(film) + g.uniform.join(), wgsl: g.wgsl, arr: g.arr };
-}
-const sameFilm = (a, b) => a.key === b.key && a.wgsl === b.wgsl && (a.arr === b.arr || (a.arr.length === b.arr.length && a.arr.every((v, i) => v === b.arr[i])));
 
 async function render() {
   if (!photo) return;
@@ -444,7 +439,7 @@ async function render() {
       if (V4 && !loadingPhoto) prepareScanner();   // the scanner re-reads the negative when Esposizione / Interno moved (cached)
       const pv = photo.preview, { w, h } = outFrame(pv.w, pv.h), t0 = performance.now(), n = ++renderCount;
       // the reduced preview (LOW_SCALE): the same frame texture read as a smaller frame (gpuInput); GPU only (the CPU path reads pixels)
-      const film = gpu ? filmOf(u, w, h) : null, low = film && sliding() && !(photo.film && sameFilm(film, photo.film));
+      const low = gpu && sliding();
       const frame = low ? { ...pv, w: Math.round(pv.w * LOW_SCALE), h: Math.round(pv.h * LOW_SCALE) } : pv, r = outFrame(frame.w, frame.h);
       photo.reduced = low;   // from the start: a rest timer during this render must still ask for the full one
       // Breadcrumb: if iOS kills the tab mid-render, the next load says so.
@@ -454,7 +449,6 @@ async function render() {
       // the histogram, the mascot and the 'after' image (photo.after) are full renders only
       const img = low ? new ImageData(r.w, r.h, { colorSpace: cs }) : photo.after?.width === w && photo.after.height === h && photo.after.colorSpace === cs ? photo.after : (photo.after = new ImageData(w, h, { colorSpace: cs }));
       await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), u);
-      if (!low) photo.film = film;
       const t1 = performance.now();
       if (view.width !== w || view.height !== h) sizeView();   // the crop changed the output frame
       if (!showingBefore && low) drawReduced(img);
@@ -730,7 +724,7 @@ async function adoptPhoto(p) {
   try {
     while (rendering || exporting || internoBusy || rotBusy) await sleep(20);   // the engine and the GPU frame are shared
     if (my !== loadSeq) return false;
-    photo = p; photo.film = null;
+    photo = p;
     if (gpu) { if (p.preview.raw) uploadRaw(sf, p.preview.raw); else uploadFrame(p.preview.data, p.preview.w, p.preview.h); }
     engine?.free(); engine = null;
     $('indoor').checked = false; rotPending = 0;   // UI 2 has no Interno; the turn is the photo's (photo.rot)
@@ -809,7 +803,7 @@ $('rotR').addEventListener('click', () => turn(1));
 // preview and the export. It is relative to the displayed frame, so it stays across the quarter turns (rotations about the same
 // centre commute); a new photo and Azzera impostazioni set it to 0. While it is dragged, a ninths grid lies over the frame.
 const tiltDial = tiltRuler($('tiltRuler'), $('tilt'), $('tiltOut'), { onDrag: (on) => cropUI.guide(on) });
-$('tilt').addEventListener('input', () => { if (photo) render(); });
+$('tilt').addEventListener('input', () => { sliderInput('tilt'); if (photo) render(); });   // a dial drag: the reduced preview too
 $('tiltLabel').addEventListener('dblclick', () => tiltDial.set(0));
 /** Back to no tilt and the whole frame without a render (new photo: its own first render follows). */
 function resetTransform() { $('tilt').value = 0; tiltDial.sync(); cropUI.reset(); }

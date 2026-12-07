@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.71**: **Anteprima ridotta su tutti gli slider** mentre li trascini (anche Raddrizza), non solo su quelli della
+  pellicola: Densità, toni, saturazione, Hyper Tone, gradazione ora aggiornano a metà lato. Il motore tiene due pellicole
+  sviluppate (quella intera e quella ridotta, `wgpu_backend FILM_SLOTS`, solo per l'anteprima: `io.film_cache`), così i
+  passi ridotti degli slider dello scanner saltano la pellicola e al rilascio il render intero ritrova la sua. Misurato
+  (Chromium headless, SwiftShader, 1500x2000): Tono luci / Densità da ~0,5-0,8 s a ~0,1-0,3 s a passo, rilascio ~0,4-0,5 s.
+  Anche i ritagli ora tengono la pellicola in cache (prima solo il fotogramma intero).
 - **v4.70**: **Libreria più veloce a caricare**: le anteprime della griglia si fanno in parallelo in worker separati (metà dei
   core, da 2 a 4), fuori dal thread della pagina. Le foto come scattate, prima del look: JPEG / HEIC decodificati già ridotti;
   DNG con la loro anteprima JPEG interna letta a pezzi (non più tutto il file); **ORF ora con anteprima** (quella della maker

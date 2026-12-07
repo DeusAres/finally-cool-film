@@ -265,6 +265,11 @@ struct PendingReadback {
     packed: bool,
 }
 
+/// Developed films kept (`WebIo::film`): the full preview's and the reduced one's (a slider dragged), so neither evicts the
+/// other (a choice: two buffers of H*W*3 f32, ~36 MB for a 1500x2000 preview plus ~9 MB at half its side).
+#[cfg(feature = "wgpu-backend")]
+const FILM_SLOTS: usize = 2;
+
 /// Web front/back ends of the film chain, so a browser frame never crosses
 /// the JS↔wasm boundary as floats:
 /// - `frame`: the photo as an 8-bit sRGB-encoded texture, uploaded once;
@@ -286,10 +291,11 @@ struct WebIo {
     sampler: Option<wgpu::Sampler>,
     /// Bumped by every frame (re)allocation or upload: the frame's content, for the film cache key.
     frame_gen: u64,
-    /// The developed film (the chain's density after grain, H*W*3 f32) of the last full-frame render and its key: a render
-    /// whose input pass, frame and film params are unchanged copies it instead of running input .. grain (a scanner, lab or
-    /// output control moved). Not pooled: it lives across frames. Dropped with the frame.
-    film: Option<(u64, wgpu::Buffer)>,
+    /// The developed films (the chain's density after grain, H*W*3 f32) of the last preview renders and their keys, most
+    /// recent first, at most FILM_SLOTS (one per size: the full preview and the reduced one shown while a slider is dragged;
+    /// app.js render): a render whose input pass, frame and film params are unchanged copies it instead of running input ..
+    /// grain (a scanner, lab or output control moved). Not pooled: they live across frames. Dropped with the frame.
+    film: Vec<(u64, wgpu::Buffer)>,
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -590,7 +596,7 @@ impl WgpuBackend {
         if let Some(t) = io.frame.take() {
             t.destroy();
         }
-        if let Some((_, b)) = io.film.take() {
+        for (_, b) in io.film.drain(..) {
             b.destroy();
         }
         io.frame_gen += 1;
@@ -1452,12 +1458,13 @@ impl WgpuBackend {
             let mut io = self.io.lock().unwrap();
             (io.input.take(), io.pack.take())
         };
-        // Film cache (`WebIo::film`): only a full-frame render through the input pass (the preview; export tiles are
-        // smaller than the frame), keyed on the film params, the input pass and the frame's content.
+        // Film cache (`WebIo::film`): only a preview render (`film_key` is Some only then: core io.film_cache) through the
+        // input pass, keyed on the film params, the input pass, the frame's content and the render's size (full or reduced,
+        // cropped or not).
         let film_key = match (p.film_key, input_req.as_ref()) {
             (Some(k), Some(req)) if p.scan_film => {
                 let io = self.io.lock().unwrap();
-                io.frame.as_ref().filter(|f| (f.width(), f.height()) == (image.width, image.height)).map(|_| {
+                io.frame.as_ref().map(|_| {
                     use std::hash::{Hash, Hasher};
                     let mut h = std::collections::hash_map::DefaultHasher::new();
                     (k, io.frame_gen, image.width, image.height, &req.wgsl).hash(&mut h);
@@ -1467,8 +1474,15 @@ impl WgpuBackend {
             }
             _ => None,
         };
-        let film_hit = film_key.is_some()
-            && self.io.lock().unwrap().film.as_ref().is_some_and(|(k, b)| Some(*k) == film_key && b.size() == img_bytes as u64);
+        let film_hit = film_key.is_some() && {
+            let mut io = self.io.lock().unwrap();
+            let at = io.film.iter().position(|(k, b)| Some(*k) == film_key && b.size() == img_bytes as u64);
+            if let Some(i) = at {
+                let e = io.film.remove(i);
+                io.film.insert(0, e);   // most recent first
+            }
+            at.is_some()
+        };
         let input_f32 = scalars_to_f32(&image.data);
         let buf_a = if input_req.is_some() {
             make_img_buf("img_a")   // filled by the input pass
@@ -2251,7 +2265,7 @@ impl WgpuBackend {
         // The film stage (1 .. 3c), or the developed film it left last time (a cache hit: same input, frame and film).
         if film_hit {
             let io = self.io.lock().unwrap();
-            encoder.copy_buffer_to_buffer(&io.film.as_ref().expect("film_hit").1, 0, &buf_a, 0, img_bytes as u64);
+            encoder.copy_buffer_to_buffer(&io.film[0].1, 0, &buf_a, 0, img_bytes as u64);
         } else {
         // 1. Front pass (hanatos or mallett): buf_a (rgb in) → buf_b (raw)
         dispatch(&mut encoder, &front_pipe.pipeline, &bg_front, n_pixels);
@@ -2299,21 +2313,23 @@ impl WgpuBackend {
         }
         if let Some(key) = film_key {
             let mut io = self.io.lock().unwrap();
-            if io.film.as_ref().is_none_or(|(_, b)| b.size() != img_bytes as u64) {
-                if let Some((_, b)) = io.film.take() {
-                    b.destroy();
-                }
-                let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            // this size's slot is reused (its buffer rewritten), else a new one; the least recent goes past FILM_SLOTS
+            let (_, buf) = match io.film.iter().position(|(_, b)| b.size() == img_bytes as u64) {
+                Some(i) => io.film.remove(i),
+                None => (key, self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("film_cache"),
                     size: img_bytes as u64,
                     usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
-                });
-                io.film = Some((key, buf));
+                })),
+            };
+            encoder.copy_buffer_to_buffer(&buf_a, 0, &buf, 0, img_bytes as u64);
+            io.film.insert(0, (key, buf));
+            while io.film.len() > FILM_SLOTS {
+                if let Some((_, b)) = io.film.pop() {
+                    b.destroy();
+                }
             }
-            let entry = io.film.as_mut().expect("just set");
-            entry.0 = key;
-            encoder.copy_buffer_to_buffer(&buf_a, 0, &entry.1, 0, img_bytes as u64);
         }
         }
         // 4 + 5. Printing: print_spectral (buf_a → buf_b) then the print

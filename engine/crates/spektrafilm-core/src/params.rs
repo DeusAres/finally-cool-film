@@ -1001,6 +1001,10 @@ pub struct IoParams {
     pub upscale_factor: f32,
     #[serde(default)]
     pub scan_film: bool,
+    /// A preview render (web): the GPU backend may keep its developed film for the next render (wgpu_backend WebIo::film).
+    /// Export tiles leave it false (each tile its own film: kept, they would only evict the preview's).
+    #[serde(default)]
+    pub film_cache: bool,
     #[serde(default)]
     pub output_gamut_compress: OutputGamutCompressParams,
     #[serde(default)]
@@ -1019,6 +1023,7 @@ impl Default for IoParams {
             crop_size: [0.1, 0.1],
             upscale_factor: 1.0,
             scan_film: false,
+            film_cache: false,
             output_gamut_compress: OutputGamutCompressParams::default(),
             input_gamut_compress: InputGamutCompressParams::default(),
         }

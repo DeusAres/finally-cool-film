@@ -1440,7 +1440,7 @@ impl Pipeline {
             enlarger_diffusion,
             print_exposure_scale,
             output_cctf_encoding: self.params.io.output_cctf_encoding,
-            film_key: self.params.io.scan_film.then(|| self.film_stage_key()),
+            film_key: (self.params.io.scan_film && self.params.io.film_cache).then(|| self.film_stage_key()),
             frontier: self.scan_lut().map(|lut| {
                 let (table, steps, data_min, inv) = lut.gpu_table();
                 spektrafilm_gpu::FrontierGpuLut { table, steps, data_min, inv }
