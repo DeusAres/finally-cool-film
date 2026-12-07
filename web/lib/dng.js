@@ -554,7 +554,7 @@ function satLift(v, o1, o2, hi, q) {
 // and the estimates come from wherever the grid found unclipped bright pixels, which in a large blown area is far away (on
 // the user's P5282720, an Olympus DNG with a blown overcast sky over a street: green and blue clipped, red at 0.79 of its
 // white; the grid filled the sky from the street's warm walls and printed a pink haze, a* p95 +9.6, that Hyper Tone brought
-// into view). There the pixel goes neutral at its brightest channel, by the second-largest of the three channels' clip
+// into view). There the pixel goes neutral at its brightest original channel, by the second-largest of the three channels' clip
 // weights (the same smoothstep over 0.92..1 of white): one clipped channel keeps the lift (a sky with only green blown stays
 // blue), two make it white, as LibRaw's clip / blend modes do (its sky without clipping: a* up to +111).
 function liftPixel(sat, r, g, b, qq) {
@@ -563,7 +563,14 @@ function liftPixel(sat, r, g, b, qq) {
   const w = (v, c) => { const lo = 0.92 * sat[c]; if (v <= lo) return 0; const u = v >= sat[c] ? 1 : (v - lo) / (sat[c] - lo); return u * u * (3 - 2 * u); };
   const wr = w(r0, 0), wg = w(g0, 1), wb = w(b0, 2);
   const two = wr + wg + wb - Math.max(wr, wg, wb) - Math.min(wr, wg, wb);   // the middle weight
-  if (two > 0) { const m = Math.max(r, g, b); r += two * (m - r); g += two * (m - g); b += two * (m - b); }
+  // The level: the brightest ORIGINAL channel (the clip level), not the brightest lift. With two channels at their white the
+  // lifts rest on q from wherever the grid found unclipped pixels, not on this pixel: on the user's P5282761 (an overcast sky
+  // blown in all three channels or in green and blue, beside a statue) q 1.5-2 from the leaves raised the sky around the
+  // head to 1.35x its clip level, brighter where red said there was LESS light, in 256 px blocks before the bilinear push.
+  if (two > 0) {
+    const m = Math.max(r0, g0, b0);
+    r += two * (m - r); g += two * (m - g); b += two * (m - b);
+  }
   sat.v[0] = r; sat.v[1] = g; sat.v[2] = b;
 }
 
@@ -611,33 +618,41 @@ function satStats(cfa, PW, PAD, cx, cy, cw, ch, colorAt, sat) {
   }
   const top = lv[lv.length - 1];
   if (top.W[0] <= 0) return;
-  // push: holes (weight < WMIN) inherit the filled coarser level
+  // push: a cell's own mean, topped up to WMIN weight with the filled coarser level, sampled bilinearly. The coarser level
+  // used to be copied as it is (each parent cell over its 2x2 children): a hole as large as a blown sky took one constant per
+  // 16 * 2^k px block, and the lift printed those blocks as straight-edged rectangles of different brightness (the user's
+  // P5282761, an overcast sky beside a statue: 256 px squares, 2.0 to 3.8 in linear, with liftPixel then still taking the
+  // level from the lifts). The top-up instead of a switch at WMIN keeps the field continuous where data thins out into a hole.
   const WMIN = 2;
   let par = new Float32Array(3);
   par[0] = top.S[0] / top.W[0]; par[1] = top.S[1] / top.W[0]; par[2] = top.S[2] / top.W[0];
-  let pw = 1;
+  let pw = 1, ph = 1;
   for (let l = lv.length - 2; l >= 0; l--) {
-    const c = lv[l], f = new Float32Array(c.w * c.h * 3);
+    const c = lv[l], f = new Float32Array(c.w * c.h * 3), up = new Float32Array(3);
     for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
-      const a = y * c.w + x, pa = ((y >> 1) * pw + (x >> 1)) * 3;
-      if (c.W[a] >= WMIN) { f[3 * a] = c.S[3 * a] / c.W[a]; f[3 * a + 1] = c.S[3 * a + 1] / c.W[a]; f[3 * a + 2] = c.S[3 * a + 2] / c.W[a]; }
-      else { f[3 * a] = par[pa]; f[3 * a + 1] = par[pa + 1]; f[3 * a + 2] = par[pa + 2]; }
+      const a = y * c.w + x, k = c.W[a] < WMIN ? WMIN - c.W[a] : 0;
+      bilinear(par, pw, ph, (x + 0.5) / 2 - 0.5, (y + 0.5) / 2 - 0.5, up);
+      for (let j = 0; j < 3; j++) f[3 * a + j] = (c.S[3 * a + j] + k * up[j]) / (c.W[a] + k);
     }
-    par = f; pw = c.w;
+    par = f; pw = c.w; ph = c.h;
   }
   sat.grid = { gw, gh, q: par };
 }
 
-// Bilinear sample of the filled grid at crop-relative sensor position (x, y) into sat.q; false if no grid.
+// Bilinear sample of a w x h grid of 3-vectors at cell coordinates (fx, fy) (cell centres at integers, clamped) into o.
+function bilinear(q, w, h, fx, fy, o) {
+  fx = fx < 0 ? 0 : fx > w - 1 ? w - 1 : fx; fy = fy < 0 ? 0 : fy > h - 1 ? h - 1 : fy;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+  const tx = fx - x0, ty = fy - y0;
+  const a = (y0 * w + x0) * 3, b = (y0 * w + x1) * 3, c = (y1 * w + x0) * 3, d = (y1 * w + x1) * 3;
+  for (let k = 0; k < 3; k++) o[k] = (q[a + k] * (1 - tx) + q[b + k] * tx) * (1 - ty) + (q[c + k] * (1 - tx) + q[d + k] * tx) * ty;
+}
+
+// Sample of the filled grid at crop-relative sensor position (x, y) into sat.q; false if no grid.
 function satQ(sat, x, y) {
   const G = sat.grid;
   if (!G) return false;
-  let fx = (x + 0.5) / SAT_CELL - 0.5, fy = (y + 0.5) / SAT_CELL - 0.5;
-  fx = fx < 0 ? 0 : fx > G.gw - 1 ? G.gw - 1 : fx; fy = fy < 0 ? 0 : fy > G.gh - 1 ? G.gh - 1 : fy;
-  const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = x0 + 1 < G.gw ? x0 + 1 : x0, y1 = y0 + 1 < G.gh ? y0 + 1 : y0;
-  const tx = fx - x0, ty = fy - y0, q = G.q, o = sat.q;
-  const a = (y0 * G.gw + x0) * 3, b = (y0 * G.gw + x1) * 3, c = (y1 * G.gw + x0) * 3, d = (y1 * G.gw + x1) * 3;
-  for (let k = 0; k < 3; k++) o[k] = (q[a + k] * (1 - tx) + q[b + k] * tx) * (1 - ty) + (q[c + k] * (1 - tx) + q[d + k] * tx) * ty;
+  bilinear(G.q, G.gw, G.gh, (x + 0.5) / SAT_CELL - 0.5, (y + 0.5) / SAT_CELL - 0.5, sat.q);
   return true;
 }
 

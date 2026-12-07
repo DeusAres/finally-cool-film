@@ -137,6 +137,16 @@
    "ui": {
     "nbBright": 4
    }
+  },
+  "v4_buddha_ht": {
+   "photo": "samples/olympus/P5282761.dng",
+   "query": "?v4",
+   "ui": {
+    "htHi": 5,
+    "_click": [
+     "scanFrontier"
+    ]
+   }
   }
  }
 }

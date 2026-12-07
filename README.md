@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.72**: **Cieli bruciati senza rettangoli.** Nei raw (DNG, ORF) il recupero delle alte luci riempiva le zone
+  bruciate a blocchi da 256 px e ne inventava la luminosità dai colori lontani (foglie): sul P5282761 il cielo accanto alla
+  testa usciva a riquadri più chiari, fino a 1.8× il bianco. Ora il riempimento è continuo e, con due o tre canali al
+  bianco, il pixel resta bianco al livello di clip (come LibRaw). Nuovo caso di check `v4_buddha_ht`.
 - **v4.71**: **Anteprima ridotta su tutti gli slider** mentre li trascini (anche Raddrizza), non solo su quelli della
   pellicola: Densità, toni, saturazione, Hyper Tone, gradazione ora aggiornano a metà lato. Il motore tiene due pellicole
   sviluppate (quella intera e quella ridotta, `wgpu_backend FILM_SLOTS`, solo per l'anteprima: `io.film_cache`), così i
