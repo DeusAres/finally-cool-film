@@ -345,16 +345,14 @@ const htOn = (u) => V4 && scanner === 'frontier' && (u.htHi > 0 || u.htLo > 0);
  * resample of the smooth map, so a Raddrizza drag or a crop does not rebuild it. */
 function syncHyperMap(u) {
   // The thumb as the scanner renders it, as on the machine (Hypertone dodges the scanned image): Auto's exposure + baseline (v4 has
-  // no exposure slider), the AutoSetup's density key (EV) and the operator's (Densità). Without the key a dark backlit frame that AutoSetup lifts by 2 EV
+  // no exposure slider) and the AutoSetup's density key (EV). Without the key a dark backlit frame that AutoSetup lifts by 2 EV
   // left its sky outside the map's dead zone: Hyper Tone luci 5 did nothing while the sky lost its blue (sunset, measured).
-  const key0 = scanEv() + baselineEv() + (photo.auto?.[0] ?? 0), gain = 2 ** (key0 + u.labD * LAB_D_EV);   // the operator's density key too
-  // While Densità is being dragged the map is kept (only its density key moved): a new map changes the input pass, so the
-  // developed film (cached on it, wgpu_backend film_key) was re-run on every step (the user's PC: ~270 ms a step instead of
-  // ~20-80). The render after the slider rests (sliderInput) rebuilds it.
-  const dragD = sliding('labD') && photo.hyperBase?.key0 === key0;
-  if (photo.hyperBase?.gain !== gain && !dragD) {
+  // Not the operator's Densità (4.69, user: "effetto molla"): with it the map followed the slider and undid part of each step
+  // (a darker print, lights less recovered, brighter again), shown when the slider rested; Densità now acts on top of the map.
+  const gain = 2 ** (scanEv() + baselineEv() + (photo.auto?.[0] ?? 0));
+  if (photo.hyperBase?.gain !== gain) {
     const { preview } = photo, { rgb, w, h } = thumbOf(preview, HYPER_THUMB_PX, true);   // a raw's mean thumb (raw.js rawMeanThumb)
-    photo.hyperBase = { ...hyperToneMap(rgb, w, h, LUMA[preview.raw || preview.p3 ? 'rec2020' : 'srgb'], gain, noiseAt(Math.max(w, h))[0]), gain, key0 };   // a P3 JPEG's thumb is Rec.2020 (extractLinear)
+    photo.hyperBase = { ...hyperToneMap(rgb, w, h, LUMA[preview.raw || preview.p3 ? 'rec2020' : 'srgb'], gain, noiseAt(Math.max(w, h))[0]), gain };   // a P3 JPEG's thumb is Rec.2020 (extractLinear)
     log(`hyper tone map ${photo.hyperBase.w}x${photo.hyperBase.h}`);
   }
   // the map spans the output frame as rendered (turned and cropped like it: the input pass samples it in output-frame px)
@@ -401,15 +399,15 @@ const invUniform = (u) => (neutralScan() ? invertUniform(photo.inv, { mshift: u.
 // ---------- preview ----------
 
 // A slider counts as dragged until SLIDER_REST_MS after its last input event (a choice: longer than the gap between a drag's
-// input events, short enough that the exact render follows at once); then one render if the drag left a stand-in on screen:
-// a reduced preview (render), or Densità's kept Hyper Tone map (syncHyperMap).
+// input events, short enough that the exact render follows at once); then one render if the drag left a reduced preview on
+// screen (render).
 const SLIDER_REST_MS = 250;
 let sliderMovedAt = 0, sliderMoved = '', sliderRest = 0;
 const sliding = (id = sliderMoved) => sliderMoved === id && performance.now() - sliderMovedAt < SLIDER_REST_MS;
 function sliderInput(id) {
   sliderMovedAt = performance.now(); sliderMoved = id;
   clearTimeout(sliderRest);
-  sliderRest = setTimeout(() => { if (photo && (photo.reduced || (id === 'labD' && htOn(ui())))) render(); }, SLIDER_REST_MS);
+  sliderRest = setTimeout(() => { if (photo?.reduced) render(); }, SLIDER_REST_MS);
 }
 // While a slider that re-runs the film is dragged, the preview renders at LOW_SCALE of its side (a choice, user: half the long
 // side, ~4x fewer pixels; the user's PC (integrated GPU) took ~270-340 ms a film step at 1500x2000; measured on SwiftShader,

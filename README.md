@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.69**: **Densità senza effetto molla con Hyper Tone**: la mappa di Hyper Tone non segue più Densità (solo la chiave
+  di AutoSetup). Prima, al rilascio dello slider, la mappa si ricalcolava e annullava parte del passo (Densità -4 con Hyper
+  Tone luci 5: L* 23.9 invece di 20.5 sul tramonto); ora Densità agisce sopra Hyper Tone, subito e per intero, e il
+  trascinamento non aspetta più il ricalcolo. Nuovo caso del check `v4_sky_frontier_ht_d` (HT luci 5 + Densità -4).
 - **v4.68**: corretto un crash con il **ritaglio che parte dall'angolo in alto a sinistra** (solo ridotto da destra / dal basso,
   senza spostarlo): la vista «prima» (e quindi la rotazione di 90° e l'apertura dalla Libreria) dava `IndexSizeError`, e la
   mappa di Hyper Tone era letta storta. `tilt.js frameImage` restituiva il fotogramma intero con le misure del ritaglio;
