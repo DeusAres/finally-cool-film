@@ -20,6 +20,9 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
   note Olympus, 3200x2400; prima solo il nome); DNG senza anteprima (Indigo) con una decodifica ridotta (~0,5-0,9 s l'uno).
   I DNG senza estensione (IDG_…) ora entrano in Libreria anche da Aggiungi e Cartella. Misurato (Chromium headless, 4 core):
   19 file misti (12 JPEG, 5 Indigo, 1 ORF, 1 DNG) tutti in griglia in 4 s.
+  Griglia e striscia: ogni cella ritrova la sua foto per identità, non per posizione in lista (dopo un'aggiunta, una
+  rimozione o l'indice ricaricato, la vista non ridisegnata poteva aprire un'altra foto al clic). Stress test (preset su
+  tutte, ordinamenti alternati durante i look in background, frecce e clic rapidi): ogni miniatura e ogni foto aperta è la sua.
 - **v4.69**: **Densità senza effetto molla con Hyper Tone**: la mappa di Hyper Tone non segue più Densità (solo la chiave
   di AutoSetup). Prima, al rilascio dello slider, la mappa si ricalcolava e annullava parte del passo (Densità -4 con Hyper
   Tone luci 5: L* 23.9 invece di 20.5 sul tramonto); ora Densità agisce sopra Hyper Tone, subito e per intero, e il

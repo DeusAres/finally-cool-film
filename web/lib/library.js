@@ -83,7 +83,7 @@ export function initLibrary(api) {
     } catch (e) { toast(`«${d.name}» non leggibile: ${e?.message || e}`); }
   }
 
-  let entries = [], byKey = new Map(), cur = null, shown = null, sel = new Set(), anchor = null, dirs = [];
+  let entries = [], byKey = new Map(), byId = new Map(), cur = null, shown = null, sel = new Set(), anchor = null, dirs = [];
   let view = 'dev', filter = 'all', scope = 'sel', clip = null, size = 170, busyBatch = false, openSeq = 0;
   let nextId = 0;
   // Ordina (user 2026-12-06): by name, or by the file's stars (exif.js readRating: Windows' Classificazione), most first, the
@@ -104,7 +104,7 @@ export function initLibrary(api) {
   let decoding = 0;
   const io = new IntersectionObserver((xs) => {
     for (const x of xs) {
-      const e = entries[+x.target.dataset.i];
+      const e = entryOf(x.target);
       if (!e) continue;
       e.inView = x.isIntersecting;
       if (x.isIntersecting && !e.thumb && !e.look) { queue.add(e); pump(); }
@@ -151,7 +151,10 @@ export function initLibrary(api) {
   }
 
   // ---------- cells ----------
-  const cell = (e, i, small) => `<div class="lbc${offline(e) ? ' off' : ''}${sel.has(e.id) ? ' sel' : ''}${e === cur ? ' cur' : ''}${edited(e) ? ' ed' : ''}${e.look ? ' look' : ''}" data-id="${e.id}" data-i="${i}" title="${esc(e.name)}${offline(e) ? ' (file da ricollegare)' : ''}">
+  // a cell names its entry by id (byId), never by its place in `entries`: a list re-sorted or shortened (an add, a removal,
+  // the index restored) while the other view's cells were not redrawn sent a click on one photo to another
+  const entryOf = (c) => byId.get(+c.dataset.id);
+  const cell = (e, small) => `<div class="lbc${offline(e) ? ' off' : ''}${sel.has(e.id) ? ' sel' : ''}${e === cur ? ' cur' : ''}${edited(e) ? ' ed' : ''}${e.look ? ' look' : ''}" data-id="${e.id}" title="${esc(e.name)}${offline(e) ? ' (file da ricollegare)' : ''}">
     <div class="lbpic"><img alt="" ${picOf(e) ? `src="${picOf(e)}"` : 'hidden'} draggable="false"><span class="lbn">${esc(e.name)}</span></div>
     ${small ? '' : `<div class="lbtag"><span>${esc(e.name)}</span><span class="lbp">${esc(e.preset || '')}</span><span class="lbr">${stars(e)}</span></div>`}</div>`;
   const stars = (e) => (e.rating > 0 ? '★'.repeat(e.rating) : e.rating < 0 ? '✕' : '');
@@ -168,7 +171,7 @@ export function initLibrary(api) {
       <label class="lbsize" title="Dimensione miniature"><input type="range" id="lbsize" min="110" max="300" value="${size}" aria-label="Dimensione miniature"></label>
       <button class="lbchip" id="lbadd">Aggiungi foto…</button>${window.showDirectoryPicker || 'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
     grid.style.setProperty('--ts', size + 'px');
-    grid.innerHTML = vis.map((e) => cell(e, e.i)).join('') || '<div class="lbempty">Nessuna foto in questo filtro</div>';
+    grid.innerHTML = vis.map((e) => cell(e)).join('') || '<div class="lbempty">Nessuna foto in questo filtro</div>';
     grid.scrollTop = y;
     observe(grid);
     $('lbbar').querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { filter = b.dataset.f; drawGrid(); drawCol(); });
@@ -180,13 +183,14 @@ export function initLibrary(api) {
   }
   function drawStrip() {
     const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
-    strip.innerHTML = vis.map((e) => cell(e, e.i, true)).join('');
+    strip.innerHTML = vis.map((e) => cell(e, true)).join('');
     observe(strip);
     strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
   function marks() {   // selection / current / edited marks without a redraw (a click)
     for (const c of document.querySelectorAll('#lbgrid .lbc, #lbstrip .lbc')) {
-      const e = entries[+c.dataset.i];
+      const e = entryOf(c);
+      if (!e) continue;
       c.classList.toggle('sel', sel.has(e.id)); c.classList.toggle('cur', e === cur); c.classList.toggle('ed', edited(e));
     }
     const b = $('lbbar').querySelector('b'); if (b) b.textContent = `${sel.size} selezionate`;
@@ -201,9 +205,9 @@ export function initLibrary(api) {
     else { sel = new Set([e.id]); anchor = e; }
     cur = e; marks(); drawCol();
   }
-  grid.onclick = (ev) => { const c = cellAt(ev.target); if (c) pick(entries[+c.dataset.i], ev); };
-  grid.ondblclick = (ev) => { const c = cellAt(ev.target); if (c) { cur = entries[+c.dataset.i]; sel = new Set([cur.id]); anchor = cur; setView('dev'); } };
-  strip.onclick = (ev) => { const c = cellAt(ev.target); if (c) go(entries[+c.dataset.i]); };
+  grid.onclick = (ev) => { const c = cellAt(ev.target); if (c && entryOf(c)) pick(entryOf(c), ev); };
+  grid.ondblclick = (ev) => { const c = cellAt(ev.target); if (c && entryOf(c)) { cur = entryOf(c); sel = new Set([cur.id]); anchor = cur; setView('dev'); } };
+  strip.onclick = (ev) => { const c = cellAt(ev.target); if (c) go(entryOf(c)); };
 
   // ---------- open a photo in the editor ----------
   /** Keep the shown photo's settings and undo history (its decode stays in `e.photo`). */
@@ -415,7 +419,7 @@ export function initLibrary(api) {
     if (!ts.size || busyBatch) return;
     deletePhotos([...ts].map((e) => e.key));
     for (const e of ts) {
-      byKey.delete(e.key); sel.delete(e.id);
+      byKey.delete(e.key); byId.delete(e.id); sel.delete(e.id);
       for (const u of [e.look, e.thumb]) if (u) URL.revokeObjectURL(u);
       if (e === shown) shown = null;
     }
@@ -427,7 +431,7 @@ export function initLibrary(api) {
     syncChrome();
     if (entries.length) { drawGrid(); drawCol(); } else setView('dev');
   }
-  /** Entries in name order, `i` their index (the cells' data-i). */
+  /** Entries in name order, `i` their index (byName). */
   function reindex() { entries.sort(cmpName); entries.forEach((e, i) => { e.i = i; }); }
 
   // ---------- the index (catalog.js): one record per photo, written shortly after each change ----------
@@ -445,7 +449,7 @@ export function initLibrary(api) {
     for (const r of recs) {
       if (byKey.has(r.key)) continue;
       const e = { ...r, id: nextId++, file: null, lookBlob: r.look || null, look: r.look ? URL.createObjectURL(r.look) : null };
-      entries.push(e); byKey.set(e.key, e);
+      entries.push(e); byKey.set(e.key, e); byId.set(e.id, e);
     }
     reindex();
     if (!entries.length) return;
@@ -512,7 +516,7 @@ export function initLibrary(api) {
     if (!fresh.length) { if (!back && files.length) toast('Nessuna foto nuova'); if (back && view === 'lib') drawGrid(); return; }
     for (const f of fresh) {
       const e = { id: nextId++, key: keyOf(f), name: f.name, file: f, dir };
-      entries.push(e); byKey.set(e.key, e); rateQ.push(e); save(e);
+      entries.push(e); byKey.set(e.key, e); byId.set(e.id, e); rateQ.push(e); save(e);
     }
     reindex(); rate();
     syncChrome();
