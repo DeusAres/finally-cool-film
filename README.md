@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.70**: **Libreria più veloce a caricare**: le anteprime della griglia si fanno in parallelo in worker separati (metà dei
+  core, da 2 a 4), fuori dal thread della pagina. Le foto come scattate, prima del look: JPEG / HEIC decodificati già ridotti;
+  DNG con la loro anteprima JPEG interna letta a pezzi (non più tutto il file); **ORF ora con anteprima** (quella della maker
+  note Olympus, 3200x2400; prima solo il nome); DNG senza anteprima (Indigo) con una decodifica ridotta (~0,5-0,9 s l'uno).
+  I DNG senza estensione (IDG_…) ora entrano in Libreria anche da Aggiungi e Cartella. Misurato (Chromium headless, 4 core):
+  19 file misti (12 JPEG, 5 Indigo, 1 ORF, 1 DNG) tutti in griglia in 4 s.
 - **v4.69**: **Densità senza effetto molla con Hyper Tone**: la mappa di Hyper Tone non segue più Densità (solo la chiave
   di AutoSetup). Prima, al rilascio dello slider, la mappa si ricalcolava e annullava parte del passo (Densità -4 con Hyper
   Tone luci 5: L* 23.9 invece di 20.5 sul tramonto); ora Densità agisce sopra Hyper Tone, subito e per intero, e il

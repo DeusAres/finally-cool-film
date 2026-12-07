@@ -19,7 +19,8 @@
 import { DESK, store } from './util.js';
 import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
-import { parseTIFF } from './dng.js';
+import { toJpeg } from './thumbjpeg.js';
+import { isRaw } from './raw.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
 import { zipWriter, ZIP_PART_MAX } from './zip.js';
 
@@ -27,13 +28,15 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // What the app opens (index.html #pick's accept): images and the raws raw.js decodes
 const PHOTO = /\.(jpe?g|png|webp|heic|heif|avif|tiff?|dng|orf)$/i;
-const isPhoto = (f) => PHOTO.test(f.name) || /^image\//.test(f.type);
-const RAW = /\.(dng|orf)$/i;
+// a file with no extension is a photo if it is a TIFF raw (Indigo's DNGs are named IDG_..., no extension: raw.js isRaw reads the header)
+const isPhoto = async (f) => PHOTO.test(f.name) || /^image\//.test(f.type) || (!/\.\w+$/.test(f.name) && (await isRaw(f).catch(() => false)));
 const THUMB_H = 300;        // grid thumbnail height, px (the grid's largest cell at 2x is ~280 css px wide: a choice)
 const THUMB_KEEP = 800;     // original thumbnails kept (~15-30 KB each); the oldest beyond are dropped and redone in view (a choice)
 const PHOTO_KEEP = 6;       // opened photos whose decode is kept (~30-50 MB each: the preview, its render and maps; a choice)
 const RATERS = 4;           // ratings read at once (a few KB to 1 MB from each file's head; a choice)
-const DECODERS = 2;         // thumbnails decoded at once (a choice: enough to fill a screen in a second or two, the UI stays responsive)
+// thumbnails made at once, each in its own worker (thumb-worker.js): half the cores, 2 to 4 (a choice: a raw without a preview
+// is a reduced decode, ~0.5-0.9 s and ~100 MB a worker; the UI keeps its own core)
+const DECODERS = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1));
 const STRIP_H = 96;         // filmstrip height, px (the photo keeps the rest)
 // Sviluppo's grid areas (index.html / ui2.js CSS): the strip goes under the photo, in the photo's column
 const keyOf = (f) => `${f.name}|${f.size}|${f.lastModified}`;
@@ -113,9 +116,8 @@ export function initLibrary(api) {
       const e = queue.values().next().value; queue.delete(e);
       if (e.thumb || e.look || !e.inView || !e.file) continue;
       decoding++;
-      thumbOf(e.file).then((url) => {
-        if (!url) { e.noThumb = true; paint(e); return; }
-        e.thumb = url; thumbsMade.push(e); paint(e);
+      thumbOf(e.file).then((blob) => {
+        e.thumb = URL.createObjectURL(blob); thumbsMade.push(e); paint(e);
         while (thumbsMade.length > THUMB_KEEP) { const o = thumbsMade.shift(); if (o.thumb && !o.inView) { URL.revokeObjectURL(o.thumb); o.thumb = null; } }
       }).catch(() => { e.noThumb = true; paint(e); }).finally(() => { decoding--; pump(); });
     }
@@ -500,7 +502,8 @@ export function initLibrary(api) {
   async function addNow(files, dir = null) {
     let back = 0;
     const fresh = [];
-    for (const f of [...files].filter(isPhoto)) {
+    const ok = await Promise.all([...files].map(isPhoto));
+    for (const f of [...files].filter((_, i) => ok[i])) {
       const e = byKey.get(keyOf(f));
       if (!e) fresh.push(f);
       else if (!e.file) { e.file = f; if (dir !== null) e.dir = dir; back++; paint(e); if (!e.look) { queue.add(e); pump(); } }
@@ -527,64 +530,39 @@ async function walk(dir) {
   const out = [];
   for await (const h of dir.values()) {
     if (h.kind === 'directory') out.push(...await walk(h));
-    else if (PHOTO.test(h.name)) out.push(await h.getFile());
+    else if (PHOTO.test(h.name) || !/\.\w+$/.test(h.name)) { const f = await h.getFile(); if (await isPhoto(f)) out.push(f); }
   }
   return out;
 }
 
 // ---------- thumbnail decoding ----------
-/** A small JPEG of `file` for the grid (an object URL), THUMB_H tall: the browser's decode, or a raw's embedded preview; null
- * when neither is there (an ORF: its preview sits in the maker note, not read). */
-async function thumbOf(file) {
-  if (RAW.test(file.name)) {
-    const pv = await rawPreview(file);
-    if (!pv) return null;
-    const bmp = await createImageBitmap(pv.blob);
-    try { return URL.createObjectURL(await toJpeg(bmp, pv.orientation)); } finally { bmp.close(); }
-  }
-  const bmp = await createImageBitmap(file, { resizeHeight: THUMB_H, resizeQuality: 'medium' });   // EXIF orientation applied
-  try { return URL.createObjectURL(await toJpeg(bmp, 1)); } finally { bmp.close(); }
+// A pool of DECODERS workers (thumb-worker.js), started on the first thumbnail; each takes one file at a time. A worker that
+// cannot start or dies fails its request (the cell shows the name).
+const workers = [], waiting = new Map();
+let reqId = 0;
+function worker() {
+  const free = workers.find((w) => !w.busy);
+  if (free || workers.length >= DECODERS) return free;
+  // the worker URL carries the page's cache-busting query (scripts/stamp-version.sh stamps this module's import)
+  const w = { busy: false, it: new Worker(new URL('./thumb-worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }) };
+  w.it.onmessage = ({ data: { id, blob, error } }) => { const r = waiting.get(id); waiting.delete(id); w.busy = false; blob ? r?.ok(blob) : r?.ko(new Error(error)); };
+  w.it.onerror = () => { for (const [id, r] of waiting) if (r.w === w) { waiting.delete(id); r.ko(new Error('worker')); } workers.splice(workers.indexOf(w), 1); w.it.terminate(); };
+  workers.push(w);
+  return w;
+}
+/** A small JPEG (THUMB_H tall) of `file` for the grid: the photo as shot (thumb-worker.js says how, by file type). The caller
+ * (pump) keeps at most DECODERS of these in flight, so a worker is free. */
+function thumbOf(file) {
+  const w = worker(), id = ++reqId;
+  w.busy = true;
+  return new Promise((ok, ko) => { waiting.set(id, { ok, ko, w }); w.it.postMessage({ id, file, h: THUMB_H }); });
 }
 /** A rendered frame (ImageData) as a thumbnail (a JPEG blob: the index keeps it). */
 async function thumbFromImage(img) {
   const c = new OffscreenCanvas(img.width, img.height);
   c.getContext('2d', { colorSpace: img.colorSpace }).putImageData(img, 0, 0);
   const bmp = await createImageBitmap(c, { resizeHeight: THUMB_H, resizeQuality: 'high' });
-  try { return await toJpeg(bmp, 1); } finally { bmp.close(); }
-}
-/** `bmp` scaled to THUMB_H (long side for a turned raw) and turned by a TIFF orientation (1, 3, 6, 8), as a JPEG blob. */
-async function toJpeg(bmp, orientation) {
-  const side = orientation === 6 || orientation === 8, k = Math.min(1, THUMB_H / (side ? bmp.width : bmp.height));
-  const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
-  const c = new OffscreenCanvas(side ? h : w, side ? w : h), g = c.getContext('2d');
-  g.translate(c.width / 2, c.height / 2);
-  g.rotate({ 3: Math.PI, 6: Math.PI / 2, 8: -Math.PI / 2 }[orientation] || 0);
-  g.drawImage(bmp, -w / 2, -h / 2, w, h);
-  return c.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
-}
-/** A DNG's embedded JPEG preview (the largest under 4 MB: IFD0's chain and its SubIFDs, JPEG-compressed or a JPEGInterchange
- * pair) and IFD0's orientation; null if none. Reads the whole file (the previews can sit anywhere in it). */
-async function rawPreview(file) {
-  const buf = await file.arrayBuffer(), P = parseTIFF(buf), u8 = new Uint8Array(buf);
-  const ifds = [], seen = new Set();
-  const walk = (off) => {
-    for (let n = 0; off && off < buf.byteLength && !seen.has(off) && n < 16; n++) {
-      seen.add(off);
-      const d = P.readIFD(off); ifds.push(d);
-      for (const s of P.values(d, 330) || []) walk(s);   // SubIFDs
-      off = d.next;
-    }
-  };
-  walk(P.dv.getUint32(4, P.le));
-  let best = null;
-  for (const d of ifds) {
-    const at = P.one(d, 513, 0) || (P.one(d, 259, 0) === 7 || P.one(d, 259, 0) === 6 ? (P.values(d, 273) || [])[0] : 0);
-    const len = P.one(d, 514, 0) || (P.values(d, 279) || [])[0] || 0;
-    if (!at || !len || at + len > u8.length || len > 4e6 || u8[at] !== 0xff || u8[at + 1] !== 0xd8) continue;
-    if (P.one(d, 262, 0) === 32803 || P.one(d, 262, 0) === 34892) continue;   // the raw itself (CFA, LinearRaw)
-    if (!best || len > best.len) best = { at, len };
-  }
-  return best && { blob: new Blob([u8.subarray(best.at, best.at + best.len)], { type: 'image/jpeg' }), orientation: P.one(P.ifd0, 274, 1) };
+  try { return await toJpeg(bmp, 1, THUMB_H); } finally { bmp.close(); }
 }
 
 const CSS = `
