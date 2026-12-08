@@ -14,6 +14,9 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.74**: **Sfondo chiaro / scuro** dietro la foto (sole / luna nell'intestazione): solo lo sfondo, i pannelli restano
+  scuri; grigio neutro per non falsare i colori; ricordato. **Trasforma**: la griglia (terzi + noni, la stessa di Raddrizza)
+  c'è sempre mentre il gruppo è aperto, non solo trascinando Raddrizza.
 - **v4.73**: **Le stelle passano al JPEG esportato.** La classificazione della foto originale (EXIF di Windows o XMP di
   Lightroom) finisce nei metadati dell'export: EXIF Rating + RatingPercent (Esplora file → Classificazione) e xmp:Rating
   (Lightroom, Bridge, Capture One). Una foto rifiutata resta rifiutata (solo XMP).
