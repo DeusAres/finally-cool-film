@@ -125,8 +125,8 @@
          background: var(--accent); pointer-events: none; }
   #tiltRuler .needle::before, #borderRuler .needle::before, #filedRuler .needle::before { content: ''; position: absolute; left: 50%; top: -6px; margin-left: -4px;
          border: 4px solid transparent; border-top: 5px solid var(--accent); border-bottom: 0; }
-  /* Ritaglia (Trasforma tab open; placed on the canvas by app.js placeCrop): the crop box with a thirds grid (ninths while the
-     Raddrizza dial moves), the cut-away part darkened, not removed; corner handles resize, the box drags */
+  /* Ritaglia (Trasforma tab open; placed on the canvas by app.js placeCrop): the crop box with a thirds grid and the ninths
+     (the same grid as Raddrizza's, user 2026-12-08), the cut-away part darkened, not removed; corner handles resize, the box drags */
   #cropUI { left: 0; top: 0; pointer-events: none; z-index: 1; }   /* not clipped: the corner handles reach past the photo's edge */
   #cropBox { position: absolute; pointer-events: auto; touch-action: none; cursor: move; box-shadow: 0 0 0 100vmax #000a, inset 0 0 0 1px #fffc;
          --thirds:
@@ -134,8 +134,7 @@
              transparent calc(66.667% - .5px), #fff9 calc(66.667% - .5px), #fff9 calc(66.667% + .5px), transparent calc(66.667% + .5px)),
            linear-gradient(180deg, transparent calc(33.333% - .5px), #fff9 calc(33.333% - .5px), #fff9 calc(33.333% + .5px), transparent calc(33.333% + .5px),
              transparent calc(66.667% - .5px), #fff9 calc(66.667% - .5px), #fff9 calc(66.667% + .5px), transparent calc(66.667% + .5px));
-         background-image: var(--thirds); }
-  #cropBox.fine { background-image: var(--thirds),
+         background-image: var(--thirds),
            repeating-linear-gradient(90deg, transparent 0 calc(11.111% - .5px), #fff3 calc(11.111% - .5px) 11.111%),
            repeating-linear-gradient(180deg, transparent 0 calc(11.111% - .5px), #fff3 calc(11.111% - .5px) 11.111%); }
   #cropBox.guide { pointer-events: none; box-shadow: none; } #cropBox.guide i { display: none; }   /* Raddrizza over the cropped frame */

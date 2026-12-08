@@ -4,8 +4,9 @@
 // drags. A format (Libero, Originale, the usual print / screen ratios, user) or the lock (the box's own ratio) keeps its
 // proportions; ⟲ turns the format (portrait <-> landscape). Moving it only moves the box (no render); leaving the editing renders
 // the crop as the output frame (lib/tilt.js). Raddrizza turns about the whole frame's centre and the crop is a window of the
-// turned frame, so a tilt over a cropped preview brings in what lies outside the crop. While Raddrizza's dial moves, the box
-// is a grid over the whole shown frame (guide): over the crop box while editing, over the cropped frame otherwise. Azzera impostazioni and a new photo: the whole frame, Libero; a quarter turn turns
+// turned frame, so a tilt over a cropped preview brings in what lies outside the crop. The grid is there all the time
+// Trasforma is open (user 2026-12-08, was only while Raddrizza's dial moved): over the crop box while editing, over the
+// cropped frame otherwise (guide), always the ninths one. Azzera impostazioni and a new photo: the whole frame, Libero; a quarter turn turns
 // the box with the photo (app.js rotate). The crop is in fractions of the turned frame.
 import { FULL } from './tilt.js';
 
@@ -128,8 +129,8 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
 
   return {
     crop: () => crop, editing: () => editing, setEditing, place, reset: whole,
-    /** Raddrizza's dial moving (`on`): the ninths grid over the shown frame. */
-    guide(on) { guiding = on; $('cropBox').classList.toggle('fine', on); place(); },
+    /** Trasforma open (`on`): the grid over the shown frame also when the crop is not edited. */
+    guide(on) { guiding = on; place(); },
     /** Turn the box with the photo (a quarter turn, tilt.js turnCrop). */
     turn: (f) => { crop = f(crop); },
     /** UI 2's undo / redo: the box, its format and orientation. */

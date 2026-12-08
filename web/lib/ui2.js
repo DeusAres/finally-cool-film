@@ -110,7 +110,8 @@ function tapTicks(root) {
 /**
  * Start UI 2. `api`: { baseOf(id): the value a tool resets to; snapshot(): the edit state; restore(s) (async: a 90° turn);
  * openTab(name): the classic tab whose side effects a group needs ('transform' or 'film'); cropEditing(on): the whole frame
- * with the crop box (Ritaglia), or the crop as the frame; rotate(q): a quarter turn (resolves when done);
+ * with the crop box (Ritaglia), or the crop as the frame; cropGrid(on): the grid over the photo (Trasforma open);
+ * rotate(q): a quarter turn (resolves when done);
  * exportFull(ig, deliver) }.
  */
 export function initUI2(api) {
@@ -231,7 +232,8 @@ export function initUI2(api) {
   const parkAll = () => park.append(...Object.values(trBlocks));
   // the crop is edited (whole frame + box) only in Ritaglia: Raddrizza, Bordo, Cornice and the other groups show the photo
   // cropped (user: the border and the frame belong around the cropped photo, not the whole one)
-  const syncCrop = () => api.cropEditing(group === 'transform' && sel.transform === 'crop');
+  // and the grid over the photo all the time Trasforma is open (user 2026-12-08)
+  const syncCrop = () => { api.cropEditing(group === 'transform' && sel.transform === 'crop'); api.cropGrid(group === 'transform'); };
 
   // Preset: save the current Scanner + Effetti tools under the typed name; a tap on a name applies it (one undo step),
   // the bin deletes it
