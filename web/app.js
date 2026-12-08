@@ -470,7 +470,7 @@ function drawReduced(img) {
 // (2-3 renders an open, the user's log: 0.4-0.8 s of renders before the last one); inside quietly() they render nothing and
 // one render follows. False from `fn` (an open superseded by a newer one): no render, the newer open does it.
 // Two opens can overlap (Libreria's background looks): the render waits for the last one out, if any of them asked for it.
-let renderHold = 0, heldRender = false; window.__hold = () => [renderHold, heldRender, rendering, loadingPhoto, rotBusy, internoBusy];
+let renderHold = 0, heldRender = false;
 async function quietly(fn) {
   renderHold++;
   let ok;
