@@ -60,7 +60,8 @@ const METRICS = () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(baseUrl);
-  await page.evaluate(() => { window.__n = 0; new MutationObserver(() => { if (/\(render \d+/.test(document.getElementById('status').textContent)) window.__n++; }).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
+  // a render or (4.76) a frame from the cache (app.js frames): both end with the status line `(render | cache N ms ...`
+  await page.evaluate(() => { window.__n = 0; new MutationObserver(() => { if (/\((render|cache) \d+/.test(document.getElementById('status').textContent)) window.__n++; }).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
   await page.setInputFiles('#pick', photo);
   await page.waitForFunction(() => !document.querySelector('#export')?.disabled, null, { timeout: 900000 });
   let seen = await page.evaluate(() => window.__n);
