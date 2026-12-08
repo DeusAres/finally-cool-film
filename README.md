@@ -14,6 +14,8 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.75**: **Sfondo a tre stati**: un tocco cicla nero (luna, quello di sempre) → grigio (mezzo disco, #808080) → bianco
+  (sole). Solo lo sfondo dietro la foto; ricordato.
 - **v4.74**: **Sfondo chiaro / scuro** dietro la foto (sole / luna nell'intestazione): solo lo sfondo, i pannelli restano
   scuri; grigio neutro per non falsare i colori; ricordato. **Trasforma**: la griglia (terzi + noni, la stessa di Raddrizza)
   c'è sempre mentre il gruppo è aperto, non solo trascinando Raddrizza.

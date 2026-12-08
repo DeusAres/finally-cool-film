@@ -68,6 +68,7 @@ const I = {
   frame: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><rect x="7" y="8" width="10" height="8" rx="1"/><path d="M6 6h1M10.5 6h1M15 6h1M6 18h1M10.5 18h1M15 18h1"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  halfdisc: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
   movie: '<rect x="2.5" y="4.5" width="19" height="14" rx="2"/><rect x="4.5" y="6.5" width="7" height="5" rx="1"/><path d="M9 21h6"/>',
   open: '<path d="M3 7.5a2 2 0 0 1 2-2h4.2l2 2.5H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   undo: '<path d="M9 7H15a5 5 0 0 1 0 10H8"/><path d="M12 4 9 7l3 3"/>',
@@ -160,15 +161,19 @@ export function initUI2(api) {
   const movie = (on) => { document.body.classList.toggle('u2movie', on); $('u2movie').setAttribute('aria-pressed', on); store.set('fcf_movie', on ? '1' : '0'); };
   movie(store.get('fcf_movie') === '1');
   $('u2movie').onclick = () => movie(!document.body.classList.contains('u2movie'));
-  // Chiaro / scuro (user 2026-12-08): only the backdrop behind the photo, the panels stay dark. The button shows the mode it
-  // switches to (sun: to light). Remembered (a convenience).
-  const light = (on) => {
-    document.body.classList.toggle('u2light', on); store.set('fcf_light', on ? '1' : '0');
-    Object.assign($('u2light'), { innerHTML: svg(on ? 'moon' : 'sun'), title: on ? 'Sfondo scuro' : 'Sfondo chiaro' });
-    $('u2light').setAttribute('aria-label', on ? 'Sfondo scuro dietro la foto' : 'Sfondo chiaro dietro la foto');
+  // The backdrop behind the photo (user 2026-12-08): a tap cycles nero (the app's own dark) -> grigio -> bianco; only the
+  // backdrop, the panels stay dark. The button shows the current one (moon, half disc, sun). Remembered (a convenience).
+  const BACKDROPS = [['dark', 'moon', 'Sfondo nero'], ['grey', 'halfdisc', 'Sfondo grigio'], ['white', 'sun', 'Sfondo bianco']];
+  const backdrop = (k) => {
+    const [id, icon, name] = BACKDROPS[k];
+    document.body.dataset.backdrop = id; store.set('fcf_backdrop', id);
+    Object.assign($('u2light'), { innerHTML: svg(icon), title: `${name} (tocca per cambiare)` });
+    $('u2light').setAttribute('aria-label', `${name} dietro la foto: tocca per cambiare`);
   };
-  light(store.get('fcf_light') === '1');
-  $('u2light').onclick = () => light(!document.body.classList.contains('u2light'));
+  // 4.74's two-way switch kept its light (grey) choice in fcf_light
+  const was = store.get('fcf_backdrop') || (store.get('fcf_light') === '1' ? 'grey' : 'dark');
+  backdrop(Math.max(0, BACKDROPS.findIndex(([id]) => id === was)));
+  $('u2light').onclick = () => backdrop((BACKDROPS.findIndex(([id]) => id === document.body.dataset.backdrop) + 1) % BACKDROPS.length);
   new MutationObserver(() => st.classList.toggle('msg', !/^\d+×\d+ · /.test(st.textContent)))
     .observe(st, { childList: true, characterData: true, subtree: true });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -605,8 +610,10 @@ body.ui2 #tabs, body.ui2 #controls, body.ui2 #grip, body.ui2 header .ver { displ
 body.ui2 header { display: flex; align-items: center; gap: 4px; height: 40px; }
 body.ui2 header h1 { flex: 1; font-size: 11px; }
 .u2head { display: flex; align-items: center; gap: 2px; }
-/* the light backdrop: a neutral grey (no tint to bias the photo's colours; light enough to read as "chiaro", a choice) */
-body.u2light #stage { background: #d8d8d8; }
+/* the backdrops: neutral (no tint to bias the photo's colours); grigio the sRGB middle (#808080), bianco a touch under pure
+   white so a white film border still shows its edge (a choice); nero: none, the page's own --bg */
+body[data-backdrop="grey"] #stage { background: #808080; }
+body[data-backdrop="white"] #stage { background: #f4f4f4; }
 .u2ib { height: 34px; min-width: 38px; border: 0; background: none; color: var(--fg); border-radius: 10px; display: grid; place-items: center; padding: 0 8px; }
 .u2ib svg { width: 22px; height: 22px; }
 .u2ib:disabled { color: #514a43; }
