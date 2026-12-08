@@ -64,6 +64,9 @@ const METRICS = () => {
   await page.evaluate(() => { window.__n = 0; new MutationObserver(() => { if (/\((render|cache) \d+/.test(document.getElementById('status').textContent)) window.__n++; }).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
   await page.setInputFiles('#pick', photo);
   await page.waitForFunction(() => !document.querySelector('#export')?.disabled, null, { timeout: 900000 });
+  // (4.76) a library open holds its renders (app.js quietly) and renders once at its end: the buttons are enabled before that
+  // render lands, so the first full-size status line is awaited too
+  await page.waitForFunction(() => /^\d+×\d+ /.test(document.getElementById('status').textContent), null, { timeout: 900000 });
   let seen = await page.evaluate(() => window.__n);
   // the full preview's size (the status line reads `${w}×${h} · ...`): a reduced render while a slider moves (app.js LOW_SCALE)
   // shows a smaller size, and its rest render (full) follows; the metrics are read only once a full-size render is the last one
