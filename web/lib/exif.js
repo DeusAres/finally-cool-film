@@ -98,11 +98,14 @@ function tiffTags(buf) {
   };
 }
 
-/** APP1/Exif segment: the original's tags (IFD0 subset + ExifIFD + GPS IFD; none for a PNG) + our description and Software. */
-function exifSegmentOf(tiff, desc) {
-  // ours: ImageDescription, Software, Orientation (patched to 1 again below), ColorSpace and PixelX/YDimension (set by patchExif)
+/** APP1/Exif segment: the original's tags (IFD0 subset + ExifIFD + GPS IFD; none for a PNG) + our description and Software,
+ * and the original's star rating (`rating`, readRating's 1..5; Windows' tags carry no rejection, the XMP does). */
+function exifSegmentOf(tiff, desc, rating = 0) {
+  // ours: ImageDescription, Software, Orientation (patched to 1 again below), Rating + RatingPercent, ColorSpace and
+  // PixelX/YDimension (set by patchExif)
+  const stars = rating > 0 ? [{ ...num(3, rating), tag: RATING_TAG }, { ...num(3, RATING_PERCENT[rating]), tag: RATING_PERCENT_TAG }] : [];
   const mark = () => ({
-    ifd0: [ascii(0x010E, desc), ascii(0x0131, MARKER), { ...num(3, 1), tag: 0x0112 }],
+    ifd0: [ascii(0x010E, desc), ascii(0x0131, MARKER), { ...num(3, 1), tag: 0x0112 }, ...stars],
     exif: [[0xA001, 3], [0xA002, 4], [0xA003, 4]].map(([tag, type]) => ({ ...num(type, 1), tag })),
   });
   const { ifd0, exif, gps } = tiffTags(tiff), ours = mark(), mine = new Set([...ours.ifd0, ...ours.exif].map((e) => e.tag));
@@ -194,6 +197,9 @@ async function readTiff(file, rawHead = 8 << 20) {
 // it twice: EXIF IFD0 Rating (0x4746, Microsoft's tag, 0-5) and XMP xmp:Rating (also Lightroom / Bridge / Capture One: 0-5,
 // -1 rejected). The EXIF tag first; the XMP packet (JPEG APP1, a DNG's tag 700) read as text from the file's head when absent.
 const RATING_TAG = 0x4746, RATING_HEAD = 512 << 10;   // head read for the XMP: a JPEG's APP1 segments, a DNG's IFD0 data (a choice)
+// Written back on export (user 2026-12-08: the stars travel with the photo): Rating, and RatingPercent (0x4749) which Windows
+// writes beside it, 1/25/50/75/99 for 1..5 stars (ExifTool's Microsoft tag notes; not checked against a Windows-written file).
+const RATING_PERCENT_TAG = 0x4749, RATING_PERCENT = [0, 1, 25, 50, 75, 99];
 /** The file's star rating: 1..5, -1 rejected, 0 none (or unreadable). Reads at most RATING_HEAD bytes (twice for a raw). */
 export async function readRating(file) {
   const tiff = await readTiff(file, RATING_HEAD).catch(() => null);
@@ -209,17 +215,19 @@ export async function readRating(file) {
 const clampRating = (v) => (v < 0 ? -1 : Math.min(5, v));
 
 /** The export's APP1/Exif segment: the input's tags (if readable; `log` says why not) with `desc` as ImageDescription. */
-export async function exportExif(file, desc, log) {
+export async function exportExif(file, desc, log, rating = 0) {
   let tiff = null;
   try { tiff = await readTiff(file); } catch (e) { log('EXIF not read: ' + (e?.message || e)); }
-  return exifSegmentOf(tiff, desc);
+  return exifSegmentOf(tiff, desc, rating);
 }
 
-/** APP1/XMP segment with `desc` as dc:description and `keywords` as dc:subject (what Photos / Lightroom show as caption and keywords). */
-export function xmpSegment(desc, keywords) {
+/** APP1/XMP segment with `desc` as dc:description, `keywords` as dc:subject (what Photos / Lightroom show as caption and
+ * keywords) and a non-zero `rating` as xmp:Rating (-1 rejected, 1..5 stars). */
+export function xmpSegment(desc, keywords, rating = 0) {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
-    '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
+    '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"' +
+    (rating ? ` xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="${rating}"` : '') + '>' +
     `<dc:description><rdf:Alt><rdf:li xml:lang="x-default">${esc(desc)}</rdf:li></rdf:Alt></dc:description>` +
     `<dc:subject><rdf:Bag>${keywords.map((k) => `<rdf:li>${esc(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject>` +
     '</rdf:Description></rdf:RDF></x:xmpmeta>';
@@ -283,10 +291,11 @@ export function insertExif(jpeg, seg) {
  * MARKER (what Photos search can find) and the film. `icc`: the output space's profile segment (icc.js). From app.js (4.45). */
 export async function withMetadata(result, file, film, space, icc, log) {
   const desc = `${MARKER}, ${film}`;
+  const rating = await readRating(file).catch(() => 0);   // the original's stars (EXIF or XMP), into both again
   let bytes = insertExif(result.jpeg, icc);
-  bytes = insertExif(bytes, xmpSegment(desc, [MARKER, 'Kodak Gold 200']));
-  const seg = await exportExif(file, desc, log);
+  bytes = insertExif(bytes, xmpSegment(desc, [MARKER, 'Kodak Gold 200'], rating));
+  const seg = await exportExif(file, desc, log, rating);
   bytes = insertExif(bytes, patchExif(seg, result.width, result.height, space === 'p3'));
-  log(`EXIF + marker (${seg.length} B)`);
+  log(`EXIF + marker (${seg.length} B)${rating ? `, rating ${rating}` : ''}`);
   return bytes;
 }

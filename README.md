@@ -14,6 +14,9 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.73**: **Le stelle passano al JPEG esportato.** La classificazione della foto originale (EXIF di Windows o XMP di
+  Lightroom) finisce nei metadati dell'export: EXIF Rating + RatingPercent (Esplora file → Classificazione) e xmp:Rating
+  (Lightroom, Bridge, Capture One). Una foto rifiutata resta rifiutata (solo XMP).
 - **v4.72**: **Cieli bruciati senza rettangoli.** Nei raw (DNG, ORF) il recupero delle alte luci riempiva le zone
   bruciate a blocchi da 256 px e ne inventava la luminosità dai colori lontani (foglie): sul P5282761 il cielo accanto alla
   testa usciva a riquadri più chiari, fino a 1.8× il bianco. Ora il riempimento è continuo e, con due o tre canali al
