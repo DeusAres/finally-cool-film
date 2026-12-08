@@ -231,28 +231,39 @@ export function initLibrary(api) {
     if (offline(e)) { toast(`${e.name}: file da ricollegare (riapri la cartella o riaggiungilo)`); return false; }
     const my = ++openSeq;
     stash(); shown = null;
-    const adopted = !!e.photo;   // a kept decode shows its source until its settings are restored (and rendered)
-    if (adopted) {
-      if (!(await api.adopt(e.photo)) || my !== openSeq) return false;
-    } else {
-      if (!e.state) api.defaults();   // a new photo starts from the defaults (its load runs Auto for the exposure)
-      await api.load(e.file);
-      const p = api.current();
-      if (my !== openSeq || !p || p.file !== e.file) return false;
-      e.photo = p; e.base = api.snapshot();
-      if (!e.state) e.state = e.base;
-    }
-    keep(e);
-    // the patch into the state before the restore: an open that a newer one supersedes during the restore keeps it
-    if (e.patch) { e.state = over(e.state, e.patch); e.patch = null; }
-    const st = e.state;
-    if (adopted || !sameJson(st, api.snapshot())) await api.restore(st);   // a new photo at its defaults: its load rendered it
-    if (my !== openSeq) return false;
+    // the decode, its Auto and the photo's own turn, scanner and sliders render once, at the end (app.js quietly, 4.76)
+    const ok = await api.quietly(async () => {
+      const adopted = !!e.photo;   // a kept decode shows its source until its settings are restored (and rendered)
+      if (adopted) {
+        if (!(await api.adopt(e.photo)) || my !== openSeq) return false;
+      } else {
+        if (!e.state) api.defaults();   // a new photo starts from the defaults (its load runs Auto for the exposure)
+        await api.load(e.file);
+        const p = api.current();
+        if (my !== openSeq || !p || p.file !== e.file) return false;
+        e.photo = p; e.base = api.snapshot();
+        if (!e.state) e.state = e.base;
+      }
+      keep(e);
+      // the patch into the state before the restore: an open that a newer one supersedes during the restore keeps it
+      if (e.patch) { e.state = over(e.state, e.patch); e.patch = null; }
+      const st = e.state;
+      if (adopted || !sameJson(st, api.snapshot())) await api.restore(st);
+      return my === openSeq;
+    });
+    if (!ok || my !== openSeq) return false;
     e.state = api.snapshot();
     api.setHistory(e.hist || null);
     shown = e;
     paint(e); save(e);
+    if (view === 'dev') aheadOf(e);
     return true;
+  }
+  /** Sviluppo: the photos either side of `e` in the strip's order decode ahead (app.js prefetch; those whose decode is kept
+   * need none, an offline one cannot). */
+  function aheadOf(e) {
+    const vis = visibleEntries().includes(e) ? visibleEntries() : ordered(), i = vis.indexOf(e);
+    api.prefetch([vis[i + 1], vis[i - 1]].filter((x) => x && !x.photo && x.file).map((x) => x.file));
   }
   /** The last PHOTO_KEEP opened photos keep their decode; the older ones drop it (their settings stay). */
   let kept = [];
@@ -467,7 +478,7 @@ export function initLibrary(api) {
     document.body.classList.toggle('lblib', v === 'lib');
     $('lbseg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     $('lbview').hidden = $('lbcol').hidden = v !== 'lib';
-    if (v === 'lib') { stash(); drawGrid(); drawCol(); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); bgSoon(); }
+    if (v === 'lib') { stash(); api.prefetch([]); drawGrid(); drawCol(); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); bgSoon(); }
     else { drawStrip(); if (cur) await open(cur); }
   }
   $('lbseg').querySelectorAll('button').forEach((b) => b.onclick = () => setView(b.dataset.v));

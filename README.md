@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.76**: **Più veloce.** Aprire una foto dalla Libreria fa **un solo render** (prima 2-3: base, poi rotazione, poi
+  scanner) e le foto **accanto** nella striscia si decodificano in anticipo (la decodifica era ~0.7 s dell'apertura). Gli
+  slider che restano lenti trascinandoli (sotto i ~12 fps sul dispositivo) passano da metà a **un terzo** del lato; il log
+  dice quale slider e a che scala. **Cache dei fotogrammi**: tornando su valori già visti dello stesso slider l'immagine
+  arriva subito; grande in proporzione alla RAM (16 MB per GB, 16-128 MB; 32 se il browser non la dice), le più vecchie
+  escono per prime, svuotata cambiando foto, ruotando, toccando un altro controllo o con l'app in background.
 - **v4.75**: **Sfondo a tre stati**: un tocco cicla nero (luna, quello di sempre) → grigio (mezzo disco, #808080) → bianco
   (sole). Solo lo sfondo dietro la foto; ricordato.
 - **v4.74**: **Sfondo chiaro / scuro** dietro la foto (sole / luna nell'intestazione): solo lo sfondo, i pannelli restano

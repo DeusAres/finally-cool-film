@@ -27,6 +27,7 @@ import { hyperToneMap, hyperArray, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
+import { frameCache, budgetBytes } from './lib/framecache.js';
 import { GRAIN_BLUR, GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_DIR, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, V4_STOCK, V4_TOE_SLOPE, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 // Engine default; sets the physical pixel size of the engine's own effects (grain, halation, DIR diffusion) as the frame's
@@ -251,10 +252,9 @@ function noiseAt(longSide) {
 }
 
 /** 8-bit render of a region (x0, y0, w, h: in the output frame, outFrame) of `frame` into `target` (RGBA, w×h×4 bytes). */
-async function renderRegion(frame, x0, y0, w, h, target, u) {
+async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(frame, x0, y0, w, h, u) : null) {
   const lens = lensOf(u), expo = sceneGain(u), c = viewCrop();
   if (gpu) {
-    const g = gpuInput(frame, x0, y0, w, h, u);
     return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, PACK_LUT, OUTPUT_WGSL, packParams(packTo(), invUniform(u)), target);
   }
   const map = frameMap(frame.w, frame.h, u.tilt, c), o = cropPx(frame.w, frame.h, c);   // Raddrizza / Ritaglia (tilt.js); null when neither
@@ -418,6 +418,44 @@ function sliderInput(id) {
 // developed film beside the full one (wgpu_backend FILM_SLOTS, io.film_cache), so their reduced steps skip the film and the
 // full render at rest still finds its own.
 const LOW_SCALE = 0.5;
+// 4.76: a slider whose reduced steps stay slow drags at LOWER_SCALE (1/3 of the side, ~2.2x fewer pixels than 1/2). Measured
+// per slider and per device: SLOW_STEPS reduced steps in a row over SLOW_STEP_MS at LOW_SCALE, then for the session (the
+// user's 4.73 log, an integrated GPU: the film sliders 110-150 ms a step at 1/2, ~7 fps; the scanner / lab ones 13-25 ms,
+// left at 1/2). Two in a row: the first step after a rest also develops the reduced film once (one slow step alone is not
+// the slider's pace). SLOW_STEP_MS: ~12 fps, below it a drag stutters (a choice).
+const LOWER_SCALE = 1 / 3, SLOW_STEP_MS = 80, SLOW_STEPS = 2;
+const slowSteps = new Map();   // slider id -> slow reduced steps in a row at LOW_SCALE
+const lowScale = (id) => ((slowSteps.get(id) ?? 0) >= SLOW_STEPS ? LOWER_SCALE : LOW_SCALE);
+function noteLowStep(id, ms, scale) {
+  if (scale === LOW_SCALE) slowSteps.set(id, ms > SLOW_STEP_MS ? (slowSteps.get(id) ?? 0) + 1 : 0);
+}
+
+// Frames already rendered (lib/framecache.js, user 2026-12-08): a slider dragged back over values it showed draws them again
+// without rendering. The key holds every input of the render, so a hit is the very image the render would give: the engine's
+// parameters (renderParamsJson: what syncEngine sends), the input pass (its shader, uniform and storage array: lens, exposure,
+// Hyper Tone's map...), the output pass (packParams), the size, the colour space and the uploaded frame (frameGen: a new
+// photo, a turn). The scope (what empties it): the dragged slider and everything else; any other change makes the frames
+// useless. GPU renders only (the CPU fallback is not interactive). Emptied on a new frame (showPreview) and with the page
+// hidden (a phone may kill a backgrounded tab; its memory first).
+let frameGen = 0;
+const frames = frameCache(budgetBytes(navigator.deviceMemory), (st) =>
+  log(`frame cache: ${st.hits} hits / ${st.hits + st.misses}, ${st.entries} frames ${(st.bytes / 1048576).toFixed(0)} of ${(st.budget / 1048576).toFixed(0)} MB, emptied`));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') frames.clear(); });
+const INPUT_SHADERS = [INPUT_WGSL, INPUT_WGSL_V3, INPUT_WGSL_HT];
+/** Two FNV-1a hashes of a typed array's bytes (64 bits: two frames' inputs that differ never share a key in practice). */
+function digest(a) {
+  const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  let h1 = 0x811c9dc5, h2 = 0x01000193 ^ b.length;
+  for (let i = 0; i < b.length; i++) { h1 = Math.imul(h1 ^ b[i], 0x01000193); h2 = Math.imul(h2 ^ b[i], 0x5bd1e995); }
+  return `${(h1 >>> 0).toString(36)}.${(h2 >>> 0).toString(36)}.${b.length}`;
+}
+// the input pass's storage array is built once per state and reused (DISPLAY_GAIN_LUT, photo.hyperArr), never changed in place
+const arrDigests = new WeakMap();
+const arrDigest = (a) => { let d = arrDigests.get(a); if (!d) arrDigests.set(a, (d = digest(a))); return d; };
+const renderKey = (u, region, g, r, cs) => [frameGen, r.w, r.h, cs, INPUT_SHADERS.indexOf(g.wgsl), digest(g.uniform), arrDigest(g.arr),
+  digest(packParams(packTo(), invUniform(u))), renderParamsJson(u, false, 0, region)].join('|');
+const cacheScope = (u, cs) => JSON.stringify([frameGen, cs, sliderMoved, { ...u, [sliderMoved]: null }, scanner, $('indoor').checked, viewCrop(), photo.rot]);
+
 let lowCtx = null;   // the reduced render's canvas, drawn scaled onto the view
 /** Draw `img` (a reduced render) over the whole view canvas, scaled up. */
 function drawReduced(img) {
@@ -428,8 +466,22 @@ function drawReduced(img) {
   ctx.drawImage(lowCtx.canvas, 0, 0, view.width, view.height);
 }
 
+// Libreria's open (4.76): the decode, Auto, the photo's turn, scanner and sliders land one after another, each used to render
+// (2-3 renders an open, the user's log: 0.4-0.8 s of renders before the last one); inside quietly() they render nothing and
+// one render follows. False from `fn` (an open superseded by a newer one): no render, the newer open does it.
+// Two opens can overlap (Libreria's background looks): the render waits for the last one out, if any of them asked for it.
+let renderHold = 0, heldRender = false; window.__hold = () => [renderHold, heldRender, rendering, loadingPhoto, rotBusy, internoBusy];
+async function quietly(fn) {
+  renderHold++;
+  let ok;
+  try { ok = await fn(); } finally { renderHold--; }
+  if (ok) heldRender = true;
+  if (!renderHold && heldRender && photo) { heldRender = false; sliderMoved = ''; await render(); }   // an open is not a drag: the full render
+  return ok;
+}
+
 async function render() {
-  if (!photo) return;
+  if (!photo || renderHold) return;
   if (rendering || exporting) { dirty = true; return; }   // export: re-rendered when it ends
   rendering = true;
   try {
@@ -439,23 +491,33 @@ async function render() {
       if (V4 && !loadingPhoto) prepareScanner();   // the scanner re-reads the negative when Esposizione / Interno moved (cached)
       const pv = photo.preview, { w, h } = outFrame(pv.w, pv.h), t0 = performance.now(), n = ++renderCount;
       // the reduced preview (LOW_SCALE): the same frame texture read as a smaller frame (gpuInput); GPU only (the CPU path reads pixels)
-      const low = gpu && sliding();
-      const frame = low ? { ...pv, w: Math.round(pv.w * LOW_SCALE), h: Math.round(pv.h * LOW_SCALE) } : pv, r = outFrame(frame.w, frame.h);
+      const low = gpu && sliding(), scale = low ? lowScale(sliderMoved) : 1;
+      const frame = low ? { ...pv, w: Math.round(pv.w * scale), h: Math.round(pv.h * scale) } : pv, r = outFrame(frame.w, frame.h);
       photo.reduced = low;   // from the start: a rest timer during this render must still ask for the full one
-      // Breadcrumb: if iOS kills the tab mid-render, the next load says so.
-      setBusy(`anteprima #${n} ${r.w}x${r.h} ${JSON.stringify(u)}`);
-      syncEngine(u, { region: { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h } });
-      const cs = outSpace() === 'p3' ? 'display-p3' : 'srgb';
+      const cs = outSpace() === 'p3' ? 'display-p3' : 'srgb', region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h };
+      const g = gpu ? gpuInput(frame, 0, 0, r.w, r.h, u) : null, key = g && renderKey(u, region, g, r, cs);
+      if (g) frames.scope(cacheScope(u, cs));
+      const hit = key && frames.get(key);
       // the histogram, the mascot and the 'after' image (photo.after) are full renders only
-      const img = low ? new ImageData(r.w, r.h, { colorSpace: cs }) : photo.after?.width === w && photo.after.height === h && photo.after.colorSpace === cs ? photo.after : (photo.after = new ImageData(w, h, { colorSpace: cs }));
-      await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), u);
+      const img = low ? (hit ? new ImageData(hit.data, r.w, r.h, { colorSpace: cs }) : new ImageData(r.w, r.h, { colorSpace: cs }))
+        : photo.after?.width === w && photo.after.height === h && photo.after.colorSpace === cs ? photo.after : (photo.after = new ImageData(w, h, { colorSpace: cs }));
+      if (hit && !low) img.data.set(hit.data);
+      if (!hit) {
+        // Breadcrumb: if iOS kills the tab mid-render, the next load says so.
+        setBusy(`anteprima #${n} ${r.w}x${r.h} ${JSON.stringify(u)}`);
+        syncEngine(u, { region });
+        await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), u, g);
+        if (key) frames.put(key, img.data, r.w, r.h, cs);
+      }
       const t1 = performance.now();
+      if (low && !hit) noteLowStep(sliderMoved, t1 - t0, scale);
       if (view.width !== w || view.height !== h) sizeView();   // the crop changed the output frame
       if (!showingBefore && low) drawReduced(img);
       else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); }
       const t2 = performance.now(), ms = (v) => Math.round(v);
-      status(`${r.w}×${r.h} · ${ms(t2 - t0)} ms (render ${ms(t1 - t0)} · display ${ms(t2 - t1)})${gpu ? '' : ' CPU'}`);
-      log(`render #${n} ${ms(t1 - t0)}+${ms(t2 - t1)} ms`);
+      status(`${r.w}×${r.h} · ${ms(t2 - t0)} ms (${hit ? 'cache' : 'render'} ${ms(t1 - t0)} · display ${ms(t2 - t1)})${gpu ? '' : ' CPU'}`);
+      // a reduced step names its slider and scale (4.76: which slider is slow, from the user's log)
+      log(`render #${n} ${ms(t1 - t0)}+${ms(t2 - t1)} ms${hit ? ' cache' : ''}${low ? ` ${sliderMoved} 1/${Math.round(1 / scale)}` : ''}`);
     } while (dirty && !exporting);
     renderErrors = 0;
   } catch (e) {
@@ -639,6 +701,34 @@ if (V4) {
 // loadSeq: the newest pick (an older load that resumes after it returns without touching anything); loadAbort stops an
 // older pick's raw decode (raw.js); loadMark: the decode's crash breadcrumb (a render during the decode puts it back).
 let loadSeq = 0, loadingPhoto = false, loadAbort = null, loadMark = null;
+// Libreria's neighbours (4.76): the raws next to the shown one decode ahead (the user's log: 640-750 ms of a library open was
+// the decode). The same decode loadPhoto asks for (preview size, no turn), kept by file; loadPhoto takes it when its file
+// comes. At most PREFETCH_MAX at once (~40 MB each: the half-float frame, the 'before' view and thumbs); asking for others
+// drops the ones not asked again (garbage), and so does their open. JPEGs are not decoded ahead (createImageBitmap is quick).
+const PREFETCH_MAX = 2;
+let prefetched = new Map();   // File -> { p: Promise of loadRaw's result, ac: its AbortController }
+function prefetch(files) {
+  const want = files.filter(Boolean).slice(0, PREFETCH_MAX), next = new Map();
+  for (const f of want) {
+    let e = prefetched.get(f);
+    if (!e) {
+      const ac = new AbortController();
+      e = { ac, p: isRaw(f).then((raw) => (raw ? loadRaw(f, PREVIEW_LONG_SIDE, 0, { signal: ac.signal, thumbs: [THUMB_PX], means: [HYPER_THUMB_PX] }) : null)) };
+      e.p.catch(() => {});   // a failed or dropped decode ahead is decoded again when opened
+    }
+    next.set(f, e);
+  }
+  for (const [f, e] of prefetched) if (!next.has(f)) e.ac.abort(new Error('decode ahead dropped'));   // its worker ends now
+  prefetched = next;
+}
+/** The decode of `file` done ahead (null: none, or it failed); taken (no longer kept here). */
+async function takePrefetched(file) {
+  const e = prefetched.get(file);
+  if (!e) return null;
+  prefetched.delete(file);
+  return e.p.catch(() => null);
+}
+
 async function loadPhoto(file) {
   if (!file || exporting) return;   // a drop during an export would decode on top of it (memory) and race its finally
   const my = ++loadSeq, prev = photo;
@@ -663,12 +753,14 @@ async function loadPhoto(file) {
       // DNG (raw.js): scene-linear Rec.2020, half-float frame; output in Display P3.
       if (!gpu) throw new Error('I file RAW (DNG / ORF) richiedono WebGPU');
       // the 'before' view, half-float frame and thumbs come converted (raw.js previewOf); the view lives on as preview.data only
-      const t = performance.now(), { view, ...raw } = await loadRaw(file, PREVIEW_LONG_SIDE, 0, { signal: abort.signal, thumbs: [THUMB_PX], means: [HYPER_THUMB_PX] });
+      const t = performance.now(), ahead = await takePrefetched(file);
+      const { view, ...raw } = ahead ?? await loadRaw(file, PREVIEW_LONG_SIDE, 0, { signal: abort.signal, thumbs: [THUMB_PX], means: [HYPER_THUMB_PX] });
+      if (abort.signal.aborted) throw abort.signal.reason;   // a decode done ahead is not aborted: a newer pick still wins
       while (rendering || exporting) await sleep(20);
       if (my !== loadSeq) return;
       const preview = { data: view, w: raw.w, h: raw.h, p3: true, raw };
       preview.before = new ImageData(preview.data, preview.w, preview.h, { colorSpace: 'display-p3' });
-      log(`raw ${raw.fullW}x${raw.fullH}, preview ${raw.w}x${raw.h}, orientation ${raw.orientation}, baseline ${raw.baseline} EV, ${Math.round(performance.now() - t)} ms (${raw.decodedIn})`);
+      log(`raw ${raw.fullW}x${raw.fullH}, preview ${raw.w}x${raw.h}, orientation ${raw.orientation}, baseline ${raw.baseline} EV, ${Math.round(performance.now() - t)} ms (${ahead ? 'decoded ahead' : raw.decodedIn})`);
       $('indoor').checked = false; rotPending = 0; resetTransform();
       photo = { file, size: null, preview, auto: NO_AUTO, dustSeed: newDustSeed(), grainSeed: fileSeed(file), rot: 0 };
       uploadRaw(sf, raw);
@@ -746,6 +838,7 @@ function sizeView() {
   fitToScreen();
 }
 function showPreview() {
+  frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
   view.style.display = 'block'; $('empty').style.display = 'none'; $('tools').hidden = false;
   sizeView();
   const before = beforeImage();
@@ -1199,7 +1292,7 @@ if (UI2) {
     snapshot: UI2_SNAPSHOT, restore: (st) => ui2Restore(st), edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull: (ig, deliver) => exportFull(ig, deliver), download, status,
-    lookOf,
+    lookOf, quietly, prefetch,
   });
 }
 $('exportIG').addEventListener('click', () => exportFull(true));
