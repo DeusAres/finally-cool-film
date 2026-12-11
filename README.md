@@ -14,6 +14,9 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.78**: **Fix app Android**: aggiungere più foto da «Scegli foto» dava errore (TypeError in `addNow`): i file del
+  selettore di Android senza data rispondono `lastModified` con l'ora attuale, così la chiave della foto cambiava tra due
+  letture. Ora la chiave si calcola una volta per file.
 - **v4.77**: **App Android (tablet).** L'APK (fuori dal repo) apre il sito pubblicato in una WebView con un ponte nativo
   (`web/lib/android.js`): **desktop in entrambi gli orientamenti**, **Apri cartella** col selettore di Android (il
   permesso resta: al riavvio la cartella si rilegge da sola), le foto lette dall'originale solo quando servono (intestazione

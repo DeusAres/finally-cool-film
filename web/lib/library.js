@@ -539,20 +539,23 @@ export function initLibrary(api) {
     let back = 0;
     const fresh = [];
     const ok = await Promise.all([...files].map(isPhoto));
+    // the key once per file: a File whose date is unknown (Android's file picker in the app) answers lastModified with the
+    // time it is asked, so a key computed again later is another key
     for (const f of [...files].filter((_, i) => ok[i])) {
-      const e = byKey.get(keyOf(f));
-      if (!e) fresh.push(f);
+      const key = keyOf(f), e = byKey.get(key);
+      if (!e) fresh.push({ f, key });
       else if (!e.file) { e.file = f; if (dir !== null) e.dir = dir; back++; paint(e); if (!e.look) { queue.add(e); pump(); } }
     }
     if (back) toast(`${back} foto ricollegate all'indice`);
     if (!fresh.length) { if (!back && files.length) toast('Nessuna foto nuova'); if (back && view === 'lib') drawGrid(); return; }
-    for (const f of fresh) {
-      const e = { id: nextId++, key: keyOf(f), name: f.name, file: f, dir };
+    const added = fresh.map(({ f, key }) => {
+      const e = { id: nextId++, key, name: f.name, file: f, dir };
       entries.push(e); byKey.set(e.key, e); byId.set(e.id, e); rateQ.push(e); save(e);
-    }
+      return e;
+    });
     reindex(); rate();
     syncChrome();
-    const first = byKey.get(keyOf(fresh.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))[0]));
+    const first = added.reduce((a, b) => (cmpName(b, a) < 0 ? b : a));
     if (!cur || fresh.length === 1) { cur = first; sel = new Set([first.id]); anchor = first; }
     if (entries.length > 1 && fresh.length > 1) await setView('lib');
     else await setView('dev');
