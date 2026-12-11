@@ -39,10 +39,13 @@ BANDS = ((3, 20), (20, 40), (40, 60), (60, 80), (80, 101))
 TOL = {'band': 1.0, 'L': 1.0, 'edges': 0.05, 'tex': 0.03, 'chart': 0.15}
 
 
-# --auto (user 2026-11-08: "a check for any change, even a tiny one, takes ages"): the full set takes ~11 min, the three
-# exports ~4.5 of it (v4_cat 85 s, v4_rock_hypertone 100 s; measured). A change that only touches the interface, the overlays
+# --auto (user 2026-11-08: "a check for any change, even a tiny one, takes ages"): the full set took ~15 min (18 cases, full-size
+# exports 85-100 s each); since 2026-12-11 it is 12 cases in ~190 s (eval/check/cases.json: the colour cases at a 600 px preview,
+# ~4-10 s each; the two spatial ones at 2000 px; no full-size export). Measured: a 3 % red gain in the input pass moved a* by
+# 1.2-3 units (tolerance 1.0) in every small case tried (v4_sea, v4_sea_frontier, v4_sky_bright, v4_buddha_ht, v4_orf).
+# A change that only touches the interface, the overlays
 # (film frame, dust: no case turns them on) or the docs cannot move a render's pixels, except through a default: the smoke set
-# renders the default look once in the preview (v4_sea, ~18 s) and once through an export (jpeg_export_ig, ~32 s). Anything else
+# renders the default look once in the preview (v4_sea) and once through an export (jpeg_export_ig). Anything else
 # (engine, wasm, app.js, the look's modules, the harness itself) runs the full set. Two Chromiums at once save only ~20 %
 # (4 preview cases: 72 s at --jobs 1, 58 s at 2, 53 s at 4: SwiftShader is CPU bound), so --jobs stays 1.
 DEPLOY = 'origin/claude/spektrafilm-mobile-web-har40e'

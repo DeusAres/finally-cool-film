@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.80**: **Check più veloci.** Il set di regressione passa da 18 casi (~15 min) a 12 (~3 min): ogni percorso del codice una
+  volta, i casi di colore su una preview da 600 px (`index.html?preview=600`, solo per i check), quelli spaziali (grana,
+  halation, nitidezza) a 2000 px. Un viraggio rosso del 3 % viene ancora segnalato su ogni caso piccolo provato. Per l'app non
+  cambia niente.
 - **v4.79**: **App Android: Salva log.** Nel pannello del log, accanto a «Copia log», **Salva log** scrive il log in un file
   (`fcf-log_<data>_<ora>.txt`) nella cartella del tablet che scegli: la chiede al primo tocco, **Cartella log…** la cambia.
   Serve l'APK 1.1 (gli APK precedenti non mostrano i pulsanti). `check.py --auto`: `android.js` conta come interfaccia (nel
