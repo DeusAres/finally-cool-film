@@ -7,7 +7,7 @@ use spektrafilm_core::pipeline::Pipeline;
 use spektrafilm_core::profile;
 use spektrafilm_core::stages;
 use spektrafilm_gpu::cpu_backend::CpuBackend;
-use spektrafilm_gpu::wgpu_backend::WgpuBackend;
+use spektrafilm_gpu::wgpu_backend::{WgpuBackend, take_gpu_errors};
 use spektrafilm_math::image::ImageBuf;
 use wasm_bindgen::prelude::*;
 
@@ -30,6 +30,24 @@ pub async fn init_gpu() -> bool {
 #[wasm_bindgen(start)]
 pub fn init() {
     console_error_panic_hook::set_once();
+}
+
+/// The GPU adapter and the limits the engine depends on ("" before `init_gpu`).
+#[wasm_bindgen]
+pub fn gpu_info() -> String {
+    GPU.with(|g| g.borrow().as_ref().map(|b| b.info().to_owned())).unwrap_or_default()
+}
+
+/// WebGPU's messages since the last call (validation, out of memory, device lost), one per line; "" when none.
+#[wasm_bindgen]
+pub fn gpu_errors() -> String {
+    take_gpu_errors().join("\n")
+}
+
+/// "GPU readback failed", with WebGPU's reason when it gave one (see `gpu_errors`).
+fn readback_failed() -> JsValue {
+    let errs = take_gpu_errors();
+    JsValue::from_str(&if errs.is_empty() { "GPU readback failed".to_owned() } else { format!("GPU readback failed: {}", errs.join(" | ")) })
 }
 
 fn gpu() -> Result<Rc<WgpuBackend>, JsError> {
@@ -181,7 +199,7 @@ impl Engine {
             let out = gpu
                 .take_readback()
                 .await
-                .ok_or_else(|| JsValue::from_str("GPU readback failed"))?;
+                .ok_or_else(readback_failed)?;
             Ok(js_sys::Float32Array::from(out.data.as_slice()).into())
         }))
     }
@@ -240,7 +258,7 @@ impl Engine {
                 }
             })
                 .await
-                .ok_or_else(|| JsValue::from_str("GPU readback failed"))?;
+                .ok_or_else(readback_failed)?;
             Ok(JsValue::UNDEFINED)
         }))
     }

@@ -413,8 +413,34 @@ fn f32_to_scalars(v: Vec<f32>) -> Vec<spektrafilm_math::precision::Scalar> {
     v.into_iter().map(|x| x as f64).collect()
 }
 
+/// WebGPU's own messages (validation, out of memory, device lost): a failed map
+/// only says it failed, these say why (user 2026-12-11: a tablet's Frontier
+/// render failed with "GPU readback failed" and nothing else). The last
+/// `GPU_ERRORS_MAX` are kept until `take_gpu_errors`.
+#[cfg(feature = "wgpu-backend")]
+static GPU_ERRORS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+#[cfg(feature = "wgpu-backend")]
+const GPU_ERRORS_MAX: usize = 8; // a choice: a failing frame reports one or two, a cascade repeats them
+
+#[cfg(feature = "wgpu-backend")]
+fn note_gpu_error(msg: String) {
+    let mut errs = GPU_ERRORS.lock().unwrap();
+    if errs.len() >= GPU_ERRORS_MAX {
+        errs.remove(0);
+    }
+    errs.push(msg);
+}
+
+/// The WebGPU messages since the last call (oldest first), emptied.
+#[cfg(feature = "wgpu-backend")]
+pub fn take_gpu_errors() -> Vec<String> {
+    std::mem::take(&mut *GPU_ERRORS.lock().unwrap())
+}
+
 #[cfg(feature = "wgpu-backend")]
 pub struct WgpuBackend {
+    /// Adapter and the limits the engine depends on, for the log.
+    info: String,
     device: wgpu::Device,
     queue: wgpu::Queue,
     /// Cache compiled compute pipelines keyed by shader source pointer.
@@ -512,10 +538,21 @@ impl WgpuBackend {
             backend = ?adapter_info.backend,
             "wgpu backend initialized"
         );
+        device.on_uncaptured_error(Box::new(|e| note_gpu_error(e.to_string())));
+        device.set_device_lost_callback(|reason, msg| note_gpu_error(format!("device lost ({reason:?}): {msg}")));
+        let l = device.limits();
+        // the limits the device got (a browser hides the adapter's name from wgpu: app.js logs navigator.gpu's adapter info)
+        let info = format!(
+            "{:?} · storage binding {} MB · buffer {} MB · invocations/wg {} · wg storage {} KB · features {:?}",
+            adapter_info.backend,
+            l.max_storage_buffer_binding_size >> 20, l.max_buffer_size >> 20,
+            l.max_compute_invocations_per_workgroup, l.max_compute_workgroup_storage_size >> 10, device.features()
+        );
 
         #[cfg(target_arch = "wasm32")]
         POOL.with(|p| p.borrow_mut().queue = Some(queue.clone()));
         Some(Self {
+            info,
             device,
             queue,
             pipeline_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -524,6 +561,11 @@ impl WgpuBackend {
             io: std::sync::Mutex::new(WebIo::default()),
             static_bufs: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
+    }
+
+    /// Adapter and limits (see `info`).
+    pub fn info(&self) -> &str {
+        &self.info
     }
 
     /// Storage buffer holding `bytes`, reused from an earlier frame when the

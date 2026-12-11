@@ -81,7 +81,7 @@ let photo = null;           // { file, size: { w, h } of the full decode, previe
 // The full-resolution decode of a JPEG / HEIC is not kept (24-48 MP = 96-195 MB for the photo's whole life): the export decodes
 // the file again and closes it.
 const decodeFull = (file) => createImageBitmap(file);   // export only (rotate turns the preview's pixels)
-let rendering = false, dirty = false, exporting = false, renderCount = 0, renderErrors = 0;
+let rendering = false, dirty = false, exporting = false, renderCount = 0, renderErrors = 0, enginePanicked = false;
 
 // ---------- params ----------
 
@@ -521,9 +521,12 @@ async function render() {
     } while (dirty && !exporting);
     renderErrors = 0;
   } catch (e) {
-    log('render error: ' + (e?.stack || e));
+    const why = gpu ? sf.gpu_errors() : '';   // WebGPU's own messages (validation, memory, device lost), when it gave any
+    log('render error: ' + (e?.stack || e) + (why ? `\n  webgpu: ${why}` : ''));
     // A GPU error or a lost device leaves the engine dead (every later render fails the same way): after the second in a
-    // row the status line offers a reload, which keeps nothing but recovers.
+    // row the status line offers a reload, which keeps nothing but recovers. A panic of the engine (wasm "unreachable") at
+    // once: its state is left borrowed (the next scanner switch's free() threw, the user's tablet log 2026-12-11).
+    if (e instanceof WebAssembly.RuntimeError) { enginePanicked = true; renderErrors = 1; }
     status('Errore: ' + (e?.message || e) + (++renderErrors >= 2 ? ' — tocca qui per ricaricare' : ''), renderErrors >= 2 ? 'reload' : '');
   } finally {
     rendering = false;
@@ -954,7 +957,8 @@ async function setScanner(s) {
     while (rendering || exporting) await sleep(20);   // the engine is shared
     // A fresh engine: updates are merged, so the last scanner's keys that this one does not send stayed in (Frontier -> Noritsu
     // kept V4_AUTO's highlight_weight / highlight_max_channel: AutoSetup put a backlit sunset at L* 18 instead of 62).
-    engine?.free(); engine = null;
+    if (!enginePanicked) engine?.free();   // after a panic the engine is still borrowed: free() throws (leave it, a reload clears it)
+    engine = null;
     prepareScanner();
   } finally { internoBusy--; }
   render();
@@ -1380,6 +1384,8 @@ addEventListener('pageshow', (e) => { if (e.persisted) checkUpdate(); });
 let engineReady = false, bootError = '';
 const booted = bootEngine().then(async (ok) => {
   gpu = ok; engineReady = true;
-  log(`engine ready, gpu=${gpu}`);
+  // the GPU and the limits the engine got: the first thing to read in a device's failing render (the tablet, 2026-12-11)
+  const ai = gpu ? (await navigator.gpu.requestAdapter().catch(() => null))?.info : null;
+  log(`engine ready, gpu=${gpu}${gpu ? ` · ${[ai?.vendor, ai?.architecture, ai?.device, ai?.description].filter(Boolean).join(' ') || '?'} · ${sf.gpu_info()}` : ''}`);
   status(gpu ? 'Pronto. Scegli una foto.' : 'WebGPU non disponibile: userò la CPU (lento).');
 }).catch((e) => { log('boot error: ' + (e?.stack || e)); bootError = 'Errore avvio: ' + (e?.message || e) + ' — tocca qui per ricaricare'; status(bootError, 'reload'); });

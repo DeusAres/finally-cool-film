@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.81**: **Diagnosi GPU.** Il log scrive all'avvio la GPU e i limiti che il motore ha ottenuto, e dopo un render fallito il
+  messaggio di WebGPU (validazione, memoria esaurita, device perso) invece del solo «GPU readback failed». Un panic del motore
+  propone subito di ricaricare (prima: al secondo errore, e il cambio di scanner successivo dava un secondo errore). Serve a
+  capire il Frontier che fallisce sul tablet Android (anche in Chrome).
 - **v4.80**: **Check più veloci.** Il set di regressione passa da 18 casi (~15 min) a 12 (~3 min): ogni percorso del codice una
   volta, i casi di colore su una preview da 600 px (`index.html?preview=600`, solo per i check), quelli spaziali (grana,
   halation, nitidezza) a 2000 px. Un viraggio rosso del 3 % viene ancora segnalato su ogni caso piccolo provato. Per l'app non
