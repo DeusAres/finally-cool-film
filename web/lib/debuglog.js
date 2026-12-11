@@ -5,6 +5,7 @@
 // the previous session died in the middle of it. Each load starts a fresh log
 // and keeps the previous session's as `prevLogText`.
 import { store } from './util.js';
+import { LOGS, logFolder, pickLogFolder, writeLog } from './android.js';
 
 const KEY = 'fcf_log', PREV = 'fcf_log_prev', BUSY = 'fcf_busy', MAX_LINES = 300;
 
@@ -52,3 +53,22 @@ export function takeCrashMarker() {
 window.addEventListener('error', (e) => log(`[error] ${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack || e.reason}`));
 if (navigator.deviceMemory) log(`deviceMemory ${navigator.deviceMemory} GB`);
+
+// The Android app (android.js LOGS; user 2026-12-11): Salva log writes the log panel's text (app.js openLog: this session and
+// the previous one, as of opening it) as a file into a folder chosen on the tablet: asked on the first press, Cartella log…
+// changes it.
+const $ = (id) => document.getElementById(id);
+if (LOGS && $('logCopy')) {
+  $('logCopy').insertAdjacentHTML('afterend', '<button class="btn" id="logSave">Salva log</button><button class="btn ghost" id="logDir">Cartella log…</button>');
+  const dirLabel = () => { const d = logFolder(); $('logDir').textContent = d ? `Cartella: ${d.name}` : 'Cartella log…'; };
+  dirLabel();
+  $('logDir').addEventListener('click', async () => { await pickLogFolder(); dirLabel(); });
+  $('logSave').addEventListener('click', async () => {
+    if (!logFolder() && !(await pickLogFolder())) return;
+    dirLabel();
+    const t = new Date(), p = (n) => String(n).padStart(2, '0');
+    const name = `fcf-log_${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}_${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.txt`;
+    try { $('logTitle').textContent = `Log · salvato in ${writeLog(name, $('logText').textContent)}`; $('logSave').textContent = 'Salvato ✓'; }
+    catch (e) { $('logTitle').textContent = `Log · non salvato: ${e.message}`; }
+  });
+}

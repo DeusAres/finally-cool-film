@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.79**: **App Android: Salva log.** Nel pannello del log, accanto a «Copia log», **Salva log** scrive il log in un file
+  (`fcf-log_<data>_<ora>.txt`) nella cartella del tablet che scegli: la chiede al primo tocco, **Cartella log…** la cambia.
+  Serve l'APK 1.1 (gli APK precedenti non mostrano i pulsanti). `check.py --auto`: `android.js` conta come interfaccia (nel
+  browser non gira).
 - **v4.78**: **Fix app Android**: aggiungere più foto da «Scegli foto» dava errore (TypeError in `addNow`): i file del
   selettore di Android senza data rispondono `lastModified` con l'ora attuale, così la chiave della foto cambiava tra due
   letture. Ora la chiave si calcola una volta per file.

@@ -51,7 +51,7 @@ DEPLOY = 'origin/claude/spektrafilm-mobile-web-har40e'
 # a test-only engine change and a deleted sample ran the full ~14 min set).
 AUTO_RENDER = re.compile(r'^(web/|eval/check/|scripts/eval/(check\.py|render\.cjs)$)')
 AUTO_UI = re.compile(r'^(README\.md|VERSION|CLAUDE\.md|eval/.*\.md|scripts/mascot/.*|web/index\.html|'
-                     r'web/lib/(ui2|mascot|rullino|ruler|tips|filmframe|dust|debuglog)\.js)$')
+                     r'web/lib/(ui2|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android)\.js)$')
 AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 
 

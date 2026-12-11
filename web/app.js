@@ -7,7 +7,6 @@ import { initCropUI } from './lib/cropui.js';
 import { FORMAT, signPct, onThumbDoubleTap } from './lib/sliders.js';
 import { JPEG_QUALITY_DEFAULT, jpegDistance, PROGRESSIVE_PIXEL_LIMIT, startEncoder, openEncoder, download } from './lib/encoder.js';
 import { DISPLAY_GAIN_LUT } from './lib/color.js';
-import { LOGS, logFolder, pickLogFolder, writeLog } from './lib/android.js';
 import { log, logText, prevLogText, setBusy, takeCrashMarker } from './lib/debuglog.js';
 import { withMetadata } from './lib/exif.js';
 import { isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw.js';
@@ -1160,21 +1159,6 @@ $('logClose').addEventListener('click', () => { $('logPanel').style.display = 'n
 $('logCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(fullLog()); $('logCopy').textContent = 'Copiato ✓'; } catch { $('logCopy').textContent = 'Seleziona il testo'; }
 });
-// The Android app: Salva log writes a file into a folder chosen on the tablet (asked on the first press; Cartella log… changes it)
-if (LOGS) {
-  $('logCopy').insertAdjacentHTML('afterend', '<button class="btn" id="logSave">Salva log</button><button class="btn ghost" id="logDir">Cartella log…</button>');
-  const dirLabel = () => { const d = logFolder(); $('logDir').textContent = d ? `Cartella: ${d.name}` : 'Cartella log…'; };
-  dirLabel();
-  $('logDir').addEventListener('click', async () => { await pickLogFolder(); dirLabel(); });
-  $('logSave').addEventListener('click', async () => {
-    if (!logFolder() && !(await pickLogFolder())) return;
-    dirLabel();
-    const t = new Date(), p = (n) => String(n).padStart(2, '0');
-    const name = `fcf-log_${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}_${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.txt`;
-    try { $('logTitle').textContent = `Log · salvato in ${writeLog(name, fullLog())}`; $('logSave').textContent = 'Salvato ✓'; }
-    catch (e) { $('logTitle').textContent = `Log · non salvato: ${e.message}`; }
-  });
-}
 
 // ---------- wiring ----------
 
