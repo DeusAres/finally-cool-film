@@ -1,5 +1,6 @@
 // The JPEG encoder (jpegli in a worker, export-worker.js) and the download, for the export (from app.js, 4.45).
 import { sleep } from './util.js';
+import { APP, save } from './android.js';
 import { log } from './debuglog.js';
 
 export const JPEG_QUALITY_DEFAULT = 90;   // export slider default: jpegli quality 90 = distance 1.0 (visually lossless), the pre-v3.15 fixed setting
@@ -53,6 +54,10 @@ export async function openEncoder() {
 // which can take any time: keep the URL until the next export (or a minute).
 let lastDownloadUrl = null;
 export function download(blob, name) {
+  if (APP) {   // a WebView ignores <a download>: the app writes it (the gallery for a JPEG, Download/ for a zip)
+    save(blob, name).then(({ where }) => log(`salvato: ${where}`), (e) => { log(`salvataggio fallito: ${e?.message || e}`); alert(`Salvataggio non riuscito: ${e?.message || e}`); });
+    return;
+  }
   if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
   const url = lastDownloadUrl = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: name });

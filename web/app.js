@@ -1197,8 +1197,10 @@ $('reseed').addEventListener('click', () => {
 /** Photos picked or dropped: the desktop's Libreria takes them all, else the first is opened (the one-photo app). */
 const addFiles = (files) => { if (lib && DESK.matches) lib.add(files); else if (files[0]) loadPhoto(files[0]); };
 $('pick').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addFiles(fs); });
-if (UI2 && DESK.matches) $('pick').multiple = true;   // the desktop's library (the phone's picker stays one photo)
-DESK.addEventListener('change', () => { $('pick').multiple = UI2 && DESK.matches; });
+// the desktop's layout (index.html body.desk) and library (the phone's picker stays one photo)
+const desk = () => { document.body.classList.toggle('desk', DESK.matches); $('pick').multiple = UI2 && DESK.matches; };
+desk();
+DESK.addEventListener('change', desk);
 // Drag & drop photos anywhere on the page (desktop): same path as Scegli foto. Only file drags are taken.
 {
   const isFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');

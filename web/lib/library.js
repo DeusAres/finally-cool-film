@@ -5,6 +5,8 @@
 // until 4.66) keeps each photo's settings, rating and look thumbnail in this browser: after a reload the grid comes back with
 // them, and a photo is editable again once its file is found (its folder reopened, or the file added again).
 // Phones and portrait tablets (no DESK) keep the one-photo app: there the library is never shown.
+// The Android app (android.js): folders through Android (kept across restarts, read again at start), their photos SafFiles
+// read when needed (fileOf: a thumbnail, an open); an entry's `dir` is then the folder's tree URI.
 //
 // Unlimited photos (user: "carica quello che è necessario all'apertura, mantieni in cache quelle editate"): an entry holds the
 // File only; its grid thumbnail is decoded when it scrolls into view (a small JPEG blob, THUMB_KEEP of them kept, the oldest
@@ -17,6 +19,7 @@
 // abbassare la luminosità inconsapevolmente"), no Raddrizza, crop or quarter turn: the photo's own. On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
 // with the look is made in the background for the patched photos in view (one at a time, Libreria only).
 import { DESK, store } from './util.js';
+import { APP, pickFolder, folders, listFolder, fileOf } from './android.js';
 import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
 import { toJpeg } from './thumbjpeg.js';
@@ -65,18 +68,31 @@ export function initLibrary(api) {
   dirPick.webkitdirectory = true;
   dirPick.onchange = () => { const fs = [...dirPick.files]; dirPick.value = ''; add(fs); };
   document.body.append(dirPick);
+  // the app starts from a folder too (a browser's first photos come from Scegli foto; its folder button is the library's)
+  if (APP) {
+    $('empty').querySelector('.btn').insertAdjacentHTML('afterend', '<button class="btn" id="lbdir0">Apri cartella</button>');
+    $('lbdir0').onclick = () => pickDir();
+  }
   async function pickDir() {
+    if (APP) {
+      const d = await pickFolder();
+      if (!d) return;
+      dirs = await allFolders();
+      await reopen(d);
+      return;
+    }
     if (!window.showDirectoryPicker) { dirPick.click(); return; }
     let h;
     try { h = await window.showDirectoryPicker({ id: 'fcf-lib', mode: 'read' }); } catch { return; }   // cancelled
     const id = await putDir(h).catch(() => null);
-    dirs = await allDirs();
+    dirs = await allFolders();
     await add(await walk(h), id);
   }
   /** Read a kept folder again (`d` from the index): the browser asks once if it has no permission now; its photos' files are
    * attached to their records, new ones added. */
   async function reopen(d) {
     try {
+      if (APP) { toast(`Leggo «${d.name}»…`); await add(await listFolder(d.id), d.id); return; }
       if ((await d.handle.queryPermission({ mode: 'read' })) !== 'granted' && (await d.handle.requestPermission({ mode: 'read' })) !== 'granted') return;
       toast(`Leggo «${d.name}»…`);
       await add(await walk(d.handle), d.id);
@@ -116,7 +132,7 @@ export function initLibrary(api) {
       const e = queue.values().next().value; queue.delete(e);
       if (e.thumb || e.look || !e.inView || !e.file) continue;
       decoding++;
-      thumbOf(e.file).then((blob) => {
+      fileOf(e.file, false).then(thumbOf).then((blob) => {
         e.thumb = URL.createObjectURL(blob); thumbsMade.push(e); paint(e);
         while (thumbsMade.length > THUMB_KEEP) { const o = thumbsMade.shift(); if (o.thumb && !o.inView) { URL.revokeObjectURL(o.thumb); o.thumb = null; } }
       }).catch(() => { e.noThumb = true; paint(e); }).finally(() => { decoding--; pump(); });
@@ -169,7 +185,7 @@ export function initLibrary(api) {
       ${[['all', 'Tutte'], ['ed', 'Modificate'], ['raw', 'Da modificare']].map(([k, t]) => `<button class="lbchip${filter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}
       <span class="lbsortl">Ordina</span>${[['name', 'Nome'], ['stars', 'Stelle ★']].map(([k, t]) => `<button class="lbchip${sort === k ? ' on' : ''}" data-o="${k}">${t}</button>`).join('')}
       <label class="lbsize" title="Dimensione miniature"><input type="range" id="lbsize" min="110" max="300" value="${size}" aria-label="Dimensione miniature"></label>
-      <button class="lbchip" id="lbadd">Aggiungi foto…</button>${window.showDirectoryPicker || 'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
+      <button class="lbchip" id="lbadd">Aggiungi foto…</button>${APP || window.showDirectoryPicker || 'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
     grid.style.setProperty('--ts', size + 'px');
     grid.innerHTML = vis.map((e) => cell(e)).join('') || '<div class="lbempty">Nessuna foto in questo filtro</div>';
     grid.scrollTop = y;
@@ -179,7 +195,7 @@ export function initLibrary(api) {
     $('lbsize').oninput = (ev) => { size = +ev.target.value; grid.style.setProperty('--ts', size + 'px'); };
     $('lbadd').onclick = () => $('pick').click();
     if ($('lbdir')) $('lbdir').onclick = pickDir;
-    $('lbbar').querySelectorAll('[data-dir]').forEach((b) => b.onclick = () => { const d = dirs.find((x) => x.id === +b.dataset.dir); if (d) reopen(d); });
+    $('lbbar').querySelectorAll('[data-dir]').forEach((b) => b.onclick = () => { const d = dirs.find((x) => String(x.id) === b.dataset.dir); if (d) reopen(d); });
   }
   function drawStrip() {
     const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
@@ -238,9 +254,12 @@ export function initLibrary(api) {
         if (!(await api.adopt(e.photo)) || my !== openSeq) return false;
       } else {
         if (!e.state) api.defaults();   // a new photo starts from the defaults (its load runs Auto for the exposure)
-        await api.load(e.file);
+        const f = await fileOf(e.file).catch(() => null);
+        if (!f) { api.status(`${e.name}: file non leggibile`); return false; }
+        if (my !== openSeq) return false;
+        await api.load(f);
         const p = api.current();
-        if (my !== openSeq || !p || p.file !== e.file) return false;
+        if (my !== openSeq || !p || p.file !== f) return false;
         e.photo = p; e.base = api.snapshot();
         if (!e.state) e.state = e.base;
       }
@@ -263,7 +282,8 @@ export function initLibrary(api) {
    * need none, an offline one cannot). */
   function aheadOf(e) {
     const vis = visibleEntries().includes(e) ? visibleEntries() : ordered(), i = vis.indexOf(e);
-    api.prefetch([vis[i + 1], vis[i - 1]].filter((x) => x && !x.photo && x.file).map((x) => x.file));
+    Promise.all([vis[i + 1], vis[i - 1]].filter((x) => x && !x.photo && x.file).map((x) => fileOf(x.file)))
+      .then((fs) => { if (shown === e) api.prefetch(fs); }, () => {});
   }
   /** The last PHOTO_KEEP opened photos keep their decode; the older ones drop it (their settings stay). */
   let kept = [];
@@ -456,7 +476,7 @@ export function initLibrary(api) {
    * again at once (the others wait for a click: Riapri). */
   const restored = (async () => {
     const recs = await allPhotos();
-    dirs = await allDirs();
+    dirs = await allFolders();
     for (const r of recs) {
       if (byKey.has(r.key)) continue;
       const e = { ...r, id: nextId++, file: null, lookBlob: r.look || null, look: r.look ? URL.createObjectURL(r.look) : null };
@@ -467,6 +487,7 @@ export function initLibrary(api) {
     syncChrome();
     if (DESK.matches) await setView('lib');
     for (const d of dirs) {
+      if (APP) { if (entries.some((e) => offline(e) && e.dir === d.id)) await addNow(await listFolder(d.id).catch(() => []), d.id); continue; }
       if (entries.some((e) => offline(e) && e.dir === d.id) && (await d.handle.queryPermission({ mode: 'read' }).catch(() => '')) === 'granted') await addNow(await walk(d.handle), d.id);
     }
   })().catch((e) => api.status('Indice della libreria non letto: ' + (e?.message || e)));
@@ -539,6 +560,9 @@ export function initLibrary(api) {
 
   return { add, rendered, active: () => document.body.classList.contains('lbon') };
 }
+
+/** The kept folders: the browser's (catalog.js, with their handles) or the Android app's ({ id, name }: Android keeps them). */
+const allFolders = async () => (APP ? folders() : allDirs());
 
 /** Every photo in a folder handle and its subfolders, as Files. */
 async function walk(dir) {

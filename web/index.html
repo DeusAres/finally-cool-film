@@ -175,23 +175,23 @@
 
   /* Desktop / tablet landscape: photo on the left, settings in a full-height sidebar on the right (tab bar on top).
      Phones (portrait and landscape: height < 500) and tablets in portrait keep the bottom-sheet layout above.
-     Same query as `desk` in app.js. The grip and the saved sheet height (fcf_panel, inline height) do not apply here. */
-  @media (orientation: landscape) and (min-width: 900px) and (min-height: 500px) {
-    body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 26vw, 400px);
-           grid-template-rows: auto auto minmax(0, 1fr) auto;
-           grid-template-areas: "head head" "stage tabs" "stage ctl" "status status"; }
-    header { grid-area: head; }
-    #stage { grid-area: stage; }
-    #grip { display: none; }
-    #tabs { grid-area: tabs; border-top: 0; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 2px 4px; }
-    #tabs button { padding: 8px 0 6px; }
-    #controls { grid-area: ctl; height: auto !important; border-left: 1px solid var(--line); padding: 6px 16px 16px; }
-    .row { grid-template-columns: 104px 1fr 44px; min-height: 38px; }
-    #status { grid-area: status; border-top: 1px solid var(--line); }
-    @media (hover: hover) {
-      #tabs button:hover { color: var(--fg); }
-      #tabs button[aria-selected=true]:hover { color: var(--accent); }
-    }
+     body.desk: set by app.js from util.js DESK (one query; the Android app is desktop in any orientation). The grip and
+     the saved sheet height (fcf_panel, inline height) do not apply here. */
+  body:where(.desk) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 26vw, 400px);
+         grid-template-rows: auto auto minmax(0, 1fr) auto;
+         grid-template-areas: "head head" "stage tabs" "stage ctl" "status status"; }
+  /* :where: the specificity the rules had inside the media query (UI 2's CSS still overrides them) */
+  :where(.desk) header { grid-area: head; }
+  :where(.desk) #stage { grid-area: stage; }
+  :where(.desk) #grip { display: none; }
+  :where(.desk) #tabs { grid-area: tabs; border-top: 0; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 2px 4px; }
+  :where(.desk) #tabs button { padding: 8px 0 6px; }
+  :where(.desk) #controls { grid-area: ctl; height: auto !important; border-left: 1px solid var(--line); padding: 6px 16px 16px; }
+  :where(.desk) .row { grid-template-columns: 104px 1fr 44px; min-height: 38px; }
+  :where(.desk) #status { grid-area: status; border-top: 1px solid var(--line); }
+  @media (hover: hover) {
+    :where(.desk) #tabs button:hover { color: var(--fg); }
+    :where(.desk) #tabs button[aria-selected=true]:hover { color: var(--accent); }
   }
   .tip { position: fixed; z-index: 50; max-width: min(280px, calc(100vw - 16px)); padding: 8px 10px; border-radius: 8px;
     background: var(--card); color: var(--fg); border: 1px solid var(--line); font-size: 13px; line-height: 1.35;

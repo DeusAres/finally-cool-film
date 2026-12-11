@@ -31,6 +31,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === location.origin && url.pathname.endsWith('/version.txt')) return;
+  if (url.origin === location.origin && url.pathname.includes('/__saf/')) return;   // the Android app's files (android.js): its own, never cached
   if (req.mode === 'navigate') {
     const net = fetch(req).then((res) => keep(req, res));
     e.waitUntil(net.catch(() => {}));   // a late answer still lands in the cache

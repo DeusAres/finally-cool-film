@@ -1,4 +1,5 @@
 // Small helpers shared by the app, the debug log and the bench page.
+import { APP } from './android.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,7 +49,9 @@ export function turnRows(src, w, h, q, y0, n, out) {
 export const wf = (n) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 export const wv3 = (a) => `vec3<f32>(${a.map(wf).join(', ')})`;
 
-/** Desktop / tablet landscape: the sidebar layout (index.html's CSS, the same query; ui2.js its panel column). */
-// Outside a browser (node: the eval scripts and area checks import util.js) never desktop.
-export const DESK = typeof matchMedia === 'function' ? matchMedia('(orientation: landscape) and (min-width: 900px) and (min-height: 500px)')
-  : { matches: false, addEventListener() {} };
+/** Desktop / tablet landscape: the sidebar layout (body.desk, index.html's CSS; ui2.js its panel column; library.js). */
+// Outside a browser (node: the eval scripts and area checks import util.js) never desktop. The Android app (android.js;
+// user 2026-12-11: "sfruttare la modalità desktop sia in orizzontale che verticale") always.
+const ALWAYS = (matches) => ({ matches, addEventListener() {} });
+export const DESK = typeof matchMedia !== 'function' ? ALWAYS(false) : APP ? ALWAYS(true)
+  : matchMedia('(orientation: landscape) and (min-width: 900px) and (min-height: 500px)');

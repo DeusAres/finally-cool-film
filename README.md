@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.77**: **App Android (tablet).** L'APK (fuori dal repo) apre il sito pubblicato in una WebView con un ponte nativo
+  (`web/lib/android.js`): **desktop in entrambi gli orientamenti**, **Apri cartella** col selettore di Android (il
+  permesso resta: al riavvio la cartella si rilegge da sola), le foto lette dall'originale solo quando servono (intestazione
+  a pezzi per stelle e tipo, file intero per miniatura e apertura; niente copia della cartella), l'export salvato in
+  Galleria (`Pictures/finally cool film`, gli zip in `Download/`). Nel browser non cambia nulla; il layout desktop è ora
+  la classe `body.desk` da `DESK` (prima la stessa media query ripetuta nel CSS).
 - **v4.76**: **Più veloce.** Aprire una foto dalla Libreria fa **un solo render** (prima 2-3: base, poi rotazione, poi
   scanner) e le foto **accanto** nella striscia si decodificano in anticipo (la decodifica era ~0.7 s dell'apertura). Gli
   slider che restano lenti trascinandoli (sotto i ~12 fps sul dispositivo) passano da metà a **un terzo** del lato; il log
