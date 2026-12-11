@@ -156,12 +156,12 @@ def render(port, photo, ui, out_png, query='', export=None):
     return line
 
 
-def source_luma(photo):
-    """log2 scene luma of the photo at the app's preview size (eval/dng2npy.mjs, cached); None if unavailable."""
+def source_luma(photo, side):
+    """log2 scene luma of the photo at preview size `side` (eval/dng2npy.mjs, cached); None if unavailable."""
     os.makedirs(CACHE, exist_ok=True)
-    npy = os.path.join(CACHE, f'{os.path.basename(photo)}_{PREVIEW_LONG_SIDE}.npy')
+    npy = os.path.join(CACHE, f'{os.path.basename(photo)}_{side}.npy')
     if not os.path.exists(npy):
-        r = subprocess.run(['node', os.path.join(ROOT, 'eval', 'dng2npy.mjs'), os.path.join(ROOT, photo), npy, str(PREVIEW_LONG_SIDE)],
+        r = subprocess.run(['node', os.path.join(ROOT, 'eval', 'dng2npy.mjs'), os.path.join(ROOT, photo), npy, str(side)],
                            capture_output=True, text=True, cwd=ROOT)
         if r.returncode or not os.path.exists(npy):
             return None
@@ -169,8 +169,14 @@ def source_luma(photo):
     return np.log2(np.maximum(x @ [0.2627, 0.6780, 0.0593], 1e-6))
 
 
-# The app's preview long side (web/lib/util.js, the one source): exports are measured at that size.
-PREVIEW_LONG_SIDE = int(re.search(r'PREVIEW_LONG_SIDE = (\d+)', open(os.path.join(ROOT, 'web', 'lib', 'util.js')).read()).group(1))
+# The app's preview long side (web/lib/util.js, the one source), or the case's ?preview= (util.js: the small colour cases):
+# the source luma and the exports are measured at that size.
+PREVIEW_TUNED = int(re.search(r'PREVIEW_TUNED = (\d+)', open(os.path.join(ROOT, 'web', 'lib', 'util.js')).read()).group(1))
+
+
+def side_of(case):
+    m = re.search(r'[?&]preview=(\d+)', case.get('query', ''))
+    return int(m.group(1)) if m else PREVIEW_TUNED
 
 
 def rgb_to_xyz(primaries, white=(0.3127, 0.3290)):
@@ -194,7 +200,7 @@ def crop_mat(rgb):
     return rgb[ys[0] + i:ys[-1] + 1 - i, xs[0] + i:xs[-1] + 1 - i] if len(ys) > 4 * i and len(xs) > 4 * i else rgb
 
 
-def lab_of(path):
+def lab_of(path, side):
     """Lab of a render: the canvas PNG holds Display P3 code values; an exported JPEG is sRGB or P3 as its ICC profile says
     (web/lib/icc.js names it 'Display P3'), its mat cropped and downscaled to the preview's size."""
     im = Image.open(path)
@@ -202,7 +208,7 @@ def lab_of(path):
     im = im.convert('RGB')
     if not path.endswith('.png'):
         im = Image.fromarray(crop_mat(np.asarray(im)))
-        im.thumbnail((PREVIEW_LONG_SIDE, PREVIEW_LONG_SIDE), Image.LANCZOS)
+        im.thumbnail((side, side), Image.LANCZOS)
     if not p3:
         return color.rgb2lab(np.asarray(im) / 255.0)
     enc = np.asarray(im) / 255.0
@@ -210,8 +216,8 @@ def lab_of(path):
     return color.xyz2lab(lin @ P3_TO_XYZ.T)
 
 
-def measure(png, Ls):
-    lab = lab_of(png)
+def measure(png, Ls, side):
+    lab = lab_of(png, side)
     L, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
     m = {'L': round(float(L.mean()), 2), 'bands': {}}
     for lo, hi in BANDS:
@@ -304,11 +310,12 @@ def main():
         if not res[k].startswith('OK'):
             bad.append(f'{k}: {res[k]}')
             continue
-        if c['photo'] not in luma:
-            luma[c['photo']] = source_luma(c['photo'])
-        metrics[k] = measure(os.path.join(OUT, k + '.png'), luma[c['photo']])
+        side = side_of(c)
+        if (c['photo'], side) not in luma:
+            luma[c['photo'], side] = source_luma(c['photo'], side)
+        metrics[k] = measure(os.path.join(OUT, k + '.png'), luma[c['photo'], side], side)
         if c.get('export'):
-            metrics[k + '_export'] = measure(os.path.join(OUT, k + '_export.jpg'), None)
+            metrics[k + '_export'] = measure(os.path.join(OUT, k + '_export.jpg'), None, side)
     if a.chart:
         metrics['_chart'] = chart_score()
     json.dump(metrics, open(os.path.join(OUT, 'metrics.json'), 'w'), indent=1)

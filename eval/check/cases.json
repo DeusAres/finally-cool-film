@@ -1,44 +1,14 @@
 {
- "_doc": "Regression cases for scripts/eval/check.py: photo (repo-relative) + app sliders (render.cjs keys). Keep it small: each case is one headless render (~30-60 s on SwiftShader). Optional \"query\" (\"?v3\": the previous app; v4, the default since 4.0, also as \"?v4\") is appended to index.html. Optional \"export\" (\"export\" or \"exportIG\"): the case also exports and measures the JPEG (check.py). v3 (index.html?v3, kept, not developed) has two smoke cases since 4.12 (user: the check ran ~15 min on the CPU fallback): wall_burn (its dodging and Alte luci) and jpeg_export_ig (JPEG input, IG export); v4 carries the rest.",
+ "_doc": "Regression cases for scripts/eval/check.py: photo (repo-relative) + app sliders (render.cjs keys). Optional \"query\" is appended to index.html (\"?v3\": the previous app, kept, not developed: two cases, wall_burn (its dodging and Alte luci) and jpeg_export_ig (JPEG input, IG export); \"?v4\", the default since 4.0). Optional \"export\" (\"export\" or \"exportIG\"): the case also exports and measures the JPEG. Set reduced 2026-12-11 (user: \"riduci il set all'indispensabile, immagini immensamente più piccole\"; the full set took ~15 min): every code path once (default look, each scanner, hypertone + D, brightness, the Olympus DNG and ORF raws, a raw IG export, the v3 pair); the colour cases at &preview=600 (util.js), the spatial ones (v4_cat: grain and halation of the default look; v4_rock_hypersharp: sharpening) at the full 2000 px preview. The full-size exports went (85-100 s each): the IG exports cover decode, jpegli and the mat at a smaller output.",
  "cases": {
-  "wall_burn": {
-   "photo": "samples/indigo/IDG_20261016_100312_440",
-   "query": "?v3",
-   "ui": {
-    "ev": 1.4,
-    "highlight": -1
-   }
-  },
   "v4_sea": {
    "photo": "samples/indigo/IDG_20261011_135459_749",
-   "query": "?v4",
-   "ui": {}
-  },
-  "v4_rock": {
-   "photo": "samples/indigo/IDG_20261011_134131_210",
-   "query": "?v4",
-   "ui": {}
-  },
-  "v4_cat": {
-   "photo": "samples/indigo/IDG_20261008_160856_907",
-   "query": "?v4",
-   "ui": {},
-   "export": "export"
-  },
-  "v4_orf": {
-   "photo": "samples/olympus/P6090399.ORF",
-   "query": "?v4",
-   "ui": {}
-  },
-  "jpeg_export_ig": {
-   "photo": "samples/kg200/IMG_1510.jpeg",
-   "query": "?v3",
-   "export": "exportIG",
+   "query": "?v4&preview=600",
    "ui": {}
   },
   "v4_sea_frontier": {
    "photo": "samples/indigo/IDG_20261011_135459_749",
-   "query": "?v4",
+   "query": "?v4&preview=600",
    "ui": {
     "_click": [
      "scanFrontier"
@@ -47,85 +17,19 @@
   },
   "v4_sea_noritsu": {
    "photo": "samples/indigo/IDG_20261011_135459_749",
-   "query": "?v4",
+   "query": "?v4&preview=600",
    "ui": {
     "_click": [
      "scanNoritsu"
-    ]
-   }
-  },
-  "v4_sky": {
-   "photo": "samples/indigo/IDG_20261022_182651_466",
-   "query": "?v4",
-   "ui": {}
-  },
-  "v4_sky_frontier": {
-   "photo": "samples/indigo/IDG_20261022_182651_466",
-   "query": "?v4",
-   "ui": {
-    "_click": [
-     "scanFrontier"
-    ]
-   }
-  },
-  "v4_sky_noritsu": {
-   "photo": "samples/indigo/IDG_20261022_182651_466",
-   "query": "?v4",
-   "ui": {
-    "_click": [
-     "scanNoritsu"
-    ]
-   }
-  },
-  "v4_sky_frontier_ht": {
-   "photo": "samples/indigo/IDG_20261022_182651_466",
-   "query": "?v4",
-   "ui": {
-    "htHi": 5,
-    "_click": [
-     "scanFrontier"
-    ]
-   }
-  },
-  "v4_sky_frontier_d": {
-   "photo": "samples/indigo/IDG_20261022_182651_466",
-   "query": "?v4",
-   "ui": {
-    "labD": -4,
-    "_click": [
-     "scanFrontier"
     ]
    }
   },
   "v4_sky_frontier_ht_d": {
    "photo": "samples/indigo/IDG_20261022_182651_466",
-   "query": "?v4",
+   "query": "?v4&preview=600",
    "ui": {
     "htHi": 5,
     "labD": -4,
-    "_click": [
-     "scanFrontier"
-    ]
-   }
-  },
-  "v4_rock_hypertone": {
-   "photo": "samples/indigo/IDG_20261011_134131_210",
-   "query": "?v4",
-   "export": "export",
-   "ui": {
-    "htHi": 5,
-    "htLo": 5,
-    "_click": [
-     "scanFrontier"
-    ]
-   }
-  },
-  "v4_rock_hypersharp": {
-   "photo": "samples/indigo/IDG_20261011_134131_210",
-   "query": "?v4",
-   "export": "export",
-   "ui": {
-    "hypersharp": 1,
     "_click": [
      "scanFrontier"
     ]
@@ -133,16 +37,56 @@
   },
   "v4_sky_bright": {
    "photo": "samples/indigo/IDG_20261022_182651_466",
-   "query": "?v4",
+   "query": "?v4&preview=600",
    "ui": {
     "nbBright": 4
    }
   },
   "v4_buddha_ht": {
    "photo": "samples/olympus/P5282761.dng",
-   "query": "?v4",
+   "query": "?v4&preview=600",
    "ui": {
     "htHi": 5,
+    "_click": [
+     "scanFrontier"
+    ]
+   }
+  },
+  "v4_orf": {
+   "photo": "samples/olympus/P6090399.ORF",
+   "query": "?v4&preview=600",
+   "ui": {}
+  },
+  "v4_rock_ig": {
+   "photo": "samples/indigo/IDG_20261011_134131_210",
+   "query": "?v4&preview=600",
+   "ui": {},
+   "export": "exportIG"
+  },
+  "jpeg_export_ig": {
+   "photo": "samples/kg200/IMG_1510.jpeg",
+   "query": "?v3&preview=600",
+   "export": "exportIG",
+   "ui": {}
+  },
+  "wall_burn": {
+   "photo": "samples/indigo/IDG_20261016_100312_440",
+   "query": "?v3&preview=600",
+   "ui": {
+    "ev": 1.4,
+    "highlight": -1
+   }
+  },
+  "v4_cat": {
+   "photo": "samples/indigo/IDG_20261008_160856_907",
+   "query": "?v4",
+   "ui": {}
+  },
+  "v4_rock_hypersharp": {
+   "photo": "samples/indigo/IDG_20261011_134131_210",
+   "query": "?v4",
+   "ui": {
+    "hypersharp": 1,
     "_click": [
      "scanFrontier"
     ]

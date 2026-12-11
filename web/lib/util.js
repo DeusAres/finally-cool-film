@@ -13,11 +13,16 @@ export const store = {
  * engine's grain uses app.js FILM_FORMAT_MM (35 mm; see there why they differ). */
 export const FRAME_UM = 36000;
 
-/** Long side of the preview render, px (display canvas cap: bigger canvases make iOS compositing crash when zoomed). Effects
- * tuned "at preview size" (Nitidezza's noise gate) read it from here. */
-export const PREVIEW_LONG_SIDE = 2000;
-/** Preview pixels per µm of film: the reference pitch of thresholds tuned on the preview (a finer export pixel is noisier). */
-export const PREVIEW_KPX = PREVIEW_LONG_SIDE / FRAME_UM;
+/** Long side of the preview render, px (display canvas cap: bigger canvases make iOS compositing crash when zoomed). */
+const PREVIEW_TUNED = 2000;
+// ?preview=N (256..2000): a smaller preview, for the check's colour cases (scripts/eval/check.py; user 2026-12-11: "immagini
+// immensamente più piccole"): ~10x fewer pixels to render. Thresholds keep their tuned pitch (PREVIEW_KPX): a smaller preview
+// is a coarser pixel, as an export is a finer one.
+const PREVIEW_Q = typeof location === 'undefined' ? 0 : Math.round(+new URLSearchParams(location.search).get('preview') || 0);
+export const PREVIEW_LONG_SIDE = PREVIEW_Q >= 256 && PREVIEW_Q <= PREVIEW_TUNED ? PREVIEW_Q : PREVIEW_TUNED;
+/** Preview pixels per µm of film at the tuned size: the reference pitch of thresholds tuned on the preview (Nitidezza's noise
+ * gate; a finer export pixel is noisier). */
+export const PREVIEW_KPX = PREVIEW_TUNED / FRAME_UM;
 
 /** Noise floors (dng.js noiseFloor) are used as log2(y + NOISE_FLOOR_SIGMAS x sigma) wherever luminance is compared in stops
  * (lens-gpu.js colour-noise reduction, hypertone.js map): values that differ by the sensor's noise alone stay close, a real
