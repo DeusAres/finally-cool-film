@@ -18,8 +18,30 @@ export const BASE_PARAMS = { settings: { use_enlarger_lut: true, use_scanner_lut
 export const SRGB_INPUT = { io: { input_color_space: 'sRGB', input_cctf_decoding: true } };
 const REC2020_LINEAR_INPUT = { io: { input_color_space: 'ITU-R BT.2020', input_cctf_decoding: false } };
 
+/** WebGPU's own messages (uncaptured validation / out-of-memory errors, device lost), oldest first: a failed readback only
+ * says it failed (user 2026-12-11: the tablet's Frontier render). Read from the device the engine asks for (requestDevice
+ * wrapped once, below), on the JS side: the same callbacks registered from the wasm crashed ("closure invoked recursively
+ * or after being dropped", the tablet's 4.81 log). `onGpuLost`: called once if the device is lost. */
+export const gpuErrors = [];
+export const gpuEvents = { onLost: null };
+const GPU_ERRORS_MAX = 8;   // a choice: a failing frame reports one or two, a cascade repeats them
+function watchDevice() {
+  const A = globalThis.GPUAdapter?.prototype;
+  if (!A || A.requestDevice.fcfWatched) return;
+  const ask = A.requestDevice;
+  A.requestDevice = async function (...args) {
+    const dev = await ask.apply(this, args);
+    const note = (m) => { gpuErrors.push(m); if (gpuErrors.length > GPU_ERRORS_MAX) gpuErrors.shift(); };
+    dev.addEventListener('uncapturederror', (e) => note(`${e.error?.constructor?.name || 'GPUError'}: ${e.error?.message}`));
+    dev.lost.then((i) => { note(`device lost (${i.reason}): ${i.message}`); gpuEvents.onLost?.(i); });
+    return dev;
+  };
+  A.requestDevice.fcfWatched = true;
+}
+
 /** Load wasm + data files. Resolves to true when the WebGPU backend is up. */
 export async function bootEngine() {
+  watchDevice();
   await init();
   await Promise.all(DATA_FILES.map(async (p) => {
     const r = await fetch('data/' + p);

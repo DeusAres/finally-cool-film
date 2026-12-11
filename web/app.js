@@ -1,4 +1,4 @@
-import { sf, bootEngine, FILM, PAPER, BASE_PARAMS, deepMerge, inputParams, decodeRGBA, turnRGBA, forEachStrip, extractLinear, jpegThumb, THUMB_PX, PACK_LUT } from './lib/common.js';
+import { sf, gpuErrors, gpuEvents, bootEngine, FILM, PAPER, BASE_PARAMS, deepMerge, inputParams, decodeRGBA, turnRGBA, forEachStrip, extractLinear, jpegThumb, THUMB_PX, PACK_LUT } from './lib/common.js';
 import { sleep, store, stripRows, PREVIEW_LONG_SIDE, PREVIEW_KPX, FRAME_UM, DESK } from './lib/util.js';
 import { drawHistogram as paintHistogram } from './lib/histogram.js';
 import { initViewport } from './lib/viewport.js';
@@ -521,7 +521,7 @@ async function render() {
     } while (dirty && !exporting);
     renderErrors = 0;
   } catch (e) {
-    const why = gpu ? sf.gpu_errors() : '';   // WebGPU's own messages (validation, memory, device lost), when it gave any
+    const why = gpuErrors.splice(0).join(' | ');   // WebGPU's own messages (common.js: validation, memory, device lost)
     log('render error: ' + (e?.stack || e) + (why ? `\n  webgpu: ${why}` : ''));
     // A GPU error or a lost device leaves the engine dead (every later render fails the same way): after the second in a
     // row the status line offers a reload, which keeps nothing but recovers. A panic of the engine (wasm "unreachable") at
@@ -1387,5 +1387,6 @@ const booted = bootEngine().then(async (ok) => {
   // the GPU and the limits the engine got: the first thing to read in a device's failing render (the tablet, 2026-12-11)
   const ai = gpu ? (await navigator.gpu.requestAdapter().catch(() => null))?.info : null;
   log(`engine ready, gpu=${gpu}${gpu ? ` · ${[ai?.vendor, ai?.architecture, ai?.device, ai?.description].filter(Boolean).join(' ') || '?'} · ${sf.gpu_info()}` : ''}`);
+  gpuEvents.onLost = (i) => log(`webgpu device lost (${i.reason}): ${i.message}`);   // logged when it happens, not only at the next render error
   status(gpu ? 'Pronto. Scegli una foto.' : 'WebGPU non disponibile: userò la CPU (lento).');
 }).catch((e) => { log('boot error: ' + (e?.stack || e)); bootError = 'Errore avvio: ' + (e?.message || e) + ' — tocca qui per ricaricare'; status(bootError, 'reload'); });

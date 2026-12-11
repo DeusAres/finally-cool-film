@@ -14,6 +14,9 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.82**: **Diagnosi GPU, seconda.** Gli errori di WebGPU e il «device lost» si leggono dal lato JS (`common.js`): le callback
+  registrate dal motore (4.81) andavano esse stesse in crash sul tablet («closure invoked recursively or after being
+  dropped») e il messaggio si perdeva. Il «device lost» finisce nel log appena succede.
 - **v4.81**: **Diagnosi GPU.** Il log scrive all'avvio la GPU e i limiti che il motore ha ottenuto, e dopo un render fallito il
   messaggio di WebGPU (validazione, memoria esaurita, device perso) invece del solo «GPU readback failed». Un panic del motore
   propone subito di ricaricare (prima: al secondo errore, e il cambio di scanner successivo dava un secondo errore). Serve a
