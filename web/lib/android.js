@@ -59,6 +59,20 @@ const ok = (r) => { if (!r.ok) throw new Error(`file non leggibile (${r.status})
 /** A File for `f`: itself, or a SafFile read whole (`keep`: see SafFile.file). */
 export const fileOf = (f, keep = true) => (f instanceof SafFile ? f.file(keep) : Promise.resolve(f));
 
+// Logs (user 2026-12-11: "Salva log", into a folder chosen on the tablet): a text file per press. LOGS: this APK has them
+// (an APK built before 4.79 has not: no buttons then).
+export const LOGS = APP && typeof B.writeLog === 'function';
+/** The log folder ({ id, name }) the app may still write to, or null. */
+export const logFolder = () => JSON.parse(B.logFolder() || 'null');
+/** Android's folder picker for the logs: { id, name }, null when cancelled. */
+export const pickLogFolder = () => call('pickLogFolder');
+/** Write `text` as the new file `name` in the log folder: where it went; throws when it could not. */
+export function writeLog(name, text) {
+  const r = B.writeLog(name, text);
+  if (!r.startsWith('ok:')) throw new Error(r.replace(/^error:/, ''));
+  return r.slice(3);
+}
+
 // Base64 chunks through the bridge (a string per call): 3 MB of bytes, a multiple of 3 so chunks encode independently (a choice)
 const SAVE_CHUNK = 3 << 20;
 /** Save `blob` as `name` through the app (the gallery for images, Download/ else); resolves to where it went. */
