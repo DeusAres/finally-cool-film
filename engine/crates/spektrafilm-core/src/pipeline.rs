@@ -233,8 +233,19 @@ impl Pipeline {
     /// More than it needs is safe (a needless re-run); less is not. With it the GPU backend keeps the developed film between
     /// renders whose input and film are unchanged (a scanner, lab or output control moved: the film stage is skipped).
     fn film_stage_key(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
+        self.film_key_of(self.params.clone())
+    }
+
+    /// `film_stage_key` without the grain (its params reset): the film before the grain stage, kept too, so a grain control
+    /// moved re-runs only the grain. Nothing before the grain reads them (its density_min bounds the scan LUT only).
+    fn exposed_stage_key(&self) -> u64 {
         let mut p = self.params.clone();
+        p.film_render.grain = Default::default();
+        self.film_key_of(p)
+    }
+
+    fn film_key_of(&self, mut p: RuntimeParams) -> u64 {
+        use std::hash::{Hash, Hasher};
         p.scanner = Default::default();
         let d = crate::params::IoParams::default();
         p.io.output_color_space = d.output_color_space;
@@ -963,8 +974,11 @@ impl Pipeline {
             .collect();
         let film_base_density = self.film.data.base_density.clone();
 
+        // The print's data is read only when the print is scanned (FilmChainParams: the print passes are skipped with
+        // scan_film); scanning the film, it stays empty instead of being rebuilt every render.
+        let printing = !self.params.io.scan_film;
         // Print sensitivity (10**log_sensitivity, NaN→0).
-        let print_sens: Vec<[f64; 3]> = self
+        let print_sens: Vec<[f64; 3]> = if !printing { Vec::new() } else { self
             .print
             .log_sensitivity_f64()
             .iter()
@@ -976,7 +990,7 @@ impl Pipeline {
                 }
                 o
             })
-            .collect();
+            .collect() };
         let print_log_exp = self.print.log_exposure_f64();
         // Print density curves: model-evaluated at gamma 1 whenever the
         // profile carries a fitted `density_curves_model` (identity when the
@@ -985,7 +999,8 @@ impl Pipeline {
         // gamma only for model-less profiles. Computed once on CPU here so
         // the resident print density pass needs no shader change.
         let morph = &self.params.print_render.density_curves_morph;
-        let (print_curves, print_gamma_eff) = match self.print.data.density_curves_model.as_ref() {
+        let (print_curves, print_gamma_eff) = match self.print.data.density_curves_model.as_ref().filter(|_| printing) {
+            None if !printing => (Vec::new(), 1.0),
             Some(model) => match crate::print_morph::morph_density_curves(
                 &print_log_exp,
                 model,
@@ -1095,7 +1110,6 @@ impl Pipeline {
             let h = &self.params.film_render.halation;
             // GPU shaders take f32 — narrow at the boundary.
             let avg_f64 = |a: [f64; 3]| (a[0] + a[1] + a[2]) / 3.0;
-            let strength_avg = (avg_f64(h.halation_strength) * h.halation_amount) as f32;
             let a_tot = [
                 (h.halation_strength[0] * h.halation_amount) as f32,
                 (h.halation_strength[1] * h.halation_amount) as f32,
@@ -1112,8 +1126,6 @@ impl Pipeline {
                     h.scatter_tail_weight[1] as f32,
                     h.scatter_tail_weight[2] as f32,
                 ],
-                halation_amount: h.halation_amount as f32,
-                halation_strength_avg: strength_avg,
                 halation_a_tot: a_tot,
                 halation_first_sigma_px: (avg_f64(h.halation_first_sigma_um)
                     * h.halation_spatial_scale
@@ -1440,7 +1452,7 @@ impl Pipeline {
             enlarger_diffusion,
             print_exposure_scale,
             output_cctf_encoding: self.params.io.output_cctf_encoding,
-            film_key: (self.params.io.scan_film && self.params.io.film_cache).then(|| self.film_stage_key()),
+            film_key: (self.params.io.scan_film && self.params.io.film_cache).then(|| (self.film_stage_key(), self.exposed_stage_key())),
             frontier: self.scan_lut().map(|lut| {
                 let (table, steps, data_min, inv) = lut.gpu_table();
                 spektrafilm_gpu::FrontierGpuLut { table, steps, data_min, inv }

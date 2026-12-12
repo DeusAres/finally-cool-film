@@ -44,15 +44,16 @@ const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.max(0, M
 
 /** Frame statistics of an ImageData: { medianL, lo (p5 L*), hi (p95 L*), whitePct, blackPct, castA, castB (the cast:
  * median a* / b* of the least saturated fifth of the pixels at L* 15..95), chroma (median C*), L, A, B (the samples' L* a* b*,
- * for fitAgainst) }. */
-export function analyse(img) {
-  const m = M[img.colorSpace] || M.srgb, { data, width, height } = img;
-  const n = Math.ceil(width / STEP) * Math.ceil(height / STEP);
+ * for fitAgainst) }. `grid` ({ width, height }): the frame whose every STEP-th pixel is read, at the same place in `img` (the
+ * reference rendered smaller than the frame it is compared with gives the same samples, pixel for pixel). */
+export function analyse(img, grid = img) {
+  const m = M[img.colorSpace] || M.srgb, { data, width } = img, sx = img.width / grid.width, sy = img.height / grid.height;
+  const n = Math.ceil(grid.width / STEP) * Math.ceil(grid.height / STEP);
   const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), C = new Float32Array(n);
   let white = 0, black = 0, k = 0;
-  for (let y = 0; y < height; y += STEP) {
-    for (let x = 0; x < width; x += STEP, k++) {
-      const i = (y * width + x) * 4, r8 = data[i], g8 = data[i + 1], b8 = data[i + 2];
+  for (let y = 0; y < grid.height; y += STEP) {
+    for (let x = 0; x < grid.width; x += STEP, k++) {
+      const i = (Math.floor(y * sy) * width + Math.floor(x * sx)) * 4, r8 = data[i], g8 = data[i + 1], b8 = data[i + 2];
       if (r8 >= 250 && g8 >= 250 && b8 >= 250) white++;
       if (Math.max(r8, g8, b8) <= 6) black++;
       const r = LUT[r8], g = LUT[g8], b = LUT[b8];
@@ -252,12 +253,13 @@ export function initMascot(stage, host) {
     show(ok);
     clearTimeout(quietOk); quietOk = setTimeout(() => { if (!advice) show(null); }, 2500 + TYPE_MS * ok.text.length);   // 2.5 s to read it once typed
   };
-  // the reference of a frame rendered with `look` ({ key, atDefault }, taken when its render started)
-  const reference = (look, st) => {
+  // the reference of a frame rendered with `look` ({ key, atDefault }, taken when its render started), sampled at the points
+  // of `img` (the frame; the default render may be smaller)
+  const reference = (look, st, img) => {
     const map = refs, { key } = look;
     if (look.atDefault) map.set(key, Promise.resolve(st));   // this frame is the default one: its own reference
     if (!map.has(key)) {
-      const p = host.renderDefault(key).then((img) => (img ? analyse(img) : null), () => null);
+      const p = host.renderDefault(key).then((d) => (d ? analyse(d, img) : null), () => null);
       map.set(key, p);
       p.then((r) => { if (!r && map.get(key) === p) map.delete(key); });   // not rendered (the frame moved on): asked again later
     }
@@ -270,7 +272,7 @@ export function initMascot(stage, host) {
       clearTimeout(timer);
       // after the edits settle: a slider drag renders many frames, the advice follows the last one
       timer = setTimeout(async () => {
-        const my = ++seq, st = analyse(img), ref = look ? await reference(look, st) : null;
+        const my = ++seq, st = analyse(img), ref = look ? await reference(look, st, img) : null;
         if (my !== seq) return;   // a newer frame or photo came while the reference rendered
         box.hidden = false;
         advice = advise(st, host.scanner(), host.has, ref, host.modified);

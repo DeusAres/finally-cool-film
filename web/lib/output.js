@@ -1,5 +1,6 @@
 // Output pass of the engine's process_frame: Rec.2020 -> Display P3 or sRGB (soft gamut
-// compression) when the engine renders wide, the 8-bit pack through the LUT, and a soft floor at black.
+// compression) when the engine renders wide, a soft floor at black, and the 8-bit pack (rounded once: until 4.83 an
+// identity LUT quantised to 8 bits first, then the floor, then the rounding again).
 // Film grain is NOT here any more: it is the engine's (film_render.grain, rng 'hash',
 // see eval/GRAIN.md), so it is the same on GPU, CPU and every export tile.
 
@@ -48,14 +49,12 @@ fn ${name}(e: vec3<f32>) -> vec3<f32> {
 
 export const OUTPUT_WGSL = /* wgsl */`
 @group(0) @binding(0) var<storage, read> src: array<f32>;
-@group(0) @binding(1) var<storage, read> lut: array<u32>;
 @group(0) @binding(2) var<storage, read_write> dst: array<u32>;
 @group(0) @binding(3) var<storage, read> P: array<f32>;
 // P[] layout (the engine prepends 4 slots, so packParams' first value is P[4]):
 //   P[4] = 1 / 2: the engine output is Rec.2020 -> convert to Display P3 / sRGB here, with
 //        ACES-style per-channel soft gamut compression (GAMUT); 0: the engine output is already final
 //   P[5] = 1: v4, the engine output is the negative's scan -> invert it first (invert.js), uniforms at P[6..14]
-fn q(v: f32) -> f32 { return f32(lut[u32(clamp(v * 4095.0 + 0.5, 0.0, 4095.0))]) / 255.0; }
 
 ${SRGB_WGSL}
 ${INVERT_WGSL}
@@ -68,7 +67,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   var c = vec3<f32>(src[3u * i], src[3u * i + 1u], src[3u * i + 2u]);   // the engine's positive (v4: negative), sRGB-encoded
   if (P[5] > 0.5) { c = srgbEnc(invertNeg(c, 6u)); }
   if (P[4] > 1.5) { c = toSRGB(c); } else if (P[4] > 0.5) { c = toP3(c); }
-  c = vec3<f32>(q(c.x), q(c.y), q(c.z));
   // Soft floor at black: unchanged a few levels above it, approaching it below (softplus),
   // so the engine's grain, already added, never leaves pure-black specks in the deepest shadows. Black itself
   // comes from the scanner (frontier.black_lift).

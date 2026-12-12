@@ -239,10 +239,10 @@ pub struct FilmChainParams<'a> {
     /// Whether the final output should be sRGB-encoded after clamping. Mirrors
     /// `RuntimeParams::io.output_cctf_encoding`.
     pub output_cctf_encoding: bool,
-    /// The film stage's inputs hashed (core `Pipeline::film_stage_key`); `Some` only for a preview render scanning film
-    /// (io.film_cache). With the input pass and the frame it lets the web path keep the developed film between renders
-    /// (`WebIo::film`).
-    pub film_key: Option<u64>,
+    /// The film stage's inputs hashed, with and without the grain (core `Pipeline::film_stage_key`, `exposed_stage_key`);
+    /// `Some` only for a preview render scanning film (io.film_cache). With the input pass and the frame they let the web
+    /// path keep the developed film, and the film before its grain, between renders (`WebIo::film`).
+    pub film_key: Option<(u64, u64)>,
     /// Frontier scanner LUT: when `Some` (scan_film), the scan pass is a
     /// trilinear lookup in this table instead of `scan_spectral`.
     pub frontier: Option<FrontierGpuLut<'a>>,
@@ -439,12 +439,8 @@ pub struct HalationGpuParams {
     /// (Portra 0.78 / 0.65 / 0.67); averaging is a noticeable
     /// chromatic drift.
     pub scatter_tail_weight: [f32; 3],
-    pub halation_amount: f32,
-    pub halation_strength_avg: f32,
-    /// Per-channel `halation_strength[c] * halation_amount`. Used only
-    /// for the renormalize pass (which is per-channel even though the
-    /// blur/add use the averaged scalar). When `halation_renormalize`
-    /// is false this is ignored.
+    /// Per-channel `halation_strength[c] * halation_amount`: the bounces' per-channel weight when added onto the image, and
+    /// the renormalisation's (`halation_renormalize`).
     pub halation_a_tot: [f32; 3],
     pub halation_first_sigma_px: f32,
     pub halation_n_bounces: u32,

@@ -14,6 +14,19 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.83**: **Render più leggero (analisi del calcolo, 2026-12-12).** Stesso aspetto (differenze ≤ 2/255 sui casi di prova),
+  molto meno lavoro sulla GPU:
+  - l'alone (rimbalzi) e la coda DIR, campi morbidi, si sfocano su una copia ridotta 2x / 4x e tornano a piena risoluzione in
+    un passaggio (`SmoothField`): erano il ~40 % del tempo GPU dell'anteprima;
+  - lo scatter dell'alone e il nucleo DIR dell'anteprima ridotta (sfocature sotto ~0.3 px, che non cambiavano nulla) si saltano;
+  - il render va alla GPU in 4 invii per stadio invece di uno solo da ~3.5 s (il «device lost» del tablet Adreno);
+  - una seconda cache della pellicola, prima della grana: muovere Grana rifà solo la grana;
+  - meno memoria GPU: niente buffer azzerati per nulla, 2-4 buffer a pieno formato in meno per frame;
+  - la stampa (curve, shader spettrali) non si prepara più a ogni render: lo scanner legge la pellicola;
+  - la fine della catena: lo scanner esce già codificato sRGB quando nulla di lineare lo segue (un passaggio in meno), e
+    l'uscita a 8 bit arrotonda una volta sola (una LUT identità quantizzava due volte);
+  - la mascotte (UI 2) calcola il suo riferimento a metà lato e senza scalzare l'anteprima dalla cache;
+  - gli shader d'ingresso / uscita restano compilati quando si alternano (Hyper Tone on/off).
 - **v4.82**: **Diagnosi GPU, seconda.** Gli errori di WebGPU e il «device lost» si leggono dal lato JS (`common.js`): le callback
   registrate dal motore (4.81) andavano esse stesse in crash sul tablet («closure invoked recursively or after being
   dropped») e il messaggio si perdeva. Il «device lost» finisce nel log appena succede.

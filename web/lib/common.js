@@ -13,8 +13,10 @@ const DATA_FILES = [
   'luts/spectral_upsampling/irradiance_xy_tc.npy',
   'filters/neutral_print_filters.json',
 ];
-// LUT mode for enlarger + scanner: ~3x faster, max 1/255 off the full spectral path.
-export const BASE_PARAMS = { settings: { use_enlarger_lut: true, use_scanner_lut: true } };
+// LUT mode for the spectral scan: ~3x faster, max 1/255 off the full spectral path. It acts only on the CPU fallback (no
+// WebGPU) with no scanner LUT: the GPU chain and every Frontier / narrowband scan use their own LUT. (The enlarger's LUT
+// mode was here too: the print stage never runs, the app scans the film.)
+export const BASE_PARAMS = { settings: { use_scanner_lut: true } };
 export const SRGB_INPUT = { io: { input_color_space: 'sRGB', input_cctf_decoding: true } };
 const REC2020_LINEAR_INPUT = { io: { input_color_space: 'ITU-R BT.2020', input_cctf_decoding: false } };
 
@@ -175,9 +177,6 @@ export function extractLinear(data, W, p3, x0 = 0, y0 = 0, w = W, h = data.lengt
   }
   return rgb;
 }
-
-/** Output-pack LUT of the GPU chain (4096 entries over 0..1 → 8-bit): identity, the engine output is already display-encoded. */
-export const PACK_LUT = Uint8Array.from({ length: 4096 }, (_, j) => Math.round(255 * j / 4095));
 
 export const THUMB_PX = 256;   // long side of the thumb the engine's auto-exposure / AutoSetup read
 /** Scene-linear thumb of an 8-bit preview in the engine's input space (display→scene inverse, no lens, no exposure). */

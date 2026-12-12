@@ -1,4 +1,4 @@
-import { sf, gpuErrors, gpuEvents, bootEngine, FILM, PAPER, BASE_PARAMS, deepMerge, inputParams, decodeRGBA, turnRGBA, forEachStrip, extractLinear, jpegThumb, THUMB_PX, PACK_LUT } from './lib/common.js';
+import { sf, gpuErrors, gpuEvents, bootEngine, FILM, PAPER, BASE_PARAMS, deepMerge, inputParams, decodeRGBA, turnRGBA, forEachStrip, extractLinear, jpegThumb, THUMB_PX } from './lib/common.js';
 import { sleep, store, stripRows, PREVIEW_LONG_SIDE, PREVIEW_KPX, FRAME_UM, DESK } from './lib/util.js';
 import { drawHistogram as paintHistogram } from './lib/histogram.js';
 import { initViewport } from './lib/viewport.js';
@@ -197,9 +197,9 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
   };
 }
 
-function renderParamsJson(u, noGrain = false, tileMm = 0, region = null) {
+function renderParamsJson(u, noGrain = false, tileMm = 0, region = null, filmCache = !tileMm) {
   const p = renderParams(u, { noGrain, region });
-  p.io.film_cache = !tileMm;   // a preview (full or reduced): the engine may keep its developed film; an export tile not
+  p.io.film_cache = filmCache;   // a preview (full or reduced): the engine may keep its developed film; an export tile not
   return JSON.stringify(tileMm ? deepMerge(p, { camera: { film_format_mm: tileMm } }) : p);
 }
 
@@ -211,13 +211,13 @@ function renderParamsJson(u, noGrain = false, tileMm = 0, region = null) {
 // The engine's output gamut compression stays off (renderParams). Also at construction: the engine would otherwise build its
 // default compressor's table first (~0.55 s of desktop wasm, once per session), which the first update then drops.
 const NO_GAMUT = { algorithm: 'off' };
-function syncEngine(u, { noGrain = false, tileMm = 0, region = null } = {}) {
+function syncEngine(u, { noGrain = false, tileMm = 0, region = null, filmCache = !tileMm } = {}) {
   if (!engine) {
     engine = new sf.Engine(FILM, PAPER, JSON.stringify(deepMerge(BASE_PARAMS, inputParams(photo.preview.p3), V4 ? V4_STOCK : {},
       { io: { output_gamut_compress: NO_GAMUT } })));
     engineParams = '';
   }
-  const json = renderParamsJson(u, noGrain, tileMm, region);
+  const json = renderParamsJson(u, noGrain, tileMm, region, filmCache);
   if (json !== engineParams) { engine.update(json); engineParams = json; }
   return engine;
 }
@@ -255,7 +255,7 @@ function noiseAt(longSide) {
 async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(frame, x0, y0, w, h, u) : null) {
   const lens = lensOf(u), expo = sceneGain(u), c = viewCrop();
   if (gpu) {
-    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, PACK_LUT, OUTPUT_WGSL, packParams(packTo(), invUniform(u)), target);
+    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(packTo(), invUniform(u)), target);
   }
   const map = frameMap(frame.w, frame.h, u.tilt, c), o = cropPx(frame.w, frame.h, c);   // Raddrizza / Ritaglia (tilt.js); null when neither
   const rgb = lensActive(lens) || map
@@ -540,8 +540,10 @@ const atDefault = (u) => Object.keys(FORMAT).every((id) => OVERLAY_ONLY.has(id) 
 const defaultKey = () => JSON.stringify([scanner, $('indoor').checked, viewCrop(), $('tilt').value, photo?.rot]);
 /** The photo as the current scanner gives it with every slider at its default, at the frame as rendered now and with Interno as
  * it is: UI 2's mascot judges the final render's colour against it (mascot.js), so a cast or a saturation is the sliders',
- * never another scanner's look. One preview render, off screen; null without a photo or when `key` (defaultKey) is no longer
- * what is shown. */
+ * never another scanner's look. One render off screen, at the reduced preview's scale on the GPU (LOW_SCALE: 1/4 of the
+ * pixels; the mascot reads every 4th pixel of the full frame, mascot.js analyse samples the same points of this one) and
+ * without the engine's film cache (its slots are the previews': a third size evicted one, and the next preview developed
+ * its film again); null without a photo or when `key` (defaultKey) is no longer what is shown. */
 async function renderDefault(key) {
   while (rendering || exporting || loadingPhoto || internoBusy || rotBusy) await sleep(20);   // the engine is shared
   const p = photo;
@@ -550,10 +552,11 @@ async function renderDefault(key) {
   try {
     const u = { ...ui(), ...Object.fromEntries(Object.keys(FORMAT).map((id) => [id, sliderBase(id)])) };
     prepareScanner(u.ev);
-    const pv = photo.preview, { w, h } = outFrame(pv.w, pv.h);
-    syncEngine(u, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h } });
+    const pv = photo.preview, frame = gpu ? { ...pv, w: Math.round(pv.w * LOW_SCALE), h: Math.round(pv.h * LOW_SCALE) } : pv;
+    const { w, h } = outFrame(frame.w, frame.h);
+    syncEngine(u, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h }, filmCache: false });
     const img = new ImageData(w, h, { colorSpace: outSpace() === 'p3' ? 'display-p3' : 'srgb' });
-    await renderRegion(pv, 0, 0, w, h, new Uint8Array(img.data.buffer), u);
+    await renderRegion(frame, 0, 0, w, h, new Uint8Array(img.data.buffer), u);
     return img;
   } finally {
     if (photo === p && !loadingPhoto) prepareScanner();   // the sliders' exposure again (cached); the next render syncs the engine

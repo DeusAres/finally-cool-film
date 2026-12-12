@@ -3,14 +3,17 @@
 // The LUT (built on the CPU by `FrontierLut`, the same table the CPU path
 // interpolates) holds the sRGB-ENCODED positive at steps^3 nodes spread
 // uniformly over [data_min, data_max]. Trilinear lookup, then sRGB decode so
-// the rest of the chain (blur, unsharp, gamut, output encoding) is unchanged.
+// the rest of the chain (blur, unsharp, gamut, output encoding) is unchanged;
+// `encoded` 1 (nothing linear follows and the output is sRGB-encoded): the
+// table's value clamped to [0, 1], which is what decode + post_scan's clamp and
+// encode gave (to float rounding), and the post-scan pass is skipped.
 // `frontier::trilinear_reference` is the same maths in Rust (parity test).
 
 struct Params {
     width: u32,
     height: u32,
     steps: u32,
-    pad: u32,
+    encoded: u32,
     data_min: vec4<f32>,   // xyz
     inv: vec4<f32>,        // xyz: (steps-1)/(data_max-data_min)
 }
@@ -49,6 +52,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let c10 = mix(node(i0.x + 1u, i0.y, i0.z), node(i0.x + 1u, i0.y, i0.z + 1u), t.z);
     let c11 = mix(node(i0.x + 1u, i0.y + 1u, i0.z), node(i0.x + 1u, i0.y + 1u, i0.z + 1u), t.z);
     let y = mix(mix(c00, c01, t.y), mix(c10, c11, t.y), t.x);
+    if params.encoded != 0u {
+        let e = clamp(y, vec3<f32>(0.0), vec3<f32>(1.0));
+        output_rgb[base] = e.x;
+        output_rgb[base + 1u] = e.y;
+        output_rgb[base + 2u] = e.z;
+        return;
+    }
     output_rgb[base] = srgb_decode(y.x);
     output_rgb[base + 1u] = srgb_decode(y.y);
     output_rgb[base + 2u] = srgb_decode(y.z);
