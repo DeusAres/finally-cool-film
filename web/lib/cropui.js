@@ -72,7 +72,7 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
     if (active()) onEdit();   // the output frame changes size: render resizes the canvas (sizeView)
   }
   $('cropBox').addEventListener('pointerdown', (e) => {
-    if (!active()) return;
+    if (!active() || !e.isPrimary) return;   // a second finger is a pinch (viewport.js), not a second drag
     e.preventDefault(); e.stopPropagation();
     const box = e.currentTarget, h = e.target.dataset.h, v = view.getBoundingClientRect(), start = { ...crop }, x0 = e.clientX, y0 = e.clientY;
     box.setPointerCapture(e.pointerId);
@@ -83,8 +83,14 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
       place();
       onMove();
     };
-    const end = () => { box.removeEventListener('pointermove', move); box.removeEventListener('pointerup', end); box.removeEventListener('pointercancel', end); };
+    const end = () => {
+      box.removeEventListener('pointermove', move); box.removeEventListener('pointerup', end); box.removeEventListener('pointercancel', end);
+      window.removeEventListener('touchstart', pinch, true);
+    };
+    // a second finger down (on the box or off it): a pinch zoom, the box goes back to where the drag found it
+    const pinch = (t) => { if (t.touches.length > 1) { crop = start; place(); onMove(); end(); } };
     box.addEventListener('pointermove', move); box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+    window.addEventListener('touchstart', pinch, true);
   });
   /** W / H of the format `f` in the current orientation (null: free). */
   function formatRatio(f) {

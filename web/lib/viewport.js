@@ -47,8 +47,10 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
   let dragging = false, lastX = 0, lastY = 0, pinchDist = 0, pinchZoom = 1, lastTap = 0;
   const dist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
   stage.addEventListener('touchstart', (e) => {
-    if (!active() || e.target.closest('.overlay')) return;
-    if (e.touches.length === 1) {
+    if (!active()) return;
+    // one finger on an overlay (the crop box) is the overlay's; a second finger anywhere starts the pinch (a pinch with a
+    // finger on the crop box kept a stale pinchDist and zoomed oddly)
+    if (e.touches.length === 1 && !e.target.closest('.overlay')) {
       dragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
       // Double tap: toggle fit ↔ 100% at the tapped point.
       const now = performance.now();
