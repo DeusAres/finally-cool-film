@@ -46,6 +46,7 @@ const I = {
   base: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   look: '<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M6 13h12M8 5h8"/>',
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M2 6h14a2 2 0 0 1 2 2v14"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
   fx: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   preset: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/>',
   save: '<path d="M12 5v14M5 12h14"/>',
@@ -103,7 +104,7 @@ const haptic = () => navigator.vibrate?.(5);
 const TICK = '<input type="checkbox" switch class="u2hx" tabindex="-1" aria-hidden="true">';
 /** Horizontal strips: a native switch takes a sideways drag as its own (it slides the switch), so the strip would not
  * scroll (the user's iPhone, 4.26). Their buttons get no switch and no tick. */
-const SCROLLERS = '.u2tools, #cropFormats';
+const SCROLLERS = '.u2tools, #cropFormats, #gridFormats';
 /** Give every button under `root` its invisible switch (the tap lands on it, bubbles to the button's handler). */
 function tapTicks(root) {
   const btns = [...(root.querySelectorAll ? root.querySelectorAll('button') : []), ...(root.tagName === 'BUTTON' ? [root] : [])];
@@ -229,7 +230,8 @@ export function initUI2(api) {
     if (g === 'transform') {
       if (DESK.matches) return `<div class="u2list">${Object.keys(TR).map((t) => `<div class="u2tool u2tr" data-tr="${t}"></div>`).join('')}</div>`;
       const t = sel.transform;
-      const strip = chips([['tilt', 'Raddrizza', 'level', $('tiltOut').textContent, +$('tilt').value !== 0],
+      const strip = chips([['grid', 'Griglia', 'grid', $('gridOut').textContent, $('gridOut').textContent !== 'Terzi'],
+        ['tilt', 'Raddrizza', 'level', $('tiltOut').textContent, +$('tilt').value !== 0],
         ['crop', 'Ritaglia', 'crop', $('cropOut').textContent, $('cropOut').textContent !== 'Libero'],
         ['border', 'Bordo', 'photo', $('borderOut').textContent, +$('borderPct').value > 0],
         ['frame', 'Cornice', 'frame', +$('frame').value ? FRAME_NAMES[FRAME_STYLES[+$('frame').value]] : '', +$('frame').value > 0]], t);
@@ -244,14 +246,15 @@ export function initUI2(api) {
 
   // the transform blocks of the classic pane (ruler, crop formats) move into UI 2 and back on demand: their listeners stay
   const park = document.querySelector('[data-pane="transform"]');
-  const TR = { tilt: '.tilt', crop: '.crop', border: '.bordo', frame: '.cornice' };
+  const TR = { grid: '.griglia', tilt: '.tilt', crop: '.crop', border: '.bordo', frame: '.cornice' };
   const trBlocks = Object.fromEntries(Object.entries(TR).map(([t, q]) => [t, park.querySelector(q)]));
   const parkAll = () => park.append(...Object.values(trBlocks));
-  // the crop is edited (whole frame + box with its handles) in Raddrizza and Ritaglia (4.86, user: the handles always there in
-  // Trasforma, but Bordo and Cornice keep showing the result); Bordo, Cornice and the other groups show the photo cropped
+  // the crop is edited (whole frame + box with its handles) in Griglia, Raddrizza and Ritaglia (4.86, user: the handles always
+  // there in Trasforma, but Bordo and Cornice keep showing the result; Griglia, 4.87, guides the crop); Bordo, Cornice and the
+  // other groups show the photo cropped
   // (user: the border and the frame belong around the cropped photo, not the whole one)
   // and the grid over the photo all the time Trasforma is open (user 2026-12-08)
-  const CROP_EDIT = ['tilt', 'crop'];
+  const CROP_EDIT = ['grid', 'tilt', 'crop'];
   const syncCrop = () => { api.cropEditing(group === 'transform' && CROP_EDIT.includes(sel.transform)); api.cropGrid(group === 'transform'); };
 
   // Preset: save the current Scanner + Effetti tools under the typed name; a tap on a name applies it (one undo step),
@@ -405,6 +408,7 @@ export function initUI2(api) {
   for (const id of ['labRows', 'neutralRows', 'frontierRows']) if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   // a crop / tilt edit, a classic reset: values in the strip follow, and the edit is committed
   for (const id of ['tilt']) $(id)?.addEventListener('change', commit);
+  $('gridFormats')?.addEventListener('click', () => setTimeout(refreshTransformChips, 30));   // a viewing aid: no commit
   ['cropFormats', 'cropBox'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(() => { commit(); if (group === 'transform') refreshTransformChips(); }, 30)));
   $('tiltRuler')?.addEventListener('pointerup', () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
   // the frame around the picture is part of the edit state since 4.66 (MAT_IDS): its dials, swatches and styles commit too
@@ -412,6 +416,7 @@ export function initUI2(api) {
   function refreshTransformChips() {
     if (group !== 'transform') return;
     const v = (t) => slot.lastElementChild?.querySelector(`.u2t[data-t="${t}"] .v`);
+    if (v('grid')) v('grid').textContent = $('gridOut').textContent;
     if (v('tilt')) v('tilt').textContent = $('tiltOut').textContent;
     if (v('crop')) v('crop').textContent = $('cropOut').textContent;
     if (v('border')) v('border').textContent = $('borderOut').textContent;
@@ -689,9 +694,9 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2seg button { flex: 1; border: 0; background: none; color: var(--muted); padding: 7px 0; border-radius: 9px; font: 500 14px -apple-system, system-ui, sans-serif; }
 .u2seg button.on { background: #2f2923; color: var(--fg); }
 .u2tr { padding-top: 0; overflow: hidden; }
-.u2tr .crop { padding: 0; } .u2tr .tilthead { margin: 0; min-height: 34px; } .u2tr .iconbtn { width: 32px; height: 32px; }
-.u2tr #cropFormats { padding: 2px 40px 0; } .u2tr #cropFormats button { height: 58px; gap: 4px; }
-.u2tr .tilt, .u2tr .crop, .u2tr .bordo, .u2tr .cornice { margin: 0; }
+.u2tr .crop, .u2tr .griglia { padding: 0; } .u2tr .tilthead { margin: 0; min-height: 34px; } .u2tr .iconbtn { width: 32px; height: 32px; }
+.u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 58px; gap: 4px; }
+.u2tr .griglia, .u2tr .tilt, .u2tr .crop, .u2tr .bordo, .u2tr .cornice { margin: 0; }
 .u2tr #borderRuler { height: 40px; } .u2tr #filedRuler { height: 34px; margin-top: 2px; } .u2tr .cornice .u2seg { margin-top: 2px; } .u2tr .cornice .u2seg button { padding: 6px 0; } .u2tr .bordo .u2sws { margin: 4px 0 0; padding: 4px 4px; gap: 8px; }
 .u2tr .bordo .u2sws button, .u2tr .bordo .u2pick { width: 26px; height: 26px; } .u2tr .bordo .u2sws button.on { outline-offset: 2px; } .u2tr .u2hex { font-size: 11px; color: var(--muted); }
 .u2nav { display: flex; border-top: 1px solid var(--line); padding: 2px 6px max(4px, calc(env(safe-area-inset-bottom) - 16px)); }

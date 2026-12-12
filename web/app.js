@@ -4,6 +4,7 @@ import { drawHistogram as paintHistogram } from './lib/histogram.js';
 import { initViewport } from './lib/viewport.js';
 import { initPanel, PANEL_DEFAULT_VH } from './lib/panel.js';
 import { initCropUI } from './lib/cropui.js';
+import { initGridUI } from './lib/grids.js';
 import { FORMAT, signPct, onThumbDoubleTap } from './lib/sliders.js';
 import { JPEG_QUALITY_DEFAULT, jpegDistance, PROGRESSIVE_PIXEL_LIMIT, startEncoder, openEncoder, download } from './lib/encoder.js';
 import { DISPLAY_GAIN_LUT } from './lib/color.js';
@@ -122,6 +123,7 @@ let forceSRGB = false;   // IG export: sRGB output (P3 dulls saturated reds on I
 // output frame.
 const cropUI = initCropUI({ stage, view, active: () => !!photo, aspect: () => photo.preview.w / photo.preview.h,
   onEdit: () => render(), onMove: () => histoSoon() });
+initGridUI((id, turn) => cropUI.setGrid(id, turn));   // Griglia: the guide over the crop box (lib/grids.js)
 const viewCrop = () => (cropUI.editing() ? FULL : cropUI.crop());
 /** The output frame of a W×H source as rendered now: { ox, oy, w, h } (tilt.js cropPx). */
 const outFrame = (W, H) => cropPx(W, H, viewCrop());

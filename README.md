@@ -14,6 +14,13 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.87**: **Griglia.** Nuovo strumento, primo in Trasforma: la guida di composizione sopra il ritaglio, a scelta tra Nessuna,
+  Terzi (la griglia di prima, terzi + noni), Sezione aurea, Spirale aurea, Metà, Quarti, Diagonali, Diagonali 45° (metodo
+  diagonale), Triangoli (aurei), Rabatment, Armatura (armonica), Radiale, Prospettiva (punto di fuga centrale), Cerchi,
+  Isometrica, Quadretti (`web/lib/grids.js`). Ogni guida è disegnata sulla forma vera del riquadro (la spirale e le
+  diagonali seguono le proporzioni); ⟲ specchia spirale (4 versi) e triangoli (2). Con Griglia aperta il ritaglio ha le
+  maniglie. La scelta resta sul dispositivo, non entra nell'annulla né nell'export. Anche: lo zoom a due dita con un dito sul
+  riquadro di ritaglio ora zooma giusto e il ritaglio non si sposta.
 - **v4.86**: **Ritaglio: maniglie sempre a portata.** In Trasforma il riquadro di ritaglio con le maniglie c'è sia in Raddrizza
   sia in Ritaglia (prima solo in Ritaglia; Bordo e Cornice mostrano ancora la foto ritagliata). Oltre ai quattro angoli,
   una maniglia a metà di ogni lato sposta solo quel lato (con le proporzioni bloccate l'altro lato segue, centrato). Sul

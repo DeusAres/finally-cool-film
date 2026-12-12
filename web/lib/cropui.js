@@ -1,14 +1,15 @@
 // Ritaglia (Trasforma): the crop box over the preview, its formats and lock (from app.js, 4.45).
 // While the crop is edited (classic UI: the Trasforma tab; UI 2: its Raddrizza and Ritaglia tools) the whole turned frame renders and #cropUI lies on the canvas: the crop box
-// (thirds grid), the cut-away part darkened, not removed (user). A corner resizes it (the opposite corner stays put), an edge
+// (the Griglia guide, lib/grids.js), the cut-away part darkened, not removed (user). A corner resizes it (the opposite corner stays put), an edge
 // handle one side (4.86, user: "oltre che negli angoli ... anche quelli laterali"), the box drags. A format (Libero, Originale, the usual print / screen ratios, user) or the lock (the box's own ratio) keeps its
 // proportions; ⟲ turns the format (portrait <-> landscape). Moving it only moves the box (no render); leaving the editing renders
 // the crop as the output frame (lib/tilt.js). Raddrizza turns about the whole frame's centre and the crop is a window of the
 // turned frame, so a tilt over a cropped preview brings in what lies outside the crop. The grid is there all the time
 // Trasforma is open (user 2026-12-08, was only while Raddrizza's dial moved): over the crop box while editing, over the
-// cropped frame otherwise (guide), always the ninths one. Azzera impostazioni and a new photo: the whole frame, Libero; a quarter turn turns
+// cropped frame otherwise (guide), the guide chosen in Griglia (4.87; until then always the thirds + ninths). Azzera impostazioni and a new photo: the whole frame, Libero; a quarter turn turns
 // the box with the photo (app.js rotate). The crop is in fractions of the turned frame.
 import { FULL } from './tilt.js';
+import { gridSVG } from './grids.js';
 
 const CROP_MIN_PX = 48;   // the smallest box side on screen (CSS px): two corner marks (15 px in) and an edge mark (18 px) fit (a choice)
 // Libero, Originale (the frame's ratio), then [short, long] sides, shown short:long in portrait and long:short in landscape
@@ -50,7 +51,8 @@ export function fitCrop(c, r, A) {
  * (the histogram follows it). */
 export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
   const $ = (id) => document.getElementById(id);
-  let crop = FULL, editing = false, guiding = false, format = 'free', portrait = false;   // format: 'free' | 'orig' | 'lock' | [short, long]
+  let crop = FULL, editing = false, guiding = false, format = 'free', portrait = false;
+  let grid = 'thirds', gridTurn = 0;   // the Griglia guide (grids.js), drawn in the box's px   // format: 'free' | 'orig' | 'lock' | [short, long]
   const locked = () => format !== 'free';
   const frameAspect = () => (active() ? aspect() : 1);   // no photo: shapes only
   const formatName = (f) => (f === 'free' ? 'Libero' : f === 'orig' ? 'Originale' : portrait ? `${f[0]}:${f[1]}` : `${f[1]}:${f[0]}`);
@@ -63,6 +65,7 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
     const s = stage.getBoundingClientRect(), v = view.getBoundingClientRect();
     Object.assign(ui.style, { left: `${v.left - s.left}px`, top: `${v.top - s.top}px`, width: `${v.width}px`, height: `${v.height}px` });
     Object.assign($('cropBox').style, { left: `${c.x * 100}%`, top: `${c.y * 100}%`, width: `${c.w * 100}%`, height: `${c.h * 100}%` });
+    $('cropGrid').innerHTML = gridSVG(grid, c.w * v.width, c.h * v.height, gridTurn);
   }
   /** Crop editing on (`on`) or off: the whole frame with the box over it, or the crop rendered as the frame. */
   function setEditing(on) {
@@ -140,6 +143,8 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
 
   return {
     crop: () => crop, editing: () => editing, setEditing, place, reset: whole,
+    /** The Griglia guide (grids.js id, mirror). */
+    setGrid(id, turn) { grid = id; gridTurn = turn; place(); },
     /** Trasforma open (`on`): the grid over the shown frame also when the crop is not edited. */
     guide(on) { guiding = on; place(); },
     /** Turn the box with the photo (a quarter turn, tilt.js turnCrop). */
