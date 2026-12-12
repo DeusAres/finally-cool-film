@@ -34,9 +34,10 @@
 //!    bright saturated colours keep their chroma (greys unchanged).
 //! 6. **Colour.** Saturation about the Rec.709 luminance in linear light, re-encoded.
 //!
-//! The result is baked per pixel into a 17^3 (`settings.lut_resolution`) PCHIP
-//! LUT over the film density, like the legacy scanner LUT; a 3*(steps-1)+1
-//! node table (49^3 at the default) is also baked for the GPU trilinear lookup.
+//! The result is baked into a 3*(steps-1)+1 node table over the film density (49^3 at the default
+//! `settings.lut_resolution` 17) for the GPU trilinear lookup; the CPU scan builds a 17^3 PCHIP LUT,
+//! like the legacy scanner LUT, on first use. Steps 1-3 of the nodes are cached across key steps
+//! (`FrontierBase::raw_density_nodes`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -264,15 +265,21 @@ impl FrontierBase {
         self.map_setup([raw[0] - self.dmin[0], raw[1] - self.dmin[1], raw[2] - self.dmin[2]])
     }
 
-    /// `raw_density` at every node of an `n`^3 grid (`lut_node`). The sum over wavelengths with a power each is most of a
-    /// narrowband LUT build (~0.75 s on desktop wasm) and depends only on the film's spectra, the bands and the domain, not on
-    /// the film-type setup (which the halation and the development change): cached process-wide by those inputs, so a
-    /// Halation step or the next photo's engine only redo the setup map. Values are the uncached ones bit for bit.
+    /// `raw_density` at every node of an `n`^3 grid (`lut_node`), with the spectral sum factored per axis
+    /// (`10^-(r a + g b + y c + base) = 10^-(r a + base) 10^-(g b) 10^-(y c)`): a node costs a few multiply-adds per wavelength
+    /// instead of a `powf` (equal to `raw_density` to rounding: 4.4e-16 at most on Gold 200, the narrowband scan's f32 GPU table
+    /// unchanged bit for bit; a cold narrowband bake 128 -> 28 ms native single-threaded). It is most of a cold scan LUT bake (the
+    /// Frontier's: ~12 of ~60 ms) and depends only on the film's spectra, the bands and the domain, not on the film-type setup (which the halation and the development change) nor on
+    /// the scanner keys: cached process-wide by those inputs, so a key step, a Halation step or the next photo's engine only redo
+    /// the setup map and the encode.
     pub fn raw_density_nodes(&self, data_min: [f64; 3], data_max: [f64; 3], n: usize) -> Arc<Vec<[f64; 3]>> {
         use std::hash::{Hash, Hasher};
         static CACHE: OnceLock<Mutex<HashMap<u64, Arc<Vec<[f64; 3]>>>>> = OnceLock::new();
-        // a handful of entries in the app (one film, one domain, two grids); bounded anyway
-        const MAX_ENTRIES: usize = 8;
+        // Bounded memory: an entry is n^3 * 24 bytes, 2.82 MB for the GPU grid (49^3 at lut_resolution 17), 0.12 MB for the CPU
+        // scan's 17^3 (built only by the CPU path). The app holds two band sets (the Frontier's sensor, the narrowband scan) of one
+        // film and one domain, each with one or two grids: 4 entries, at most ~11.3 MB; a fifth (another domain, film or lut
+        // resolution) starts over.
+        const MAX_ENTRIES: usize = 4;
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let bits = |v: &[f64], h: &mut std::collections::hash_map::DefaultHasher| v.iter().for_each(|x| x.to_bits().hash(h));
         self.cd.iter().for_each(|c| bits(c, &mut h));
@@ -287,8 +294,35 @@ impl FrontierBase {
         if let Some(t) = cache.lock().unwrap().get(&key) {
             return t.clone();
         }
+        let lam: Vec<usize> = (0..self.cd.len())
+            .filter(|&i| self.weights[i].iter().sum::<f64>() > 0.0)
+            .collect();
+        let nl = lam.len();
+        // axis[a][i * nl + l]: 10^-(v_i cd_a(l)) at the axis' node i (lut_node's coordinates), the base folded into the R axis
+        let mut axis = vec![vec![0.0f64; n * nl]; 3];
+        for a in 0..3 {
+            for i in 0..n {
+                let v = data_min[a] + (data_max[a] - data_min[a]) * i as f64 / (n - 1) as f64;
+                for (l, &wl) in lam.iter().enumerate() {
+                    let base = if a == 0 { 10f64.powf(-self.base[wl]) } else { 1.0 };
+                    axis[a][i * nl + l] = 10f64.powf(-v * self.cd[wl][a]) * base;
+                }
+            }
+        }
         let mut t = vec![[0.0f64; 3]; n * n * n];
-        t.par_iter_mut().enumerate().for_each(|(idx, d)| *d = self.raw_density(lut_node(data_min, data_max, n, idx)));
+        t.par_iter_mut().enumerate().for_each(|(idx, d)| {
+            let (i, j, k) = (idx / (n * n), (idx / n) % n, idx % n);
+            let (e0, e1, e2) = (&axis[0][i * nl..], &axis[1][j * nl..], &axis[2][k * nl..]);
+            let mut tr = [0.0f64; 3];
+            for (l, &wl) in lam.iter().enumerate() {
+                let x = e0[l] * e1[l] * e2[l];
+                let w = &self.weights[wl];
+                tr[0] += x * w[0];
+                tr[1] += x * w[1];
+                tr[2] += x * w[2];
+            }
+            *d = tr.map(|v| -v.max(self.model.tmin_floor).log10());
+        });
         let t = Arc::new(t);
         let mut c = cache.lock().unwrap();
         if c.len() >= MAX_ENTRIES {
@@ -381,42 +415,13 @@ impl FrontierBase {
         }
     }
 
-    /// Encoded positive at the `steps^3` nodes of the density box (r-major,
-    /// 3 per node). Same maths as `encode`, with the spectral sum factored per
-    /// axis (`10^-(r a + g b + c d) = 10^-r a * 10^-g b * 10^-c d`), so a
-    /// node costs a few multiply-adds instead of 80 `powf`.
+    /// Encoded positive at the `steps^3` nodes of the density box (r-major, 3 per node): `encode` from the cached sensor
+    /// densities of the nodes (`raw_density_nodes`), so a key step costs the setup map and the encode only.
     pub fn node_table(&self, stage: &Stage, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Vec<f64> {
-        let lam: Vec<usize> = (0..self.cd.len())
-            .filter(|&i| self.weights[i].iter().sum::<f64>() > 0.0)
-            .collect();
-        let nl = lam.len();
-        let mut axis = vec![vec![0.0f64; steps * nl]; 3];
-        for a in 0..3 {
-            for n in 0..steps {
-                let v = data_min[a] + (data_max[a] - data_min[a]) * n as f64 / (steps - 1) as f64;
-                for (l, &i) in lam.iter().enumerate() {
-                    let base = if a == 0 { 10f64.powf(-self.base[i]) } else { 1.0 };
-                    axis[a][n * nl + l] = 10f64.powf(-v * self.cd[i][a]) * base;
-                }
-            }
-        }
+        let raw = self.raw_density_nodes(data_min, data_max, steps);
         let mut out = vec![0.0f64; steps * steps * steps * 3];
-        out.par_chunks_exact_mut(3).enumerate().for_each(|(idx, dst)| {
-            let (i, j, k) = (idx / (steps * steps), (idx / steps) % steps, idx % steps);
-            let (e0, e1, e2) = (&axis[0][i * nl..], &axis[1][j * nl..], &axis[2][k * nl..]);
-            let mut t = [0.0f64; 3];
-            for (l, &wl) in lam.iter().enumerate() {
-                let tr = e0[l] * e1[l] * e2[l];
-                let w = &self.weights[wl];
-                t[0] += tr * w[0];
-                t[1] += tr * w[1];
-                t[2] += tr * w[2];
-            }
-            let mut dn = [0.0f64; 3];
-            for c in 0..3 {
-                dn[c] = -t[c].max(self.model.tmin_floor).log10() - self.dmin[c];
-            }
-            dst.copy_from_slice(&stage.encode(self.map_setup(dn)));
+        out.par_chunks_exact_mut(3).zip(raw.par_iter()).for_each(|(dst, r)| {
+            dst.copy_from_slice(&stage.encode(self.setup_density_of_raw(*r)));
         });
         out
     }
@@ -1167,22 +1172,34 @@ pub fn lut_node(data_min: [f64; 3], data_max: [f64; 3], n: usize, idx: usize) ->
 }
 
 
+/// Node values (r-major, 3 per node) of a scan LUT at an `n`^3 grid over its domain (`lut_node`).
+type NodeFn = Box<dyn Fn(usize) -> Vec<f64> + Send + Sync>;
+
 /// The baked scanner LUT: film density (cmy) -> encoded output (the Frontier's sRGB-encoded positive, or the
 /// narrowband scan's encoded band transmittance).
-#[derive(Clone, Debug)]
 pub struct FrontierLut {
-    prepared: PreparedPchip3d,
-    /// The same nodes as f32 (r-major, 3 per node): what the GPU samples.
+    nodes: NodeFn,
+    /// The CPU scan's PCHIP surface over the `pchip_steps`^3 nodes (`cpu`), built on first use: the GPU path samples `table`
+    /// only, and building it on every bake cost the 17^3 node evaluation and the PCHIP slopes for nothing.
+    prepared: OnceLock<PreparedPchip3d>,
+    pchip_steps: usize,
+    /// The GPU table's nodes as f32 (r-major, 3 per node): what the GPU samples.
     table: Vec<f32>,
     steps: usize,
     data_min: [f64; 3],
+    /// Domain -> CPU-grid coordinate (0..pchip_steps - 1) per axis.
     inv: [f64; 3],
-    max_coord: f64,
+}
+
+/// The CPU scan of a `FrontierLut`: its PCHIP surface, built.
+pub struct CpuScan<'a> {
+    lut: &'a FrontierLut,
+    prepared: &'a PreparedPchip3d,
 }
 
 impl FrontierLut {
     pub fn build(
-        base: &FrontierBase,
+        base: &Arc<FrontierBase>,
         keys: &FrontierParams,
         data_min: [f64; 3],
         data_max: [f64; 3],
@@ -1190,57 +1207,38 @@ impl FrontierLut {
         out_matrix: [[f64; 3]; 3],
     ) -> Self {
         let stage = base.stage(keys).with_output(out_matrix);
-        let step_inv = (steps - 1) as f64;
-        let lut = base.node_table(&stage, data_min, data_max, steps);
-        let scale = step_inv;
-        let prepared = prepare_pchip_3d(lut, steps);
-        // GPU table: built directly at three times the cell density (the 17-node
-        // surface itself is ~1.5/255 off the direct evaluation in the toe).
-        let gs = 3 * (steps - 1) + 1;
-        let table: Vec<f32> = base
-            .node_table(&stage, data_min, data_max, gs)
-            .iter()
-            .map(|&v| v as f32)
-            .collect();
-        Self {
-            prepared,
-            table,
-            steps: gs,
-            data_min,
-            inv: [
-                scale / (data_max[0] - data_min[0]),
-                scale / (data_max[1] - data_min[1]),
-                scale / (data_max[2] - data_min[2]),
-            ],
-            max_coord: step_inv,
-        }
+        let base = base.clone();
+        Self::from_grid(Box::new(move |n| base.node_table(&stage, data_min, data_max, n)), data_min, data_max, steps)
     }
 
     /// A scan LUT of any density -> encoded-output function `f` (the narrowband scan), with the same
     /// node layout, interpolation and GPU table density as the Frontier's.
-    pub fn from_fn(f: impl Fn([f64; 3]) -> [f64; 3] + Sync, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
-        Self::from_node_fn(|_, _, cmy| f(cmy), data_min, data_max, steps)
-    }
-
-    /// As `from_fn`, with `f(n, idx, cmy)` also told the grid (`n` nodes per axis) and the node's index in it (r-major,
-    /// `lut_nodes`), for callers with per-node tables. The two grids are `steps` and the GPU's `3 * (steps - 1) + 1`.
-    pub fn from_node_fn(f: impl Fn(usize, usize, [f64; 3]) -> [f64; 3] + Sync, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
-        let nodes = |n: usize| -> Vec<f64> {
+    pub fn from_fn(f: impl Fn([f64; 3]) -> [f64; 3] + Send + Sync + 'static, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
+        let nodes = move |n: usize| -> Vec<f64> {
             let mut out = vec![0.0f64; n * n * n * 3];
             out.par_chunks_exact_mut(3).enumerate().for_each(|(idx, dst)| {
-                dst.copy_from_slice(&f(n, idx, lut_node(data_min, data_max, n, idx)));
+                dst.copy_from_slice(&f(lut_node(data_min, data_max, n, idx)));
             });
             out
         };
+        Self::from_grid(Box::new(nodes), data_min, data_max, steps)
+    }
+
+    /// A scan LUT from its node values at any grid (`NodeFn`), for callers with per-node tables. The GPU table
+    /// (`3 * (steps - 1) + 1` nodes per axis) is evaluated now, the CPU scan's `steps`^3 on first use.
+    pub fn from_grid(nodes: NodeFn, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
         let step_inv = (steps - 1) as f64;
+        // GPU table: built directly at three times the cell density (the 17-node
+        // surface itself is ~1.5/255 off the direct evaluation in the toe).
         let gs = 3 * (steps - 1) + 1;
         Self {
-            prepared: prepare_pchip_3d(nodes(steps), steps),
             table: nodes(gs).iter().map(|&v| v as f32).collect(),
+            nodes,
+            prepared: OnceLock::new(),
+            pchip_steps: steps,
             steps: gs,
             data_min,
             inv: [0, 1, 2].map(|c| step_inv / (data_max[c] - data_min[c])),
-            max_coord: step_inv,
         }
     }
 
@@ -1248,15 +1246,26 @@ impl FrontierLut {
     /// (`scan_lut.wgsl`, mirrored by [`trilinear_reference`]).
     pub fn gpu_table(&self) -> (&[f32], u32, [f32; 3], [f32; 3]) {
         let f = |a: [f64; 3]| [a[0] as f32, a[1] as f32, a[2] as f32];
-        let k = (self.steps - 1) as f64 / self.max_coord;
+        let k = (self.steps - 1) as f64 / (self.pchip_steps - 1) as f64;
         (&self.table, self.steps as u32, f(self.data_min), f([self.inv[0] * k, self.inv[1] * k, self.inv[2] * k]))
     }
 
-    /// Encoded positive for a film density.
+    /// The CPU scan, its PCHIP surface built on the first call. Take it once before a parallel loop, not per pixel: the build
+    /// runs rayon jobs, and a worker waiting on them may pick up another pixel job and re-enter the build.
+    pub fn cpu(&self) -> CpuScan<'_> {
+        let prepared = self.prepared.get_or_init(|| prepare_pchip_3d((self.nodes)(self.pchip_steps), self.pchip_steps));
+        CpuScan { lut: self, prepared }
+    }
+}
+
+impl CpuScan<'_> {
+    /// Encoded output for a film density.
     #[inline]
     pub fn apply(&self, cmy: [f64; 3]) -> [f64; 3] {
-        let q = |c: usize| ((cmy[c] - self.data_min[c]) * self.inv[c]).clamp(0.0, self.max_coord);
-        pchip_interp(&self.prepared, q(0), q(1), q(2))
+        let l = self.lut;
+        let top = (l.pchip_steps - 1) as f64;
+        let q = |c: usize| ((cmy[c] - l.data_min[c]) * l.inv[c]).clamp(0.0, top);
+        pchip_interp(self.prepared, q(0), q(1), q(2))
     }
 }
 
@@ -1766,21 +1775,103 @@ mod tests {
         let mut params = p.params.clone();
         params.scanner.frontier.contrast = 0.2;
         params.scanner.frontier.cmy = [0.01, -0.02, 0.0];
-        let t = std::time::Instant::now();
+        // the LUT is baked on first use (FrontierRuntime::lut), not by with_params: time that
         let q = p.clone().with_params(params.clone());
-        eprintln!("frontier with_params (LUT rebuild, first): {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        std::hint::black_box(q.frontier().unwrap().lut());
+        eprintln!("frontier LUT bake after a key step (first): {:?}", t.elapsed());
         let t = std::time::Instant::now();
         for i in 0..10 {
             let mut pp = params.clone();
             pp.scanner.frontier.contrast = 0.1 + 0.01 * i as f32;
-            std::hint::black_box(q.clone().with_params(pp));
+            std::hint::black_box(q.clone().with_params(pp).frontier().unwrap().lut());
         }
-        eprintln!("frontier with_params (LUT rebuild, mean of 10): {:?}", t.elapsed() / 10);
+        eprintln!("frontier LUT bake after a key step (mean of 10): {:?}", t.elapsed() / 10);
         assert!(std::sync::Arc::ptr_eq(&base, &q.frontier().unwrap().base), "grey-ramp fit must be reused");
         // film-side change refits
         params.film_render.dir_couplers.amount = 0.5;
         let r = q.with_params(params);
         assert!(!std::sync::Arc::ptr_eq(&base, &r.frontier().unwrap().base));
+    }
+
+    /// The node table as it was baked before the sensor densities were cached (4.82): the spectral sum factored per axis, inline.
+    fn node_table_uncached(b: &super::FrontierBase, stage: &super::Stage, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Vec<f64> {
+        let lam: Vec<usize> = (0..b.cd.len()).filter(|&i| b.weights[i].iter().sum::<f64>() > 0.0).collect();
+        let nl = lam.len();
+        let mut axis = vec![vec![0.0f64; steps * nl]; 3];
+        for a in 0..3 {
+            for n in 0..steps {
+                let v = data_min[a] + (data_max[a] - data_min[a]) * n as f64 / (steps - 1) as f64;
+                for (l, &i) in lam.iter().enumerate() {
+                    let base = if a == 0 { 10f64.powf(-b.base[i]) } else { 1.0 };
+                    axis[a][n * nl + l] = 10f64.powf(-v * b.cd[i][a]) * base;
+                }
+            }
+        }
+        let mut out = vec![0.0f64; steps * steps * steps * 3];
+        for (idx, dst) in out.chunks_exact_mut(3).enumerate() {
+            let (i, j, k) = (idx / (steps * steps), (idx / steps) % steps, idx % steps);
+            let (e0, e1, e2) = (&axis[0][i * nl..], &axis[1][j * nl..], &axis[2][k * nl..]);
+            let mut t = [0.0f64; 3];
+            for (l, &wl) in lam.iter().enumerate() {
+                let tr = e0[l] * e1[l] * e2[l];
+                let w = &b.weights[wl];
+                t[0] += tr * w[0];
+                t[1] += tr * w[1];
+                t[2] += tr * w[2];
+            }
+            let mut dn = [0.0f64; 3];
+            for c in 0..3 {
+                dn[c] = -t[c].max(b.model.tmin_floor).log10() - b.dmin[c];
+            }
+            dst.copy_from_slice(&stage.encode(b.map_setup(dn)));
+        }
+        out
+    }
+
+    #[test]
+    fn cached_bake_is_bit_identical_to_the_uncached_one() {
+        let Some(p) = pipeline() else { return };
+        let (dmin, dmax) = crate::stages::scanning::scanner_lut_bounds(&p.film, &p.params);
+        let steps = p.params.settings.lut_resolution as usize;
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        // the calibrated model (film-type LUT) and the structural one (linear setup), zero keys and every key moved
+        for model in [crate::params::FrontierModelParams::default(), p.params.scanner.frontier.model.clone()] {
+            for moved in [false, true] {
+                let mut params = p.params.clone();
+                params.scanner.frontier.model = model.clone();
+                if moved {
+                    let k = &mut params.scanner.frontier;
+                    (k.density, k.cmy, k.contrast, k.saturation) = (0.4, [0.02, -0.01, 0.03], 0.3, 1.2);
+                    (k.highlight, k.whites, k.black_lift, k.auto) = (-0.5, 0.4, 0.2, [0.1, 0.01, 0.0, -0.01]);
+                }
+                let q = p.clone().with_params(params.clone());
+                let fr = q.frontier().unwrap();
+                let lut = fr.lut();
+                let stage = fr.base.stage(&params.scanner.frontier);
+                let gs = 3 * (steps - 1) + 1;
+                let want: Vec<f32> = node_table_uncached(&fr.base, &stage, dmin, dmax, gs).iter().map(|&v| v as f32).collect();
+                assert!(lut.gpu_table().0.iter().zip(&want).all(|(a, b)| a.to_bits() == b.to_bits()), "GPU table differs");
+                let got = lut.cpu().prepared;
+                let want = spektrafilm_math::pchip3d::prepare_pchip_3d(node_table_uncached(&fr.base, &stage, dmin, dmax, steps), steps);
+                for (a, b) in [(&got.lut, &want.lut), (&got.slope_x, &want.slope_x), (&got.slope_y, &want.slope_y), (&got.slope_z, &want.slope_z)] {
+                    assert_eq!(bits(a), bits(b), "CPU PCHIP surface differs");
+                }
+                assert_eq!((bits(&got.cell_min), bits(&got.cell_max)), (bits(&want.cell_min), bits(&want.cell_max)));
+            }
+        }
+        // the narrowband setup scan reads the same cached densities: `raw_density` (a powf per wavelength) to rounding, with its
+        // bands and with the Frontier's
+        let nb = super::FrontierBase::new(&p.film, &crate::narrowband::setup_model(&Default::default()), &[]);
+        for b in [&nb, &*p.frontier().unwrap().base] {
+            let raw = b.raw_density_nodes(dmin, dmax, steps);
+            let err = raw.iter().enumerate().fold(0f64, |m, (idx, r)| {
+                let d = b.raw_density(super::lut_node(dmin, dmax, steps, idx));
+                (0..3).fold(m, |m, c| m.max((r[c] - d[c]).abs()))
+            });
+            eprintln!("factored vs powf sensor densities: max diff {err:e}");
+            assert!(err < 1e-12, "factored sensor densities off by {err}");
+        }
     }
 
     #[test]
@@ -1997,3 +2088,4 @@ mod tests {
         assert!(thin[3].abs() < normal[3].abs(), "thin frame colour key {thin:?} vs normal {normal:?}");
     }
 }
+

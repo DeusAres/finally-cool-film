@@ -252,6 +252,7 @@ pub fn scan_frontier(
     // direct spectral path to sub-LSB, and only this path exposes the
     // pre-CAT XYZ hook). Otherwise honour use_scanner_lut.
     let mut rgb = if let Some(lut) = frontier {
+        let lut = lut.cpu();
         let mut out = density_cmy.clone();
         out.data
             .par_chunks_exact_mut(3)

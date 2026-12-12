@@ -270,7 +270,7 @@ impl Pipeline {
         let lut = if nb.setup {
             let model = crate::narrowband::setup_model(nb);
             let base = crate::frontier::FrontierBase::new(&self.film, &model, &self.grey_ramp_cmy(p, &crate::frontier::ramp_evs(&model)));
-            crate::narrowband::setup_scan_lut(&base, dmin, dmax, steps)
+            crate::narrowband::setup_scan_lut(base, dmin, dmax, steps)
         } else {
             crate::narrowband::scan_lut(&self.film, nb, dmin, dmax, steps)
         };
