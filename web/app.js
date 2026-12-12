@@ -35,7 +35,10 @@ import { GRAIN_BLUR, GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LA
 // so the two scales differ by 2.8 %; aligning either one moves the look (not done: needs a look check).
 const FILM_FORMAT_MM = 35;
 const EXPORT_TILE = 1024;         // export tile core size (px)
-const EXPORT_PAD = 128;           // tile overlap: covers halation / DIR diffusion reach at 12 MP
+// Tile overlap (px): covers halation and the DIR core at 12 MP. The DIR tail (exponential, decay 200 um ≈ 23 px at 12 MP,
+// widest Gaussian σ ≈ 64 px since 4.84) reaches further: the mass beyond 128 px is (1 + r/d)·e^(-r/d) ≈ 2.5 % of a 6 % tail,
+// ~1e-3 of the coupler correction, ~1e-4 density at a seam (estimate, not measured), well under one 8-bit step.
+const EXPORT_PAD = 128;
 const MAX_EXPORT_PIXELS = 12.5e6; // keeps native 12 MP iPhone frames; 48 MP gets downscaled (20 MP crashed the grain exporter)
 const IG_W = 1080, IG_H = 1440;    // Instagram canvas: 3:4, the profile grid's ratio since 2025 (the whole photo fits inside, mat around)
 const IG_SUPER = 2;                // IG: the film is rendered at this × the posted size, then downscaled + output-sharpened (lib/igout.js)

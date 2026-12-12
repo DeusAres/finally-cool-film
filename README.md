@@ -14,6 +14,11 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.84**: **Coda DIR uguale al modello CPU.** La coda di diffusione degli inibitori (DIR) sulla GPU era una sola gaussiana
+  di σ = 200 um; il modello su cui sono state fatte le misure della v4 (sf-eval, CPU, come spektrafilm) usa un filtro
+  esponenziale, approssimato da 3 gaussiane (`EXPONENTIAL_GAUSSIAN_FIT`, ora una sola costante condivisa da CPU e GPU), ~1.7x
+  più largo in rms. Effetto sull'immagine: media 0.06-0.09/255, max 2/255 (6/255 su pochi pixel al bordo) su gatto, mare,
+  roccia Frontier; nessuna differenza visibile. Commento di `EXPORT_PAD` aggiornato con la portata della coda.
 - **v4.83**: **Render più leggero (analisi del calcolo, 2026-12-12).** Stesso aspetto (differenze ≤ 2/255 sui casi di prova),
   molto meno lavoro sulla GPU:
   - l'alone (rimbalzi) e la coda DIR, campi morbidi, si sfocano su una copia ridotta 2x / 4x e tornano a piena risoluzione in
