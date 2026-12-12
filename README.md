@@ -14,6 +14,11 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.85**: **NEF Nikon.** L'app apre i raw Nikon (`web/lib/nef.js`): compressione Nikon senza perdita e con perdita a
+  12 / 14 bit e non compresso, serie D e Z, Df, Coolpix A, Nikon 1; nero, bilanciamento e ritaglio dal MakerNote, matrice
+  Adobe del modello. Valori grezzi identici a LibRaw su 31 file di prova (tra cui D3300, Z 6, Z 7, D750, D850). NEF High
+  Efficiency, sRAW, D1 / D1X e Coolpix diverse dalla A rifiutati con un messaggio. Codice in comune con ORF / DNG (ritaglio
+  del livello di clip, linearizzazione nella CFA, dati di scatto) riunito in `dng.js`: ORF e DNG decodificano identici a prima.
 - **v4.84**: **Coda DIR uguale al modello CPU.** La coda di diffusione degli inibitori (DIR) sulla GPU era una sola gaussiana
   di σ = 200 um; il modello su cui sono state fatte le misure della v4 (sf-eval, CPU, come spektrafilm) usa un filtro
   esponenziale, approssimato da 3 gaussiane (`EXPONENTIAL_GAUSSIAN_FIT`, ora una sola costante condivisa da CPU e GPU), ~1.7x
