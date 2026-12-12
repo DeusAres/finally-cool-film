@@ -428,6 +428,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
   ORF Olympus (`web/lib/orf.js`, v3.13): compressione Olympus a 12 bit (algoritmo di dcraw), nero / bilanciamento / ritaglio
   dal MakerNote, matrice colore Adobe del modello (tabella LibRaw); poi lo stesso sviluppo del DNG. Provato su XZ-1; l'ORF a 14 bit
   (OM-1 e successive) non è supportato.
+  NEF Nikon (`web/lib/nef.js`): compressione Nikon senza perdita e con perdita a 12 / 14 bit (algoritmo di dcraw / LibRaw) e
+  non compresso; nero / bilanciamento / ritaglio dal MakerNote, matrice Adobe del modello (tabella LibRaw: serie D, Z, Df,
+  Coolpix A, Nikon 1). Valori grezzi identici a LibRaw su 31 file di raw.pixls.us (D40…D850, D3300, Z 6, Z 7, Z 8…). Rifiutati
+  con un messaggio: NEF High Efficiency (HE / HE*), sRAW, D1 / D1X, Coolpix diverse dalla A.
 - **Gold 200 spettrale → scanner Frontier SP-3000** (motore, `scanner.frontier`): sensore LED RGB (proxy Status M), D-min
   per canale, bilanciamento per tipo di film, AutoSetup con guardia sulle alte luci, gradazione, saturazione. Il motore
   restituisce il positivo (`io.scan_film` + `scanner.model="frontier"`). Modello inferito: nessun dato misurato sullo

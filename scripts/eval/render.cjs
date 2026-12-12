@@ -1,5 +1,5 @@
 // Usage: node scripts/eval/render.cjs <baseUrl> <photoPath> <outPng> [slidersJSON]
-// Loads a photo (DNG / ORF / JPEG) into the film app in headless Chromium (WebGPU on SwiftShader), sets sliders, waits for the
+// Loads a photo (DNG / ORF / NEF / JPEG) into the film app in headless Chromium (WebGPU on SwiftShader), sets sliders, waits for the
 // render, saves the native-size #view canvas as PNG. Used by scripts/eval/check.py.
 //
 // "Render finished" signal: render() in app.js ends with status(`${w}×${h} · N ms (render R · display D)`)

@@ -1,4 +1,4 @@
-// Raw photos (DNG; Olympus ORF via orf.js): the bridge between the raw decoders and the app.
+// Raw photos (DNG; Olympus ORF via orf.js; Nikon NEF via nef.js): the bridge between the raw decoders and the app.
 //
 // A DNG is scene-linear light (Rec.2020, white-balanced, sensor clip = 1), the
 // input a film simulation actually wants: no phone tone curve to invert, no HDR
@@ -13,18 +13,20 @@
 
 import { decodeDNG, tiffMagic } from './dng.js';
 import { decodeORF, isORFHeader } from './orf.js';
+import { decodeNEF, isNEF } from './nef.js';
 import { REC2020_TO_P3, linearToSrgb } from './color.js';
 import { stripRows, turnRows } from './util.js';
 
-/** True for a DNG or an Olympus ORF (by name/type, or a TIFF / ORF header when the name says nothing). */
+/** True for a DNG, an Olympus ORF or a Nikon NEF (by name/type, or a TIFF / ORF header when the name says nothing). */
 export async function isRaw(file) {
-  if (/\.(dng|orf)$/i.test(file.name || '') || /dng|orf/i.test(file.type || '')) return true;
+  if (/\.(dng|orf|nef)$/i.test(file.name || '') || /dng|orf|nef/i.test(file.type || '')) return true;
   if (file.type && file.type !== 'application/octet-stream') return false;
   return tiffMagic(new Uint8Array(await file.slice(0, 4).arrayBuffer())) !== 0;
 }
 
-/** Decode raw bytes (DNG or ORF by header) at most `opt.maxLongSide` px: { w, h, rgb, exposure, meta }. */
-export const decodeRawBuffer = (buf, opt) => (isORFHeader(new Uint8Array(buf, 0, 4)) ? decodeORF : decodeDNG)(buf, opt);
+/** Decode raw bytes at most `opt.maxLongSide` px: { w, h, rgb, exposure, meta }. ORF by its header magic; NEF, a plain TIFF,
+ * by its Make (nef.js isNEF); anything else as a DNG. */
+export const decodeRawBuffer = (buf, opt) => (isORFHeader(new Uint8Array(buf, 0, 4)) ? decodeORF : isNEF(buf) ? decodeNEF : decodeDNG)(buf, opt);
 
 /** The app's raw object for a decode `d`, turned by `rot` (see withRotation). */
 export function rawObject(d, rot = 0) {

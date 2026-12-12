@@ -30,7 +30,7 @@ import { zipWriter, ZIP_PART_MAX } from './zip.js';
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // What the app opens (index.html #pick's accept): images and the raws raw.js decodes
-const PHOTO = /\.(jpe?g|png|webp|heic|heif|avif|tiff?|dng|orf)$/i;
+const PHOTO = /\.(jpe?g|png|webp|heic|heif|avif|tiff?|dng|orf|nef)$/i;
 // a file with no extension is a photo if it is a TIFF raw (Indigo's DNGs are named IDG_..., no extension: raw.js isRaw reads the header)
 const isPhoto = async (f) => PHOTO.test(f.name) || /^image\//.test(f.type) || (!/\.\w+$/.test(f.name) && (await isRaw(f).catch(() => false)));
 const THUMB_H = 300;        // grid thumbnail height, px (the grid's largest cell at 2x is ~280 css px wide: a choice)

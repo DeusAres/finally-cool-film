@@ -8,7 +8,7 @@
 // Adobe ColorMatrix of the model (XYZ D65 -> camera, as dcraw / LibRaw adobe_coeff, /10000).
 // Not supported: 14-bit ORF of the OM-1 generation (another codec), lens corrections.
 
-import { parseTIFF, tiffMagic, cameraColour, developCFA, PAD, CFA_WHITE, cfaValue } from './dng.js';
+import { parseTIFF, tiffMagic, cameraColour, developCFA, linearizeCFA, shotMeta } from './dng.js';
 
 /** Adobe ColorMatrix (D65) per Olympus model, x10000, from LibRaw's colordata (Adobe DNG Converter values). */
 const ADOBE = {
@@ -160,27 +160,6 @@ function olympusDecompress(u8, off, end, W, H) {
   return { out, errors };
 }
 
-/**
- * Raw level where the sensor saturates. Olympus sensors clip below the 12-bit maximum (XZ-1 at ISO 100: 3971 of
- * 4095), seen as a pile of pixels at the top of the histogram, far denser than the bins just below it. Returns the
- * bottom of that pile, or `white` when there is none (nothing clipped). Without it a blown highlight stops at ~0.97
- * of the per-channel sensor white, the highlight recovery (dng.js satLift) only half engages and the raw R/B WB
- * gains turn it magenta.
- */
-function clipLevel(raw, white) {
-  const h = new Uint32Array(white + 1);
-  for (let i = 0; i < raw.length; i++) h[raw[i]]++;   // decoder output is <= white
-  let top = white;
-  while (top > 0 && !h[top]) top--;
-  if (top < 0.75 * white) return white;
-  let ref = 0;
-  for (let v = top - 24; v < top - 8; v++) ref += h[v];
-  const thr = ref / 2 + 4;   // 8x the mean density of the 16 bins below
-  let lo = top, pile = 0;
-  while (lo > top - 8 && h[lo] > thr) pile += h[lo--];
-  return pile >= 64 ? lo + 1 : white;
-}
-
 export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
   const buf = ArrayBuffer.isView(arrayBuffer)
     ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
@@ -190,7 +169,6 @@ export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
   const W = P.one(ifd0, 256), H = P.one(ifd0, 257), comp = P.one(ifd0, 259, 1);
   const offs = P.values(ifd0, 273), cnts = P.values(ifd0, 279);
   if (!W || !H || !offs || offs.length !== 1) throw new Error('ORF: raw strip not found');
-  // dcraw: Olympus-compressed when the strip is far smaller than 16 bit/px
   // Olympus-compressed (dcraw: 16 bps tag, strip far smaller than 12-bit packed); packed/unpacked ORF not handled
   if (comp !== 1 || cnts[0] * 2 >= W * H * 3) throw new Error(`ORF: formato non supportato (${model})`);
   // a cut-short file (interrupted copy / download) would decode its missing rows from zero bytes, without errors
@@ -212,7 +190,6 @@ export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
   const black = [bl[0], (bl[1] + bl[2]) / 2, bl[3]];
   const wb = [rb[0] / 256, 1, rb[1] / 256];
   const neutral = wb.map((g) => 1 / g);
-  const wbMax = Math.max(...wb);
 
   // crop as the camera's JPEG (ImageProcessing 0x0612..0x0615: left, top, width, height)
   let cx = (ip.values(0x0612) || [0])[0], cy = (ip.values(0x0613) || [0])[0];
@@ -223,19 +200,7 @@ export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
   const { out: raw, errors } = olympusDecompress(u8, offs[0], offs[0] + cnts[0], W, H);
   if (errors > W * H * 1e-4) throw new Error('ORF: dati compressi non validi');
 
-  // linearize into the padded CFA, as dng.js put(): (v - black) * wb[c] / wbMax, sensor white = CFA_WHITE, signed
-  const PW = W + 2 * PAD, PH = H + 2 * PAD, cfa = new Int16Array(PW * PH);
-  // clipped photosites (>= the measured clip level) go to exactly the channel's sensor white, the level the
-  // highlight recovery expects; the scale of everything below is unchanged (white = 2^bits - 1)
-  const scale = [0, 1, 2].map((c) => (wb[c] / wbMax) * CFA_WHITE / (white - black[c]));
-  const clip = clipLevel(raw, white), sat = wb.map((g) => Math.ceil((g / wbMax) * CFA_WHITE));
-  for (let y = 0; y < H; y++) {
-    const po = (y + PAD) * PW + PAD, ro = y * W;
-    for (let x = 0; x < W; x++) {
-      const v = raw[ro + x], c = colorAt(y, x), f = (v - black[c]) * scale[c];
-      cfa[po + x] = v >= clip ? sat[c] : cfaValue(f);
-    }
-  }
+  const { cfa, PW, PH, clip } = linearizeCFA(raw, W, H, colorAt, black, white, wb);
 
   const col = cameraColour({ cm1: adobe.map((v) => v / 10000) }, neutral);
   const meta = {
@@ -243,13 +208,7 @@ export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
     cfaPattern: cfaPat, rawW: W, rawH: H, crop: [cx, cy, cw, ch], cct: col.cct, whiteXY: col.whiteXY,
     cameraToRec2020: col.M, gainMaps: 0, decodeErrors: errors,
   };
-  if (exif) {
-    meta.exposureTime = P.one(exif, 33434, undefined);
-    meta.fNumber = P.one(exif, 33437, undefined);
-    meta.iso = P.one(exif, 34855, undefined);
-    meta.focalLength = P.one(exif, 37386, undefined);
-    meta.dateTimeOriginal = P.str(exif, 36867) || undefined;
-  }
+  if (exif) Object.assign(meta, shotMeta(P, exif));
   const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide });
   return { ...res, space: 'rec2020', exposure: 0, meta };
 }
