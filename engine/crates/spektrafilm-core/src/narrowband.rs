@@ -10,6 +10,7 @@
 //! primaries are monochromatic at 630 / 532 / 467 nm, near the default bands). A neutral positive is
 //! the caller's inversion of this scan (web/lib/invert.js).
 
+use rayon::prelude::*;
 use spektrafilm_math::precision::{from_f64, srgb_encode};
 
 use crate::frontier::{FrontierBase, FrontierLut, band_transmittance, band_weights, film_spectra};
@@ -21,7 +22,7 @@ pub fn scan_lut(film: &Profile, bands: &NarrowbandParams, data_min: [f64; 3], da
     let (cd, base) = film_spectra(film);
     let weights = band_weights(&cd, &base, bands.peak_nm, bands.fwhm_nm);
     FrontierLut::from_fn(
-        |cmy| band_transmittance(&cd, &base, &weights, cmy).map(|t| srgb_encode(from_f64(t.clamp(0.0, 1.0))) as f64),
+        move |cmy| band_transmittance(&cd, &base, &weights, cmy).map(|t| srgb_encode(from_f64(t.clamp(0.0, 1.0))) as f64),
         data_min,
         data_max,
         steps,
@@ -46,18 +47,18 @@ pub fn setup_model(bands: &NarrowbandParams) -> FrontierModelParams {
 
 /// The narrowband scan with the film-type setup: per channel `10^-D'` (`D'` the base-removed band density on G's axis,
 /// `FrontierBase::setup_density`), encoded as `scan_lut`'s output. Equal channels = a grey the stock recorded as grey.
-pub fn setup_scan_lut(base: &FrontierBase, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> FrontierLut {
+pub fn setup_scan_lut(base: FrontierBase, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> FrontierLut {
     // the band densities of the nodes are cached (FrontierBase::raw_density_nodes): a rebuild is the setup map only
-    let raw = [steps, 3 * (steps - 1) + 1].map(|n| (n, base.raw_density_nodes(data_min, data_max, n)));
-    FrontierLut::from_node_fn(
-        |n, idx, _| {
-            let t = &raw.iter().find(|r| r.0 == n).expect("a grid of from_node_fn").1;
-            base.setup_density_of_raw(t[idx]).map(|d| srgb_encode(from_f64(10f64.powf(-d).clamp(0.0, 1.0))) as f64)
-        },
-        data_min,
-        data_max,
-        steps,
-    )
+    let nodes = move |n: usize| -> Vec<f64> {
+        let raw = base.raw_density_nodes(data_min, data_max, n);
+        let mut out = vec![0.0f64; n * n * n * 3];
+        out.par_chunks_exact_mut(3).zip(raw.par_iter()).for_each(|(dst, r)| {
+            let d = base.setup_density_of_raw(*r);
+            dst.copy_from_slice(&d.map(|d| srgb_encode(from_f64(10f64.powf(-d).clamp(0.0, 1.0))) as f64));
+        });
+        out
+    };
+    FrontierLut::from_grid(Box::new(nodes), data_min, data_max, steps)
 }
 
 #[cfg(test)]
