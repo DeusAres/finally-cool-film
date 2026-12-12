@@ -470,7 +470,7 @@ export function initUI2(api) {
 
   // --- menu (open, reset all, classic UI, credits)
   $('u2menu').onclick = () => sheet(`<h2>Foto<button class="u2x" data-close>✕</button></h2>
-    <button class="u2go u2gopri" id="u2open">${svg('photo')}<span><b>Apri foto</b><i>DNG, ORF, JPEG, HEIC</i></span></button>
+    <button class="u2go u2gopri" id="u2open">${svg('photo')}<span><b>Apri foto</b><i>DNG, ORF, NEF, JPEG, HEIC</i></span></button>
     <button class="u2go" id="u2resetall">${svg('reset')}<span><b>Azzera tutte le modifiche</b><i>torna alla pellicola com'è</i></span></button>
     <button class="u2go" id="u2classic">${svg('base')}<span><b>Interfaccia classica</b><i>quella di prima (si torna da File)</i></span></button>
     <p class="u2credits">${document.querySelector('.credits')?.innerHTML || ''}</p>`, (s) => {

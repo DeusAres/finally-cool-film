@@ -760,7 +760,7 @@ async function loadPhoto(file) {
     log(`photo: ${file.name} ${file.type} ${(file.size / 1e6).toFixed(1)} MB`);
     if (await isRaw(file)) {
       // DNG (raw.js): scene-linear Rec.2020, half-float frame; output in Display P3.
-      if (!gpu) throw new Error('I file RAW (DNG / ORF) richiedono WebGPU');
+      if (!gpu) throw new Error('I file RAW (DNG / ORF / NEF) richiedono WebGPU');
       // the 'before' view, half-float frame and thumbs come converted (raw.js previewOf); the view lives on as preview.data only
       const t = performance.now(), ahead = await takePrefetched(file);
       const { view, ...raw } = ahead ?? await loadRaw(file, PREVIEW_LONG_SIDE, 0, { signal: abort.signal, thumbs: [THUMB_PX], means: [HYPER_THUMB_PX] });

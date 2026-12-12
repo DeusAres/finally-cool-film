@@ -27,7 +27,7 @@
 
 const TYPE_SIZE = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4];
 
-/** The TIFF magic of a header (its first 4 bytes, II or MM byte order): 42 (TIFF, DNG) or Olympus ORF's 0x4f52 'RO' /
+/** The TIFF magic of a header (its first 4 bytes, II or MM byte order): 42 (TIFF, DNG, NEF) or Olympus ORF's 0x4f52 'RO' /
  * 0x5352 'RS'; 0 for anything else (BigTIFF included). The one header check: parseTIFF, raw.js isRaw, exif.js, orf.js. */
 export function tiffMagic(h) {
   const le = h[0] === 0x49 && h[1] === 0x49;
@@ -36,19 +36,22 @@ export function tiffMagic(h) {
   return m === 42 || m === 0x4f52 || m === 0x5352 ? m : 0;
 }
 
-export function parseTIFF(buf) {
+/** The TIFF in `buf` (its header at byte `base`, every offset in it relative to `base`: 0 for a file, the embedded TIFF of a
+ * Nikon MakerNote otherwise). readIFD takes an offset as the tags hold it; a tag's `at` is absolute in `buf`. */
+export function parseTIFF(buf, base = 0) {
   const dv = new DataView(buf);
-  const le = dv.getUint16(0, false) === 0x4949;
-  if (!tiffMagic(new Uint8Array(buf, 0, 4))) throw new Error('DNG: not a TIFF file (or BigTIFF / unknown variant)');
+  const le = dv.getUint16(base, false) === 0x4949;
+  if (!tiffMagic(new Uint8Array(buf, base, 4))) throw new Error('DNG: not a TIFF file (or BigTIFF / unknown variant)');
 
   function readIFD(off) {
+    off += base;
     const n = dv.getUint16(off, le);
     const tags = new Map();
     for (let i = 0; i < n; i++) {
       const e = off + 2 + i * 12;
       const tag = dv.getUint16(e, le), type = dv.getUint16(e + 2, le), count = dv.getUint32(e + 4, le);
       const size = (TYPE_SIZE[type] || 1) * count;
-      const at = size <= 4 ? e + 8 : dv.getUint32(e + 8, le);
+      const at = size <= 4 ? e + 8 : base + dv.getUint32(e + 8, le);
       tags.set(tag, { type, count, at });
     }
     return { tags, next: dv.getUint32(off + 2 + n * 12, le) };
@@ -89,7 +92,7 @@ export function parseTIFF(buf) {
     return t ? new Uint8Array(buf, t.at, t.count * (TYPE_SIZE[t.type] || 1)) : null;
   };
 
-  const ifd0 = readIFD(dv.getUint32(4, le));
+  const ifd0 = readIFD(dv.getUint32(base + 4, le));
   return { dv, le, ifd0, readIFD, values, one, str, bytes };
 }
 
@@ -98,7 +101,8 @@ export function parseTIFF(buf) {
 const lutCache = new Map();
 let unstuffBuf = null;
 
-function huffLUT(b, p) {
+/** Canonical Huffman table -> lookup by the next 16 bits (LJ92 here, Nikon's trees in nef.js). */
+export function huffLUT(b, p) {
   // b[p..p+15] = counts per code length, followed by symbols. Returns 64K LUT: (len<<8)|ssss.
   let total = 0;
   for (let i = 0; i < 16; i++) total += b[p + i];
@@ -260,7 +264,7 @@ function inv3(m) {
 const XYZ_TO_REC2020 = [1.7166512, -0.3556708, -0.2533663, -0.6666844, 1.6164812, 0.0157685, 0.0176399, -0.0427706, 0.9421031];
 const REC2020_LUMA = inv3(XYZ_TO_REC2020).slice(3, 6);   // Y row of Rec.2020 -> XYZ: the luminance weights (noiseFloor)
 const BRADFORD = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296];
-const D65 = [0.95047, 1, 1.08883];
+export const D65 = [0.95047, 1, 1.08883];
 const D50 = [0.96422, 1, 0.82521];
 
 // EXIF LightSource -> CCT (as in the DNG SDK)
@@ -712,6 +716,53 @@ export const CFA_WHITE = 32767, CFA_MIN = -32768;
 /** A linearized CFA value `f` as stored: rounded, clipped to the Int16 range. */
 export const cfaValue = (f) => (f >= CFA_WHITE ? CFA_WHITE : f <= CFA_MIN ? CFA_MIN : Math.round(f));
 
+/**
+ * Raw level where the sensor saturates. Sensors clip below the format's maximum (Olympus XZ-1 at ISO 100: 3971 of 4095;
+ * Nikon, Adobe's white levels in LibRaw's colordata: D3200 4025, D90 3840 of 4095), seen as a pile of pixels at the top of
+ * the histogram, far denser than the bins just below it. Returns the bottom of that pile, or `white` when there is none
+ * (nothing clipped). Without it a blown highlight stops at ~0.97 of the per-channel sensor white, the highlight recovery
+ * (satLift) only half engages and the raw R/B WB gains turn it magenta.
+ */
+function clipLevel(raw, white) {
+  const h = new Uint32Array(white + 1);
+  for (let i = 0; i < raw.length; i++) h[raw[i]]++;   // decoder output is <= white
+  let top = white;
+  while (top > 0 && !h[top]) top--;
+  if (top < 0.75 * white) return white;
+  let ref = 0;
+  for (let v = top - 24; v < top - 8; v++) ref += h[v];
+  const thr = ref / 2 + 4;   // 8x the mean density of the 16 bins below
+  let lo = top, pile = 0;
+  while (lo > top - 8 && h[lo] > thr) pile += h[lo--];
+  return pile >= 64 ? lo + 1 : white;
+}
+
+/**
+ * The padded CFA of a non-DNG raw (orf.js, nef.js): `raw` is the W x H mosaic (levels <= `white`, colour colorAt(y, x)),
+ * linearized as decodeDNG's `put` does: (v - black[c]) * wb[c] / max(wb), sensor white = CFA_WHITE, signed. Clipped
+ * photosites (>= the measured clip level, clipLevel) go to exactly the channel's sensor white, the level the highlight
+ * recovery expects; the scale of everything below is unchanged (white = the format's maximum). Returns { cfa, PW, PH, clip }.
+ */
+export function linearizeCFA(raw, W, H, colorAt, black, white, wb) {
+  const wbMax = Math.max(...wb), PW = W + 2 * PAD, PH = H + 2 * PAD, cfa = new Int16Array(PW * PH);
+  const scale = [0, 1, 2].map((c) => (wb[c] / wbMax) * CFA_WHITE / (white - black[c]));
+  const clip = clipLevel(raw, white), sat = wb.map((g) => Math.ceil((g / wbMax) * CFA_WHITE));
+  for (let y = 0; y < H; y++) {
+    const po = (y + PAD) * PW + PAD, ro = y * W;
+    for (let x = 0; x < W; x++) {
+      const v = raw[ro + x], c = colorAt(y, x), f = (v - black[c]) * scale[c];
+      cfa[po + x] = v >= clip ? sat[c] : cfaValue(f);
+    }
+  }
+  return { cfa, PW, PH, clip };
+}
+
+/** The shot's EXIF fields every decoder keeps in meta, from the Exif IFD `ex` of the TIFF `P`. */
+export const shotMeta = (P, ex) => ({
+  exposureTime: P.one(ex, 33434, undefined), fNumber: P.one(ex, 33437, undefined), iso: P.one(ex, 34855, undefined),
+  focalLength: P.one(ex, 37386, undefined), dateTimeOriginal: P.str(ex, 36867) || undefined,
+});
+
 export async function decodeDNG(arrayBuffer, { maxLongSide } = {}) {
   const buf = ArrayBuffer.isView(arrayBuffer)
     ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
@@ -823,14 +874,7 @@ export async function decodeDNG(arrayBuffer, { maxLongSide } = {}) {
     blackLevel: blv, whiteLevel: white, cfaPattern: cfaPat, rawW: W, rawH: H, crop: [cx, cy, cw, ch],
   };
   const exifOff = P.one(ifd0, 34665, 0);
-  if (exifOff) {
-    const ex = P.readIFD(exifOff);
-    meta.exposureTime = P.one(ex, 33434, undefined);
-    meta.fNumber = P.one(ex, 33437, undefined);
-    meta.iso = P.one(ex, 34855, undefined);
-    meta.focalLength = P.one(ex, 37386, undefined);
-    meta.dateTimeOriginal = P.str(ex, 36867) || undefined;
-  }
+  if (exifOff) Object.assign(meta, shotMeta(P, P.readIFD(exifOff)));
 
   const col = buildColour(P, ifd0, neutral);
   meta.cct = col.cct; meta.whiteXY = col.whiteXY; meta.cameraToRec2020 = col.M;
@@ -936,7 +980,7 @@ export function developCFA({ cfa, PW, PH, aW, aH, cx, cy, cw, ch, colorAt, wb, M
 // decoded pixel the mean of `area` photosites (a quarter of them red, a quarter blue, half green; demosaic and resize are
 // linear, so their means are the plane's), through the colour matrix to linear Rec.2020 (planes independent). Measured the
 // other way, on the image's darkest areas, it read texture as noise on frames without real blacks (100x on a lit cat).
-/** [luminance (Rec.2020), R, G, B] noise sigma of the decode; zeros without a NoiseProfile (and for ORF). */
+/** [luminance (Rec.2020), R, G, B] noise sigma of the decode; zeros without a NoiseProfile (and for ORF, NEF). */
 function noiseFloor(profile, wb, M, area) {
   if (!profile || profile.length < 2) return [0, 0, 0, 0];
   const O = [0, 1, 2].map((c) => profile[profile.length >= 6 ? 2 * c + 1 : 1]);

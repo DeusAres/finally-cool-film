@@ -3,7 +3,7 @@
 // Protocol: in { id, file, h } (a File, its thumbnail's height in px); out { id, blob } (a JPEG) or { id, error }.
 // The fastest picture the file holds, the photo as shot, before any look:
 //   JPEG / PNG / HEIC... : the browser's decode, scaled while decoding (createImageBitmap resizeHeight).
-//   DNG: its largest embedded JPEG preview; ORF: the maker note's preview (Olympus CameraSettings 0x2020, tags 0x101 / 0x102,
+//   DNG, NEF: the largest embedded JPEG preview (a NEF's full-size one in its first SubIFD); ORF: the maker note's preview (Olympus CameraSettings 0x2020, tags 0x101 / 0x102,
 //     offsets from the maker note's start; 3200x2400 at ~50 KB into the sample ORF). Only the IFDs and that JPEG are read
 //     (small slices: the file is not loaded).
 //   A raw without a preview (Indigo's DNGs hold only the raw and a 512x384 mask): a reduced decode (raw.js, longest side
@@ -39,7 +39,7 @@ async function thumbOf(file, h) {
   try { return await toJpeg(bmp, 1, h); } finally { bmp.close(); }
 }
 
-/** A TIFF raw's embedded JPEG preview, read by slices: { blob, orientation } or null. DNG: the largest JPEG among IFD0's chain
+/** A TIFF raw's embedded JPEG preview, read by slices: { blob, orientation } or null. DNG, NEF: the largest JPEG among IFD0's chain
  * and its SubIFDs (JPEG-compressed strips, or a JPEGInterchangeFormat pair; not the CFA / LinearRaw itself). ORF: the maker
  * note's preview. */
 async function embedded(file, orf) {

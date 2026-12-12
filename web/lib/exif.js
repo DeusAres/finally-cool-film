@@ -169,9 +169,9 @@ async function exifFromHeic(file) {
 async function readTiff(file, rawHead = 8 << 20) {
   if (!file) return null;
   const id = `${file.type || ''} ${file.name || ''}`;
-  // TIFF-based raws (DNG, ORF, TIFF) by header too: phone raws are often named without an extension (Indigo's IDG_...).
+  // TIFF-based raws (DNG, ORF, NEF, TIFF) by header too: phone raws are often named without an extension (Indigo's IDG_...).
   const h = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  if (tiffMagic(h) || /image\/(x-adobe-dng|x-olympus-orf|tiff)/i.test(file.type || '') || /\.(dng|orf|tiff?)$/i.test(file.name || '')) {
+  if (tiffMagic(h) || /image\/(x-adobe-dng|x-olympus-orf|x-nikon-nef|tiff)/i.test(file.type || '') || /\.(dng|orf|nef|tiff?)$/i.test(file.name || '')) {
     return new Uint8Array(await file.slice(0, rawHead).arrayBuffer());
   }
   if (/hei[cf]/i.test(id)) return exifFromHeic(file);
