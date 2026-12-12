@@ -28,6 +28,10 @@ pub fn gaussian_blur_channel(data: &[Scalar], w: u32, h: u32, sigma: f32) -> Vec
     chan
 }
 
+/// Python `_EXPONENTIAL_GAUSSIAN_FITS[3]`: (amplitude, σ / decay) of the 3 Gaussians whose sum approximates an isotropic 2D
+/// exponential PSF (`exponential_filter_channel`; the GPU DIR tail reads the same).
+pub const EXPONENTIAL_GAUSSIAN_FIT: [(f64, f64); 3] = [(0.1633, 0.5360), (0.6496, 1.5236), (0.1870, 2.7684)];
+
 /// Sum-of-3-Gaussians approximation of an isotropic 2D exponential PSF
 /// `exp(-r / decay) / (2π · decay²)`. Matches Python's
 /// `fast_exponential_filter` with `n_gaussians=3` bit-for-bit (same
@@ -40,12 +44,10 @@ pub fn exponential_filter_channel(
     h: u32,
     decay_constant: f32,
 ) -> Vec<Scalar> {
-    // Python `_EXPONENTIAL_GAUSSIAN_FITS[3]` — amplitude, σ / decay.
-    const FIT: [(f64, f64); 3] = [(0.1633, 0.5360), (0.6496, 1.5236), (0.1870, 2.7684)];
     let n = data.len();
     let mut result = vec![ZERO; n];
     let decay_f64 = decay_constant as f64;
-    for &(amp, ratio) in &FIT {
+    for &(amp, ratio) in &EXPONENTIAL_GAUSSIAN_FIT {
         let sigma_k = (ratio * decay_f64) as f32;
         let component = gaussian_blur_channel(data, w, h, sigma_k);
         let amp_s = from_f64(amp);

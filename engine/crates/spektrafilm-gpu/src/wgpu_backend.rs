@@ -4511,7 +4511,10 @@ fn build_post_scan_state(
 /// correction, then subtracts its diffusion from log_raw (buf_b) in place, log_raw -= (1-w)·core + w·tail:
 /// - core: the narrow Gaussian at full size, its V pass adding -(1-w) x the blur into buf_b (when it is wider than
 ///   IDENTITY_BLUR_SIGMA; else -(1-w) x the correction itself);
-/// - tail: the wide Gaussian, a `SmoothField` (blurred on a shrunk copy, added back with -w);
+/// - tail: the exponential filter of decay `diffusion_tail_px`, as the CPU's (`couplers.rs`, Python's fast_exponential_filter:
+///   3 Gaussians, `EXPONENTIAL_GAUSSIAN_FIT`), a `SmoothField` (blurred on a shrunk copy, added back with -w). Until 4.84
+///   the GPU used one Gaussian of σ = the decay: ~1.7x narrower in rms than the model the v4 calibrations (sf-eval, CPU)
+///   measured;
 /// then re-interpolates `density_curves_0` (buf_b → buf_a).
 #[cfg(feature = "wgpu-backend")]
 struct DirState {
@@ -4656,7 +4659,11 @@ fn build_dir_state(
         let s = dp.diffusion_size_px;
         DirCore::Blur(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, [s; 3], [w - 1.0; 3], &buf_correction, buf_a, buf_b, width, height))
     };
-    let tail = build_smooth_field(device, backend, "dir_tail", &[(dp.diffusion_tail_px, [-w; 3])], &buf_correction, buf_a, buf_b, width, height);
+    let tail_comps: Vec<(f32, [f32; 3])> = spektrafilm_math::gaussian::EXPONENTIAL_GAUSSIAN_FIT
+        .iter()
+        .map(|&(amp, ratio)| ((ratio * dp.diffusion_tail_px as f64) as f32, [-w * amp as f32; 3]))
+        .collect();
+    let tail = build_smooth_field(device, backend, "dir_tail", &tail_comps, &buf_correction, buf_a, buf_b, width, height);
 
     // ── 3. Final density curve re-interp using density_curves_0: buf_b (corrected log_raw) → buf_a ──
     let density_pipe = backend.cached_pipeline(
