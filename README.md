@@ -14,6 +14,11 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v4.86**: **Ritaglio: maniglie sempre a portata.** In Trasforma il riquadro di ritaglio con le maniglie c'è sia in Raddrizza
+  sia in Ritaglia (prima solo in Ritaglia; Bordo e Cornice mostrano ancora la foto ritagliata). Oltre ai quattro angoli,
+  una maniglia a metà di ogni lato sposta solo quel lato (con le proporzioni bloccate l'altro lato segue, centrato). Sul
+  telefono le maniglie in alto finivano sotto la riga di stato e l'istogramma, quelle in basso sotto il pannello, i
+  pulsanti A/B / Adatta o la mascotte: mentre si ritaglia la foto sta tutta sopra di loro e le maniglie vengono prima.
 - **v4.85**: **NEF Nikon.** L'app apre i raw Nikon (`web/lib/nef.js`): compressione Nikon senza perdita e con perdita a
   12 / 14 bit e non compresso, serie D e Z, Df, Coolpix A, Nikon 1; nero, bilanciamento e ritaglio dal MakerNote, matrice
   Adobe del modello. Valori grezzi identici a LibRaw su 31 file di prova (tra cui D3300, Z 6, Z 7, D750, D850). NEF High

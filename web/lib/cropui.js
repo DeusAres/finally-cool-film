@@ -1,7 +1,7 @@
 // Ritaglia (Trasforma): the crop box over the preview, its formats and lock (from app.js, 4.45).
-// While the crop is edited (classic UI: the Trasforma tab; UI 2: its Ritaglia tool) the whole turned frame renders and #cropUI lies on the canvas: the crop box
-// (thirds grid), the cut-away part darkened, not removed (user). A corner resizes it (the opposite corner stays put), the box
-// drags. A format (Libero, Originale, the usual print / screen ratios, user) or the lock (the box's own ratio) keeps its
+// While the crop is edited (classic UI: the Trasforma tab; UI 2: its Raddrizza and Ritaglia tools) the whole turned frame renders and #cropUI lies on the canvas: the crop box
+// (thirds grid), the cut-away part darkened, not removed (user). A corner resizes it (the opposite corner stays put), an edge
+// handle one side (4.86, user: "oltre che negli angoli ... anche quelli laterali"), the box drags. A format (Libero, Originale, the usual print / screen ratios, user) or the lock (the box's own ratio) keeps its
 // proportions; ⟲ turns the format (portrait <-> landscape). Moving it only moves the box (no render); leaving the editing renders
 // the crop as the output frame (lib/tilt.js). Raddrizza turns about the whole frame's centre and the crop is a window of the
 // turned frame, so a tilt over a cropped preview brings in what lies outside the crop. The grid is there all the time
@@ -10,28 +10,33 @@
 // the box with the photo (app.js rotate). The crop is in fractions of the turned frame.
 import { FULL } from './tilt.js';
 
-const CROP_MIN_PX = 48;   // the smallest box side on screen (CSS px): the corner marks still fit inside (a choice)
+const CROP_MIN_PX = 48;   // the smallest box side on screen (CSS px): two corner marks (15 px in) and an edge mark (18 px) fit (a choice)
 // Libero, Originale (the frame's ratio), then [short, long] sides, shown short:long in portrait and long:short in landscape
 // (the usual prints and screens: a choice)
 const CROP_FORMATS = ['free', 'orig', [1, 1], [4, 5], [3, 4], [2, 3], [9, 16]];
 const CROP_SHAPE_PX = 30;   // a format button's shape, its long side
 const clamp01 = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 
-/** `c` resized from corner `h` ('nw' | 'ne' | 'sw' | 'se') by (dx, dy) (fractions of the frame), the opposite corner fixed. In
- * frame-height units (x × A, A = the frame's aspect) so that a locked box keeps its shape on screen. `min`: the smallest side. */
+/** `c` resized from handle `h` by (dx, dy) (fractions of the frame): a corner ('nw' | 'ne' | 'sw' | 'se') keeps the opposite
+ * corner fixed, an edge ('n' | 's' | 'w' | 'e') the opposite edge, the other axis keeping its span (a locked box: following the
+ * pulled side, about the box's centre on that axis). In frame-height units (x × A, A = the frame's aspect) so that a locked
+ * box keeps its shape on screen. `min`: the smallest side. */
 export function resizedCrop(c, h, dx, dy, A, min, locked) {
-  const west = h[1] === 'w', north = h[0] === 'n';
-  const ax = (west ? c.x + c.w : c.x) * A, ay = north ? c.y + c.h : c.y;          // the fixed corner
-  const roomW = west ? ax : A - ax, roomH = north ? ay : 1 - ay;                  // up to the frame's edge
-  let w = Math.min(roomW, Math.max(min, (west ? -1 : 1) * dx * A + c.w * A));
-  let hh = Math.min(roomH, Math.max(min, (north ? -1 : 1) * dy + c.h));
+  const west = h.includes('w'), north = h.includes('n'), sx = west || h.includes('e'), sy = north || h.includes('s');
+  const cx = (c.x + c.w / 2) * A, cy = c.y + c.h / 2;
+  const ax = west ? (c.x + c.w) * A : c.x * A, ay = north ? c.y + c.h : c.y;    // the fixed side (an axis the handle moves)
+  // room up to the frame's edge: from the fixed side, or both ways about the centre (an axis the handle does not move)
+  const roomW = sx ? (west ? ax : A - ax) : 2 * Math.min(cx, A - cx), roomH = sy ? (north ? ay : 1 - ay) : 2 * Math.min(cy, 1 - cy);
+  let w = sx ? Math.min(roomW, Math.max(min, (west ? -1 : 1) * dx * A + c.w * A)) : c.w * A;
+  let hh = sy ? Math.min(roomH, Math.max(min, (north ? -1 : 1) * dy + c.h)) : c.h;
   if (locked) {
     const r = (c.w * A) / c.h;
-    if (w / hh > r) hh = w / r; else w = hh * r;                                  // follow the larger pull
+    if (!sy || (sx && w / hh > r)) hh = w / r; else w = hh * r;                   // the pulled side (a corner: the larger pull)
     const k = Math.min(1, roomW / w, roomH / hh);                                 // then back inside the frame
     w *= k; hh *= k;
   }
-  return { x: (west ? ax - w : ax) / A, y: north ? ay - hh : ay, w: w / A, h: hh };
+  const x = sx ? (west ? ax - w : ax) : cx - w / 2, y = sy ? (north ? ay - hh : ay) : cy - hh / 2;
+  return { x: x / A, y, w: w / A, h: hh };
 }
 /** `c` re-fitted to the ratio `r` (W / H in px) in a frame of aspect A: as large as the frame allows, centred where it was. */
 export function fitCrop(c, r, A) {

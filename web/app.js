@@ -118,7 +118,7 @@ const sceneGain = (u) => 2 ** (u.ev - underEv() + baselineEv());
 // our input pass only conditions the light (display→scene, exposure, lens, Texture, Chiarezza, Nitidezza, Vividezza).
 let forceSRGB = false;   // IG export: sRGB output (P3 dulls saturated reds on Instagram)
 // Ritaglia (Trasforma; lib/tilt.js): the crop of the turned frame (fractions); while it is edited (classic UI: the Trasforma tab;
-// UI 2: its Ritaglia tool, ui2.js syncCrop) the whole frame renders and the crop is drawn over it, elsewhere the crop is the
+// UI 2: its Raddrizza and Ritaglia tools, ui2.js syncCrop) the whole frame renders and the crop is drawn over it, elsewhere the crop is the
 // output frame.
 const cropUI = initCropUI({ stage, view, active: () => !!photo, aspect: () => photo.preview.w / photo.preview.h,
   onEdit: () => render(), onMove: () => histoSoon() });
@@ -665,9 +665,18 @@ for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) compare.addEven
 compare.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- zoom & pan (lib/viewport.js) ----------
+const u2Cover = () => parseFloat(getComputedStyle(document.body).getPropertyValue('--u2h')) || 0;   // UI 2's panel over the stage (ui2.js)
+/** Px above UI 2's panel taken by the chips and the mascot floating over the stage's bottom (0: none shown). */
+function floatersRoom() {
+  const top = stage.getBoundingClientRect().bottom - u2Cover();
+  return Math.max(0, ...[$('tools'), $('u2mascot')].filter((e) => e?.getClientRects().length).map((e) => top - e.getBoundingClientRect().top));
+}
 const viewport = initViewport({ stage, view, layers: [view, dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
   margins: () => frameM, active: () => !!photo, onChange: () => cropUI.place(),
-  cover: () => parseFloat(getComputedStyle(document.body).getPropertyValue('--u2h')) || 0 });   // UI 2's panel (ui2.js)
+  cover: u2Cover,
+  // crop edited: the box's handles above UI 2's panel and, on the phone (the panel over the stage), above what floats on the
+  // stage's bottom over it (the A/B / Adatta chips, the mascot)
+  keepAbove: () => (!cropUI.editing() ? null : u2Cover() > 0 ? floatersRoom() : 0) });
 const fitToScreen = viewport.fit;
 $('fit').addEventListener('click', fitToScreen);
 
@@ -1294,11 +1303,14 @@ if (UI2) {
     baseOf: sliderBase, renderDefault,
     snapshot: UI2_SNAPSHOT, restore: ui2Restore,
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
-    cropEditing: (on) => cropUI.setEditing(on),
+    cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepAbove changes with it
     cropGrid: (on) => cropUI.guide(on),
     rotate: (q) => rotate(q),
     exportFull: (ig, deliver) => exportFull(ig, deliver),
   });
+  // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted crop box follows it (next frame:
+  // ui2.js updates --u2h from its own observer)
+  new ResizeObserver(() => requestAnimationFrame(() => { if (cropUI.editing() && viewport.isFitted()) fitToScreen(); })).observe($('u2'));
   lib = initLibrary({
     load: loadPhoto, adopt: adoptPhoto, current: () => photo, defaults: quietDefaults,
     snapshot: UI2_SNAPSHOT, restore: (st) => ui2Restore(st), edited: () => ui2.edited(),

@@ -4,9 +4,12 @@
 // image (a fit includes them); `active()`: a photo is open; `onChange()`: after every move (the crop box follows it);
 // `cover()`: px of the stage's bottom under a see-through panel (UI 2 on the phone, 0 elsewhere). A fit takes the whole stage:
 // an image that fits above the panel is centred there (as without it), a taller one starts at the top and goes on under it.
+// `keepAbove()`: null, or px: the fit keeps the whole image above the panel with that much free under it instead (the crop is
+// edited: its bottom handles must lie neither under the panel nor under the chips over it; 4.86, user: "devono essere sempre
+// disponibili le prese").
 const MIN_ZOOM = 0.05, MAX_ZOOM = 6;
 
-export function initViewport({ stage, view, layers, label, margins, active, onChange, cover = () => 0 }) {
+export function initViewport({ stage, view, layers, label, margins, active, onChange, cover = () => 0, keepAbove = () => null }) {
   let zoom = 1, panX = 0, panY = 0, fitted = true;
 
   function applyTransform() {
@@ -19,9 +22,11 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
     if (!active()) return;
     const r = stage.getBoundingClientRect(), pad = 8, m = margins();
     const fw = view.width + 2 * m.mx, fh = view.height + 2 * m.my;   // the image with its film frame
-    zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min((r.width - pad * 2) / fw, (r.height - pad * 2) / fh)));
-    const c = cover(), above = r.height - c, h = fh * zoom;   // the canvas is centred in the stage: panY moves it from there
-    panX = 0; panY = h <= above - pad * 2 ? -c / 2 : pad + h / 2 - r.height / 2; fitted = true;
+    const c = cover(), above = r.height - c, keep = keepAbove(), room = keep == null ? r.height : above - keep;
+    zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min((r.width - pad * 2) / fw, (room - pad * 2) / fh)));
+    const h = fh * zoom;   // the canvas is centred in the stage: panY moves it from there
+    panX = 0; panY = keep != null ? room / 2 - r.height / 2 : h <= above - pad * 2 ? -c / 2 : pad + h / 2 - r.height / 2;
+    fitted = true;
     applyTransform();
   }
 

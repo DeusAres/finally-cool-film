@@ -247,10 +247,12 @@ export function initUI2(api) {
   const TR = { tilt: '.tilt', crop: '.crop', border: '.bordo', frame: '.cornice' };
   const trBlocks = Object.fromEntries(Object.entries(TR).map(([t, q]) => [t, park.querySelector(q)]));
   const parkAll = () => park.append(...Object.values(trBlocks));
-  // the crop is edited (whole frame + box) only in Ritaglia: Raddrizza, Bordo, Cornice and the other groups show the photo
-  // cropped (user: the border and the frame belong around the cropped photo, not the whole one)
+  // the crop is edited (whole frame + box with its handles) in Raddrizza and Ritaglia (4.86, user: the handles always there in
+  // Trasforma, but Bordo and Cornice keep showing the result); Bordo, Cornice and the other groups show the photo cropped
+  // (user: the border and the frame belong around the cropped photo, not the whole one)
   // and the grid over the photo all the time Trasforma is open (user 2026-12-08)
-  const syncCrop = () => { api.cropEditing(group === 'transform' && sel.transform === 'crop'); api.cropGrid(group === 'transform'); };
+  const CROP_EDIT = ['tilt', 'crop'];
+  const syncCrop = () => { api.cropEditing(group === 'transform' && CROP_EDIT.includes(sel.transform)); api.cropGrid(group === 'transform'); };
 
   // Preset: save the current Scanner + Effetti tools under the typed name; a tap on a name applies it (one undo step),
   // the bin deletes it
@@ -695,6 +697,8 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2nav { display: flex; border-top: 1px solid var(--line); padding: 2px 6px max(4px, calc(env(safe-area-inset-bottom) - 16px)); }
 body.ui2 #status { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 150px); padding: 3px 8px; border-radius: 6px;
   background: rgba(14,13,12,.55); color: var(--muted); font: 10.5px ui-monospace, Menlo, monospace; min-height: 0; z-index: 3; cursor: pointer; }
+/* the crop box's handles over the status line and the histogram (4.86: they hid the top handles), A/B and Adatta still above */
+body.ui2 #cropUI { z-index: 4; } body.ui2 #tools { z-index: 5; }
 /* desktop: the column (see DESK) */
 body.u2desk { grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 380px); grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: "head head" "stage u2"; }

@@ -144,6 +144,12 @@
   #cropBox i[data-h="ne"] { left: 100%; top: 0; cursor: nesw-resize; }   #cropBox i[data-h="ne"]::after { right: 19px; top: 19px; border-width: 3px 3px 0 0; }
   #cropBox i[data-h="sw"] { left: 0; top: 100%; cursor: nesw-resize; }   #cropBox i[data-h="sw"]::after { left: 19px; bottom: 19px; border-width: 0 0 3px 3px; }
   #cropBox i[data-h="se"] { left: 100%; top: 100%; cursor: nwse-resize; } #cropBox i[data-h="se"]::after { right: 19px; bottom: 19px; border-width: 0 3px 3px 0; }
+  /* the edge handles (4.86), a bar at each side's middle, as far out as the corner marks; before the corners in the markup so a
+     corner wins where a small box makes them overlap */
+  #cropBox i[data-h="n"] { left: 50%; top: 0; cursor: ns-resize; }       #cropBox i[data-h="n"]::after { left: 13px; top: 19px; border-width: 3px 0 0 0; height: 0; }
+  #cropBox i[data-h="s"] { left: 50%; top: 100%; cursor: ns-resize; }    #cropBox i[data-h="s"]::after { left: 13px; bottom: 19px; border-width: 0 0 3px 0; height: 0; }
+  #cropBox i[data-h="w"] { left: 0; top: 50%; cursor: ew-resize; }       #cropBox i[data-h="w"]::after { left: 19px; top: 13px; border-width: 0 0 0 3px; width: 0; }
+  #cropBox i[data-h="e"] { left: 100%; top: 50%; cursor: ew-resize; }    #cropBox i[data-h="e"]::after { right: 19px; top: 13px; border-width: 0 3px 0 0; width: 0; }
   /* Ritaglia: the Raddrizza header (name, value in the middle) with three icon buttons on the right; under it the formats, each
      drawn as its own shape, in a strip that scrolls sideways with faded ends like the ruler */
   .crop { padding: 6px 0 4px; }
@@ -216,7 +222,7 @@
   </div>
   <canvas class="overlay" id="histo" width="256" height="112"></canvas>
   <div class="overlay" id="badge">ORIGINALE</div>
-  <div class="overlay" id="cropUI" hidden><div id="cropBox"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+  <div class="overlay" id="cropUI" hidden><div id="cropBox"><i data-h="n"></i><i data-h="s"></i><i data-h="w"></i><i data-h="e"></i><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
   <div class="overlay" id="zoomLabel"></div>
 </div>
 
