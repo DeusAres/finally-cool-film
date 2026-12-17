@@ -1,5 +1,5 @@
 import { sf, gpuErrors, gpuEvents, bootEngine, loadFilm, PAPER, BASE_PARAMS, deepMerge, inputParams, decodeRGBA, turnRGBA, forEachStrip, extractLinear, jpegThumb, THUMB_PX } from './lib/common.js';
-import { sleep, store, stripRows, PREVIEW_LONG_SIDE, PREVIEW_KPX, FRAME_UM, DESK } from './lib/util.js';
+import { sleep, store, stripRows, PREVIEW_LONG_SIDE, PREVIEW_KPX, FRAME_UM, DESK, NOISE_FLOOR_SIGMAS } from './lib/util.js';
 import { drawHistogram as paintHistogram } from './lib/histogram.js';
 import { initViewport } from './lib/viewport.js';
 import { initPanel, PANEL_DEFAULT_VH } from './lib/panel.js';
@@ -14,15 +14,15 @@ import { isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw
 import { invertAnchors, invertUniform, invertCPU } from './lib/invert.js';
 import { iccSegment } from './lib/icc.js';
 import { extractLens, lensGeometry, lensActive } from './lib/lens.js';
-import { INPUT_WGSL, INPUT_WGSL_HT, inputUniform } from './lib/lens-gpu.js';
-import { LUMA, lightGains, sceneLight, srgbToLinear, linearToSrgb } from './lib/color.js';
+import { INPUT_WGSL, INPUT_WGSL_HT, inputUniform, NR_Y_MIN } from './lib/lens-gpu.js';
+import { LUMA, lightGains, sceneLight } from './lib/color.js';
 import { igCanvas, fitInside } from './lib/igout.js';
 import { dustField, borderFields, drawDustFramed, dustIntoStrip, releaseDustStrip } from './lib/dust.js';
 import { FRAME_STYLES, frameMargins, drawFrame, frameIntoStrip } from './lib/filmframe.js';
 import { OUTPUT_WGSL, packParams, toSpaceCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
 import { tiltRuler } from './lib/ruler.js';
-import { hyperToneMap, hyperArray, hyperGainCPU, hyperScanCPU } from './lib/hypertone.js';
+import { hyperToneMap, hyperArray, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
@@ -229,9 +229,8 @@ function noiseAt(longSide) {
 /** 8-bit render of a region (x0, y0, w, h: in the output frame, outFrame) of `frame` into `target` (RGBA, w×h×4 bytes). */
 async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(frame, x0, y0, w, h, u) : null) {
   const lens = lensOf(u), expo = sceneGain(u), c = viewCrop(), o = cropPx(frame.w, frame.h, c), at0 = DISPLAY_GAIN_LUT.length;
-  if (gpu) {   // Hyper Tone's scanner part: the output pass reads the input pass's map (hypertone.js hyperScan)
-    const ht = g.ht ? { x0, y0, w, fw: o.w, fh: o.h, arr: g.arr, at0 } : null;
-    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(OUT_SPACE, invUniform(u), ht), target);
+  if (gpu) {
+    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(OUT_SPACE, invUniform(u)), target);
   }
   const map = frameMap(frame.w, frame.h, u.tilt, c);   // Raddrizza / Ritaglia (tilt.js); null when neither
   const rgb = lensActive(lens) || map
@@ -240,9 +239,12 @@ async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(f
   applyMatrix(rgb, lightOf(u, frame.p3 ? 'rec2020' : 'srgb'));   // the scene's light (the GPU: the input pass's l0..l2)
   const ip = inputPass(u);
   if (ip.ht) {   // Hyper Tone: the map's light part on the scene (hypertone.js hyperGainCPU, as the GPU pass)
-    const g = new Float32Array(3);
+    const g = new Float32Array(3), L = LUMA[frame.raw || frame.p3 ? 'rec2020' : 'srgb'], nf = Math.max(NOISE_FLOOR_SIGMAS * frameNoise(frame)[0], NR_Y_MIN);   // as the GPU pass
     for (let y = 0, j = 0; y < h; y++) {
-      for (let x = 0; x < w; x++, j += 3) { hyperGainCPU(ip.arr, at0, x0 + x, y0 + y, o.w, o.h, g); rgb[j] *= g[0]; rgb[j + 1] *= g[1]; rgb[j + 2] *= g[2]; }
+      for (let x = 0; x < w; x++, j += 3) {
+        hyperGainCPU(ip.arr, at0, x0 + x, y0 + y, o.w, o.h, L[0] * rgb[j] + L[1] * rgb[j + 1] + L[2] * rgb[j + 2] + nf, g);
+        rgb[j] *= g[0]; rgb[j + 1] *= g[1]; rgb[j + 2] *= g[2];
+      }
     }
   }
   const out = engine.process(rgb, w, h), d32 = new Uint32Array(target.buffer, target.byteOffset, w * h);
@@ -250,10 +252,6 @@ async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(f
   for (let p = 0, j = 0; p < w * h; p++, j += 3) {
     px[0] = out[j]; px[1] = out[j + 1]; px[2] = out[j + 2];
     if (inv) invertCPU(px, inv);   // v4: negative -> positive, as the GPU output pass
-    if (ip.ht) {   // Hyper Tone's scanner part, as the GPU output pass
-      const k = 2 ** hyperScanCPU(ip.arr, at0, x0 + p % w, y0 + Math.floor(p / w), o.w, o.h);
-      for (let i = 0; i < 3; i++) px[i] = linearToSrgb(srgbToLinear(px[i]) * k);
-    }
     toSpaceCPU(px, OUT_SPACE);   // Rec.2020 → output space, as the GPU output pass
     d32[p] = (q8(px[0]) | (q8(px[1]) << 8) | (q8(px[2]) << 16) | 0xff000000) >>> 0;
   }
@@ -263,7 +261,7 @@ async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(f
 function gpuInput(frame, x0, y0, w, h, u) {
   const space = frame.raw ? 'rec2020' : frame.p3 ? 'p3' : 'srgb', light = lightOf(u, space === 'srgb' ? 'srgb' : 'rec2020');
   const ip = inputPass(u);
-  return { wgsl: ip.wgsl, arr: ip.arr, ht: !!ip.ht, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(u), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, viewCrop(), frameNoise(frame)) };
+  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(u), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, viewCrop(), frameNoise(frame)) };
 }
 /** A fresh copy of the photo's scene-linear thumb at `longSide`: the raw's own (decoded with it, raw.js previewThumb) under its
  * light (what the film is exposed to, so what the meter, the lab's AutoSetup and Hyper Tone read), or the JPEG preview's. */
@@ -344,7 +342,7 @@ function syncHyperMap(u) {
   // the map spans the output frame as rendered (turned and cropped like it: the input pass samples it in output-frame px)
   const b = photo.hyperBase, key = `${u.tilt}|${JSON.stringify(viewCrop())}`;
   if (photo.hyper?.base !== b || photo.hyper.key !== key) {
-    const { data: map, w, h } = frameImage(b.map, b.w, b.h, 1, u.tilt, viewCrop());
+    const { data: map, w, h } = frameImage(b.map, b.w, b.h, 2, u.tilt, viewCrop());   // (move, base) per pixel
     photo.hyper = { map, w, h, base: b, key };
   }
 }

@@ -43,7 +43,8 @@ const { CA_TAPS, ANISO_Y, VIG_T, VIG_KNEE, WARM_R, WARM_B } = LENS_CONST;
 const GAMUT_THR = [0.95, 0.95, 0.95], GAMUT_LIM = [1.35, 1.35, 1.35], GAMUT_POWER = 1.2;
 /** The RGC scale that maps distance `lim` onto 1 (the gamut edge) for threshold `thr`. */
 const rgcScale = (thr, lim) => (lim - thr) / Math.pow(Math.pow((1 - thr) / (lim - thr), -GAMUT_POWER) - 1, 1 / GAMUT_POWER);
-const CHROMA_R1 = 1.5, CHROMA_R2 = 3.0, CHROMA_K = 8.0, CHROMA_LIFT_UM = 120, NR_Y_MIN = 1e-5, NR_GRID = 4, NR_PITCH = 2;
+const CHROMA_R1 = 1.5, CHROMA_R2 = 3.0, CHROMA_K = 8.0, CHROMA_LIFT_UM = 120, NR_GRID = 4, NR_PITCH = 2;
+export const NR_Y_MIN = 1e-5;
 // The rings are in preview px and grow with finer pixels (as NR_PITCH): the export averages the same film area as the preview
 // (before 4.34 they were px at any resolution: a 12 MP export averaged a quarter of the preview's area, its colour mottle showed).
 // A JPEG (no sensor noise floor, p.nr = 0) brings its own colour mottle (4:2:0 chroma, the phone's noise reduction): the film
@@ -383,8 +384,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 const patch = (src, from, to) => { if (!src.includes(from)) throw new Error(`INPUT_WGSL: anchor not found: ${from.trim()}`); return src.replace(from, to); };
 // v4 Hyper Tone (Frontier): the same pass with its map's light part on the scene (hypertone.js hyperWGSL), riding after the LUT.
 export const INPUT_WGSL_HT = patch(patch(INPUT_WGSL, 'fn chromaLift(pos: vec2<f32>) -> f32 { return 0.0; }',
-  `${hyperWGSL('inv', DISPLAY_GAIN_LUT.length, 'p.frame')}\nfn chromaLift(pos: vec2<f32>) -> f32 { return max(0.0, log2(hyperGain(pos).g)); }`),
-  '\n  c *= p.expo;\n', '\n  c *= hyperGain(pos);\n  c *= p.expo;\n');
+  `${hyperWGSL('inv', DISPLAY_GAIN_LUT.length, 'p.frame')}\nfn chromaLift(pos: vec2<f32>) -> f32 { return hyperLift(pos); }`),
+  '\n  c *= p.expo;\n', `\n  c *= hyperGain(pos, dot(c, p.luma.xyz) + max(${wf(NOISE_FLOOR_SIGMAS)} * p.nr.x, ${wf(NR_Y_MIN)}));\n  c *= p.expo;\n`);
 
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const UNIFORM_FLOATS = 64;

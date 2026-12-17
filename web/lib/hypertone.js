@@ -60,6 +60,18 @@ const Y_MIN = 1e-5;   // floor of the luminance before log2 (black pixels)
 // JPEG_FLOOR_EV under mid grey as exposed: Gold 200's curve is nearly flat by -5 EV (slope 0.18-0.23 against ~0.5 at mid
 // grey, profile density_curves), so a darker area prints black whatever its depth and is lifted as one at -6. A choice.
 const JPEG_FLOOR_EV = 6;
+// Lightroom's way (user 2026-12-17: its Esposizione / Ombre open a dark area "senza macchie di latte"; a colour-science
+// expert consulted on ACR / Lightroom, whose Ombre is edge-aware and multi-scale, Paris et al. 2011, and fades towards the
+// true black): the area decides how much, each pixel's own tone decides whether. A pixel far darker than its area (a hole,
+// a cast shadow, a black jacket in a lit room) keeps most of its darkness, so a lifted area keeps its blacks and its local
+// contrast instead of turning into an even veil. The pixel's weight: a logistic in d = its log2 luminance - its area's base,
+// a half lift at DARK_T under the base, DARK_S wide. 1.5 / 0.5 EV: the expert's starting values, by eye on the cafe and pub
+// frames (eval/out/diag_ht_lr_*.jpg).
+const DARK_T = 1.5, DARK_S = 0.5;
+// An area that is the sensor's noise and little else (a flash frame's background, a night sky) gets its lift faded in over
+// NOISE_FADE_EV above the noise floor (smoothstep on the area's base): nothing recorded, little to open (user: such a
+// background lifts "un po'"). 2 EV a choice. Only where the floor is known (DNG NoiseProfile).
+const NOISE_FADE_EV = 2;
 
 /** Box filter (mean over a (2r+1)² window, clamped at the edges) of a w×h Float32Array, separable, O(n). */
 function box(src, w, h, r) {
@@ -133,33 +145,37 @@ export function hyperToneMap(rgb, w, h, luma, gain = 1, noise = 0) {
   for (let i = 0; i < n; i++) L[i] = Math.log2(Math.max(yMin, off + luma[0] * rgb[3 * i] + luma[1] * rgb[3 * i + 1] + luma[2] * rgb[3 * i + 2]));
   const r = Math.max(1, Math.round(RADIUS_FRAC * Math.max(w, h))), ref = Math.log2(MID_GREY / gain);
   const pr = Math.max(1, Math.round(PRE_FRAC * Math.max(w, h))), Ls = box(box(L, w, h, pr), w, h, pr);
-  const hi = guided(L, w, h, r, EDGE_EV), lo = guided(Ls, w, h, r, EDGE_EV), full = new Float32Array(n);
+  const hi = guided(L, w, h, r, EDGE_EV), lo = guided(Ls, w, h, r, EDGE_EV), full = new Float32Array(n), base = new Float32Array(n);
+  const floor = off > 0 ? Math.log2(off) : -Infinity;   // the noise floor in the log (none known: no fade)
   for (let i = 0; i < n; i++) {
-    const up = hi[i] - ref - DEAD_EV_HI;
-    full[i] = up > 0 ? up : -shadowExcess(ref - Math.max(lo[i], L[i] - SPILL_EV));
+    const up = hi[i] - ref - DEAD_EV_HI, b = Math.max(lo[i], L[i] - SPILL_EV);
+    const t = Math.min(1, Math.max(0, (b - floor) / NOISE_FADE_EV)), fade = t * t * (3 - 2 * t);
+    full[i] = up > 0 ? up : -shadowExcess(ref - b) * fade;
+    base[i] = b;
   }
   const s = Math.min(1, MAP_LONG / Math.max(w, h)), mw = Math.max(1, Math.round(w * s)), mh = Math.max(1, Math.round(h * s));
-  return { map: shrink(full, w, h, mw, mh), w: mw, h: mh };
+  const ms = shrink(full, w, h, mw, mh), bs = shrink(base, w, h, mw, mh), map = new Float32Array(2 * mw * mh);
+  for (let i = 0; i < mw * mh; i++) { map[2 * i] = ms[i]; map[2 * i + 1] = bs[i]; }
+  return { map, w: mw, h: mh };
 }
 
-// Where the map acts. The lights (map > 0): the input pass, light before the film (v4.9), scene x 2^(-kHi x map). The shadows
-// (map < 0), since 5.3 in two parts (user 2026-12-17, the hybrid, strength as before: no cap): the first SCENE_LO_EV of the
-// lift is light before the film, as v4.9 (a density lift alone left a shadow in the film's toe milky grey-green and mottled,
-// user, cafe IDG_20261027_115516_955: given light, the film renders the shadow's own detail with its own toe and colours);
-// the rest is the scanner's, a gain on the scanned positive after the film and its grain (output.js), the same on the three
-// channels: as a lab's dodge (an analogue scanner expert consulted, 2026-12-17) the lifted shadows keep the grain and the colour
-// of the negative's toe, where a lift all in light made them clean (more light, finer grain: a digital tell, worst on flash and
-// night frames, whose dark background became a clean grey-green, user). 1.5 by eye at Ombre 5 (cafe IDG_20261027_115516_955,
-// pub IDG_20261026_204630_265, 100 % crops, eval/out/diag_ht_*_100.jpg): at 0.5 the scanner's part was most of the lift and
-// the toe gave it nothing to show, a flat slate haze with the people in it gone (the v4.9 fault again); at 1.5 the shadow's
-// detail comes from the light and the scanner's gain lifts the toe a little further, grain and all. Awaiting the user's review.
+// Where the map acts: on the LIGHT that reaches the film (v4.9), scene x 2^(-k x map), k the level's strength on the lights
+// (map > 0) or the shadows (map < 0); the shadows' lift weighed per pixel (DARK_T). 2026-12-17 (5.3) the shadows were tried
+// as a hybrid, the lift beyond 0.5 / 1.5 EV a gain on the scanned positive after the grain (a lab's dodge, as an analogue
+// scanner expert described it): it gave the "macchie di latte" again (user), a flat veil in which the people of the cafe
+// IDG_20261027_115516_955 were lost, since the film's toe has nothing there to show (eval/out/diag_ht_lr_*_100.jpg); the
+// per-pixel weight on the light alone keeps the blacks and the local contrast. Dropped.
+// As a density lift in the scanner (the first version) a
+// shadow left in the film's toe came out milky grey-green with the fog and grain of a thin negative, mottled (user, cafe
+// IDG_20261027_115516_955); given light, the film renders the shadow's own detail with its own toe and colours.
 // The machine's cool lifted shadows (wanted, user: its red layer records less in the toe, so a lift shows cyan) are kept as
-// the red light getting SHADOW_CYAN less of the light part (in EV): per AREA (the map), smooth, so no pixel of grain decides
+// the red light getting SHADOW_CYAN less of a shadow lift (in EV): per AREA (the map), smooth, so no pixel of grain decides
 // it (the per-pixel version came out in blotches). 0.18 = Gold 200's red toe shortfall, 1 - 0.283 / 0.346 (the red and green
 // toe slopes, engine pipeline.rs stock_toe, which measures it from the stock's curves; eval/V4.md).
-// The map rides in a storage array (after the input pass's display-gain LUT; after the output pass's region header): header
-// [map w, map h, k lights, k shadows], then the map.
-const HDR = 4, SHADOW_CYAN = 0.18, SCENE_LO_EV = 1.5;
+// The map rides after the input pass's display-gain LUT in its storage array: header
+// [map w, map h, k lights, k shadows], then the map, two values per pixel: the move (EV beyond the dead zone) and the area's
+// base (log2 luminance, the thumb's units, for DARK_T).
+const HDR = 4, SHADOW_CYAN = 0.18;
 
 /** The input pass's storage array: `lut` (color.js DISPLAY_GAIN_LUT), then the header and the map `hyper` ({ map, w, h }). */
 export function hyperArray(lut, hyper, kHi, kLo) {
@@ -171,38 +187,48 @@ export function hyperArray(lut, hyper, kHi, kLo) {
 }
 
 /** WGSL over the header + map in `arr` at `at0`, positions in output-frame px of a frame `frame` (a vec2 expression):
- * hyperEv (the whole move, EV of light: > 0 a lift), hyperGain (the light part, RGB gains: the input pass) and hyperScan
- * (the scanner's part, EV on the positive: the output pass). */
+ * hyperEv (the area's move, EV of light: > 0 a lift), hyperLift (its lift alone) and hyperGain (a pixel's RGB gains). */
 export const hyperWGSL = (arr, at0, frame) => /* wgsl */`
-fn hyperEv(pos: vec2<f32>) -> f32 {
+fn hyperAt(pos: vec2<f32>) -> vec2<f32> {   // the map's (move, base) at pos, bilinear
   let mw = ${arr}[${at0}u]; let mh = ${arr}[${at0}u + 1u];
   let q = clamp((pos + 0.5) / ${frame} * vec2<f32>(mw, mh) - 0.5, vec2<f32>(0.0), vec2<f32>(mw - 1.0, mh - 1.0));
   let i0 = vec2<u32>(floor(q)); let i1 = min(i0 + 1u, vec2<u32>(u32(mw) - 1u, u32(mh) - 1u)); let f = q - floor(q);
   let W = u32(mw); let o = ${at0}u + ${HDR}u;
-  let m = mix(mix(${arr}[o + i0.y * W + i0.x], ${arr}[o + i0.y * W + i1.x], f.x), mix(${arr}[o + i1.y * W + i0.x], ${arr}[o + i1.y * W + i1.x], f.x), f.y);
+  let a = vec2<f32>(${arr}[o + 2u * (i0.y * W + i0.x)], ${arr}[o + 2u * (i0.y * W + i0.x) + 1u]);
+  let b = vec2<f32>(${arr}[o + 2u * (i0.y * W + i1.x)], ${arr}[o + 2u * (i0.y * W + i1.x) + 1u]);
+  let c = vec2<f32>(${arr}[o + 2u * (i1.y * W + i0.x)], ${arr}[o + 2u * (i1.y * W + i0.x) + 1u]);
+  let d = vec2<f32>(${arr}[o + 2u * (i1.y * W + i1.x)], ${arr}[o + 2u * (i1.y * W + i1.x) + 1u]);
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+fn hyperEv(pos: vec2<f32>) -> f32 {   // the area's move, EV of light (> 0 a lift)
+  let m = hyperAt(pos).x;
   return -m * select(${arr}[${at0}u + 3u], ${arr}[${at0}u + 2u], m > 0.0);
 }
-fn hyperGain(pos: vec2<f32>) -> vec3<f32> {
-  let ev = min(hyperEv(pos), ${wf(SCENE_LO_EV)});
+fn hyperGain(pos: vec2<f32>, y: f32) -> vec3<f32> {   // at a pixel of luminance y (thumb units, noise offset in)
+  let h = hyperAt(pos);
+  var ev = -h.x * select(${arr}[${at0}u + 3u], ${arr}[${at0}u + 2u], h.x > 0.0);
+  if (ev > 0.0) { ev *= 1.0 / (1.0 + exp(-(log2(max(y, 1e-12)) - h.y + ${wf(DARK_T)}) / ${wf(DARK_S)})); }
   return exp2(vec3<f32>(ev * select(1.0, ${1 - SHADOW_CYAN}, ev > 0.0), ev, ev));
 }
-fn hyperScan(pos: vec2<f32>) -> f32 { return max(0.0, hyperEv(pos) - ${wf(SCENE_LO_EV)}); }`;
+fn hyperLift(pos: vec2<f32>) -> f32 { return max(0.0, hyperEv(pos)); }`;
 
-/** CPU twin of hyperEv: the move at output-frame px (x, y) of an fw×fh frame. */
-function hyperEvCPU(arr, at0, x, y, fw, fh) {
+/** CPU twin of hyperAt: [move, base] at output-frame px (x, y) of an fw×fh frame. */
+function hyperAtCPU(arr, at0, x, y, fw, fh) {
   const mw = arr[at0], mh = arr[at0 + 1], o = at0 + HDR;
   const qx = Math.min(mw - 1, Math.max(0, (x + 0.5) / fw * mw - 0.5)), qy = Math.min(mh - 1, Math.max(0, (y + 0.5) / fh * mh - 0.5));
   const x0 = Math.floor(qx), y0 = Math.floor(qy), x1 = Math.min(x0 + 1, mw - 1), y1 = Math.min(y0 + 1, mh - 1), fx = qx - x0, fy = qy - y0;
-  const a = arr[o + y0 * mw + x0] + (arr[o + y0 * mw + x1] - arr[o + y0 * mw + x0]) * fx;
-  const b = arr[o + y1 * mw + x0] + (arr[o + y1 * mw + x1] - arr[o + y1 * mw + x0]) * fx;
-  const m = a + (b - a) * fy;
-  return -m * (m > 0 ? arr[at0 + 2] : arr[at0 + 3]);
+  return [0, 1].map((k) => {
+    const v = (xx, yy) => arr[o + 2 * (yy * mw + xx) + k];
+    const a = v(x0, y0) + (v(x1, y0) - v(x0, y0)) * fx, b = v(x0, y1) + (v(x1, y1) - v(x0, y1)) * fx;
+    return a + (b - a) * fy;
+  });
 }
-/** CPU twin of hyperGain: the gains [R, G, B] into `out`. */
-export function hyperGainCPU(arr, at0, x, y, fw, fh, out) {
-  const ev = Math.min(hyperEvCPU(arr, at0, x, y, fw, fh), SCENE_LO_EV);
+const moveCPU = (arr, at0, m) => -m * (m > 0 ? arr[at0 + 2] : arr[at0 + 3]);
+/** CPU twin of hyperGain: the gains [R, G, B] at a pixel of luminance `lum` (noise offset in) into `out`. */
+export function hyperGainCPU(arr, at0, x, y, fw, fh, lum, out) {
+  const [m, b] = hyperAtCPU(arr, at0, x, y, fw, fh);
+  let ev = moveCPU(arr, at0, m);
+  if (ev > 0) ev /= 1 + Math.exp(-(Math.log2(Math.max(lum, 1e-12)) - b + DARK_T) / DARK_S);
   out[0] = 2 ** (ev > 0 ? ev * (1 - SHADOW_CYAN) : ev); out[1] = out[2] = 2 ** ev;
   return out;
 }
-/** CPU twin of hyperScan. */
-export const hyperScanCPU = (arr, at0, x, y, fw, fh) => Math.max(0, hyperEvCPU(arr, at0, x, y, fw, fh) - SCENE_LO_EV);
