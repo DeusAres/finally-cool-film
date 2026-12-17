@@ -453,6 +453,13 @@ pub struct FrontierAutoParams {
     /// the greys too and is still read. 0 = off (the plain trimmed mean, as before).
     #[serde(default)]
     pub neutral_sigma: f64,
+    /// The setup-space density per EV at mid-scale the density constants (`target_offset`, `highlight_margin`, the clamps,
+    /// the gradation's knee) were fitted at: the fitted stock's own `FrontierBase::d_per_ev`. 0 = the stock's own. Set, the
+    /// density key is worked out in EV, the frame's densities read at the stock's own slope and the constants at this one, so
+    /// a stock with a steeper (flatter) grey ramp is exposed as the fitted one, not printed darker (lighter); its own
+    /// contrast stays in the print.
+    #[serde(default)]
+    pub ref_d_per_ev: f64,
 }
 
 impl Default for FrontierAutoParams {
@@ -479,6 +486,7 @@ impl Default for FrontierAutoParams {
             thin_ev_hi: 1.6,
             thin_lift: 1.0,
             neutral_sigma: 0.0,
+            ref_d_per_ev: 0.0,
         }
     }
 }

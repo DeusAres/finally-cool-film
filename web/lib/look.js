@@ -139,8 +139,17 @@ export const V4_NEUTRAL_SIGMA = 0.06;
 // (thin_k_col = k_col; the old protection was for the Noritsu's dark sunset, V4_NORITSU_AUTO keeps it). Now -0.6 / -3.6 /
 // -6.6 L*, chroma 0.0 / -1.3 / -4.6, mid b* +1.0 / +0.4 / -6.1. Left: the thin frame's flatness (contrast -12.7 at -3 EV,
 // ours -3.9: the film's toe, not the lab). One scene.
+// 5.1, other stocks (lib/films.js): the density constants above (target_offset, the highlight term's knee, the clamps) are Gold's
+// density; a stock with a steeper grey ramp reached the knee at fewer EV and was keyed darker, as an exposure error, not as its
+// own rendering (a mid-grey chart frame: C200 / X-Tra 400 mid grey 48.7 / 45.4 vs Gold 57.7 L*; the sea photo -6 / -7 L*).
+// ref_d_per_ev (engine FrontierAutoParams): the key worked out in EV, the constants read at Gold's slope; each stock keeps its
+// own contrast in the print. Slope of the setup's G over +-2 EV (FrontierBase::d_per_ev), Frontier / Noritsu bands: Gold 0.1406
+// / 0.1610, Ultramax 0.1352 / 0.1548, Portra 160 0.1354 / 0.1555, Portra 400 0.1387 / 0.1582, Portra 800 0.1350 / 0.1536,
+// Ektar 0.1497 / 0.1684, C200 0.1807 / 0.1850, X-Tra 0.1924 / 0.1972, Pro 400H 0.1462 / 0.1602. The value is Gold's at the
+// app's params (v4, Halation 1, Rec.2020 input; Halation 0 / 2 -0.7 / +0.7 %, sRGB input +0.2 %); re-measure it if the sensor
+// bands or the film's development change (engine/crates/spektrafilm-core: FrontierBase::d_per_ev of Gold).
 export const V4_AUTO = { strength: 1.0, k_col: 0.68, highlight_weight: 0.6, target_offset: -0.07, highlight_max_channel: true, clamp_density_dense: 1.0,
-  thin_lift: 0.85, thin_k_col: 0.68 };
+  thin_lift: 0.85, thin_k_col: 0.68, ref_d_per_ev: 0.14059 };
 // v4 Frontier tone and colour, fitted to a real Frontier (eval/frontier_cp, eval/V4.md): the Color Precision film comparison tool's
 // Gold 200 chart frames (ColorChecker SG + Kodak grey scale, -1..+2 EV; the same negatives also on a Noritsu), our v4 Frontier
 // rendering the same patches on CPU with the operator's density / C M Y keys as free nuisances. Tone: grey L* rms 2.6 -> 1.2;
@@ -228,7 +237,9 @@ export const V4_NORITSU = { gradation_a: 9.26, black_point: 0.025, white_point: 
 // 3.45 but moves Charts / Studio by 2-2.5 L* on 5 scenes: not taken. What is left is per scene (Daylight +6 that no frame
 // statistic explains, Charts -5): structural.
 // 4.28: the Frontier's dense limit (V4_AUTO clamp_density_dense) assumed for the Noritsu too: no Noritsu bracket beyond +2 EV.
-export const V4_NORITSU_AUTO = { strength: 1.0, target_offset: 0.10, highlight_margin: -0.08, k_col: 1.15, clamp_colour: 0.3, clamp_density_dense: 1.0 };
+// 5.1: ref_d_per_ev as V4_AUTO's, Gold's slope in the Noritsu's bands.
+export const V4_NORITSU_AUTO = { strength: 1.0, target_offset: 0.10, highlight_margin: -0.08, k_col: 1.15, clamp_colour: 0.3, clamp_density_dense: 1.0,
+  ref_d_per_ev: 0.16102 };
 export const SCATTER_SCALE = 0.5;   // film scatter size multiplier (engine default 1), see renderParams
 // v3.32: dye-cloud blur 0.65 -> 0.45 (reference px, ~12 -> ~8 um): measured on 10 full-frame Gold 200 scans the grain has ~12 % of
 // its power below 40 um wavelength and r50 ~13.5 um; ours had 3 % / 18.6 um (soft). At 0.45

@@ -14,6 +14,16 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.1**: **Pellicole, esposte giuste.** L'AutoSetup di Frontier e Noritsu leggeva la luce in densità tarate sulla Gold: una
+  pellicola con la rampa dei grigi più ripida (C200 e X-Tra 400, +29 / +37 % di densità per stop) toccava prima la spalla e
+  usciva sottoesposta, non diversa (foto del mare −6 / −7 L* sotto le Kodak, grigio medio di un chart −9 / −12 L*, ombre
+  chiuse). Ora la chiave è in stop (motore `ref_d_per_ev`, `web/lib/look.js`): grigio medio di tutte entro ~3 L* e ognuna
+  tiene il suo contrasto (le Fuji più contrastate e sature: chart ×1.15-1.23 di croma della Gold, cieli più freddi). Gold:
+  al più 1 livello su 255. Differenza dalla Gold, ΔE medio sul mare / sui colori saturi di un chart (Frontier): Kodak e Pro
+  400H 1-2 / 3-6, C200 4.8 / 9.8, X-Tra 6.1 / 12.1. Le Kodak restano vicine tra loro: è quello che dicono i profili (stesse
+  pendenze, coloranti simili). Limite: senza scansioni vere delle altre pellicole non c'è un dato per dar loro una dominante o
+  una saturazione propria (gli accoppiatori DIR di spektrafilm sono uno per tutte le negative); il laboratorio, anche la sua
+  saturazione più bassa (misurata sul Frontier vero), è quello della Gold. `eval/V4.md`.
 - **v5.0**: **Pellicole.** Nuovo strumento, primo in Base: Pellicola. Oltre alla Gold 200 (sempre la predefinita) le
   negative colore di spektrafilm: Ultramax 400, Portra 160 / 400 / 800, Ektar 100, Fuji C200, X-Tra 400, Pro 400H
   (`web/lib/films.js`; profili copiati senza modifiche da spektrafilm @ `3bb2c2d`, stesso formato della Gold, il cui file là è

@@ -1379,7 +1379,12 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     } else {
         mean
     };
-    let target = base.d_ref + p.target_offset;
+    // The density key in EV: the frame's densities at the stock's own slope, the constants (fitted in one stock's density)
+    // at `ref_d_per_ev` (equal when it is 0 or the stock is the fitted one).
+    let own = base.d_per_ev;
+    let rf = if p.ref_d_per_ev > 0.0 { p.ref_d_per_ev } else { own };
+    let ev = |d: f64| (d - base.d_ref) / own;
+    let target = p.target_offset / rf;
     let k_den = p.k_den * p.strength;
     let k_col0 = p.k_col * p.strength;
     // Density: bring the trimmed mean to mid-scale, but never past the highlight guard. A lab
@@ -1400,22 +1405,22 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     } else {
         percentile(&g, p.highlight_pct)
     };
-    let knee = base.knee_density();
+    let knee = (base.knee_density() - base.d_ref) / rf;
     let w = p.highlight_weight;
-    let mut d_den = k_den * ((1.0 - w) * (target - mean[1]) + w * (knee - hi));
+    let mut d_ev = k_den * ((1.0 - w) * (target - ev(mean[1])) + w * (knee - ev(hi)));
     if p.highlight_pct > 0.0 {
-        let cap = knee + p.highlight_margin - hi;
-        d_den = d_den.min(p.strength * cap);
+        let cap = knee + p.highlight_margin / rf - ev(hi);
+        d_ev = d_ev.min(p.strength * cap);
     }
     // thin frames: the lift beyond thin_ev_lo applied in part (thin_lift), before the clamp
-    let lo = p.thin_ev_lo * base.d_per_ev;
-    if d_den > lo {
-        d_den = lo + p.thin_lift * (d_den - lo);
+    let lo = p.thin_ev_lo;
+    if d_ev > lo {
+        d_ev = lo + p.thin_lift * (d_ev - lo);
     }
     let dense = if p.clamp_density_dense > 0.0 { p.clamp_density_dense } else { p.clamp_density };
-    let d_den = d_den.clamp(-dense, p.clamp_density);
-    let k_col = thin_k_col(p, d_den / base.d_per_ev, k_col0);
-    let mut out = [(d_den / base.d_per_ev) as f32, 0.0, 0.0, 0.0];
+    let d_ev = d_ev.clamp(-dense / rf, p.clamp_density / rf);
+    let k_col = thin_k_col(p, d_ev, k_col0);
+    let mut out = [d_ev as f32, 0.0, 0.0, 0.0];
     for c in 0..3 {
         let dd = (k_col * (colour[1] - colour[c])).clamp(-p.clamp_colour, p.clamp_colour);
         out[1 + c] = (-dd) as f32; // a density gain is the opposite colour key
@@ -1469,6 +1474,37 @@ mod tests {
         (m.shoulder_start, m.shoulder_sharpness, m.black_point, m.white_point) = (0.82, 1.6, 0.02, 0.98);
         (m.auto.k_den, m.auto.k_col, m.auto.strength) = (0.8, 0.6, 0.7);
         Pipeline::new_with_spectral(film, print, p, &dir).ok()
+    }
+
+    /// `auto.ref_d_per_ev`: the same scene on a stock with a 1.4x steeper grey ramp gets the same density key in EV (the
+    /// constants read at the reference slope); unset, the steeper stock is keyed darker. Set to the stock's own slope, the
+    /// key is the unset one.
+    #[test]
+    fn auto_key_in_ev_is_slope_invariant_with_a_reference() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/data");
+        let Ok(film) = crate::profile::load_profile_by_name(&dir, "kodak_gold_200") else { return };
+        let mut m = crate::params::FrontierModelParams::default();
+        (m.auto.highlight_weight, m.auto.strength, m.auto.k_den) = (0.6, 1.0, 1.0);
+        let evs = super::ramp_evs(&m);
+        // dye densities linear in EV (a stock), `k` times steeper; the frame: the ramp's -2..+2.5 EV points, 12 x 12 px
+        let ramp = |k: f64| -> Vec<[f64; 3]> { evs.iter().map(|ev| [0.9 + 0.20 * k * ev, 0.8 + 0.16 * k * ev, 0.7 + 0.13 * k * ev]).collect() };
+        let frame = |r: &[[f64; 3]]| -> Vec<f32> {
+            let pts: Vec<&[f64; 3]> = evs.iter().zip(r).filter(|(e, _)| (-2.0..=2.5).contains(*e)).map(|(_, d)| d).collect();
+            (0..144).flat_map(|i| pts[i % pts.len()].map(|v| v as f32)).collect()
+        };
+        let key = |m: &crate::params::FrontierModelParams, k: f64| {
+            let r = ramp(k);
+            let b = super::FrontierBase::new(&film, m, &r);
+            (super::auto_setup(&b, &frame(&r), 12, 12)[0] as f64, b.d_per_ev)
+        };
+        let (gold, slope) = key(&m, 1.0);
+        let (steep_own, _) = key(&m, 1.4);
+        m.auto.ref_d_per_ev = slope;
+        let (gold_ref, _) = key(&m, 1.0);
+        let (steep_ref, _) = key(&m, 1.4);
+        assert!((gold_ref - gold).abs() < 1e-6, "reference = own slope must not move the key: {gold_ref} vs {gold}");
+        assert!(steep_own < gold - 0.2, "without a reference the steeper stock should be keyed darker: {steep_own} vs {gold}");
+        assert!((steep_ref - gold).abs() < 0.1, "with the reference the keys should agree in EV: {steep_ref} vs {gold}");
     }
 
     fn grey_row(evs: &[f64]) -> ImageBuf {
