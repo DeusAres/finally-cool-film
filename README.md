@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.3**: **La luce vera e ombre alla Lightroom.** Con un raw la pellicola vede la luce dello scatto (il bianco "as shot"
+  del DNG / ORF), non più il bilanciamento automatico del telefono: una stanza a lampadine registra arancio, un'ombra blu, e
+  l'AutoSetup del lab ne toglie una parte come sulle scansioni vere; ombre più colorate (croma delle ombre 5.2 -> 7.8, scansioni
+  Frontier reali 10.2). Temperatura sposta da lì. I JPEG non cambiano. Hyper Tone ombre riscritto: l'area decide quanto aprire,
+  il tono del pixel se aprirlo, così i neri e il contrasto locale restano (niente velo grigio-verde sulle foto notturne e col
+  flash); uno sfondo che è solo rumore si apre poco. Dettagli e misure: `eval/V4.md` (5.3).
 - **v5.2**: **Pulizia.** Nessun cambio d'immagine (render dei casi di prova identici al pixel alla 5.1). Tolte la v3 e la v2
   (`index.html?v3` / `?v2` aprono l'app attuale) e quello che la v4 non usava più: Luci auto (`dodge.js`), Interno
   (`interno.js`), Contrasto / Alte luci / Bianchi / Nero della scheda Luce (sempre a 0 nella v4; le foto della Libreria salvate
