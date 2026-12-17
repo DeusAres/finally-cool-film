@@ -67,7 +67,7 @@ const CLAR_UM = 500, CLAR_K = 1.0, CLAR_UP = 1.0, CLAR_DOWN = 0.6, CLAR_CAP = 0.
 //  < 0: towards the base (soft lens), d x SHARP_SOFT x slider, no gate.
 const SHARP_UM = 25, SHARP_MAX = 2.2, SHARP_SOFT = 0.8, SHARP_T0 = 0.03, SHARP_TOL = 0.04, SHARP_KPX_REF = PREVIEW_KPX;
 // Vividezza (manual only: the slider is the only input, 0..100 -> p.vib.x 0..1; 0 skips the stage, bit-identical to the app without
-// it). A vibrance on the scene light BEFORE the film, after the colour matrix and before the per-channel light gains (wb, so it acts
+// it). A vibrance on the scene light BEFORE the film, after the colour matrix and before the scene's light (l0..l2, so it acts
 // on the subject's colours, never on a light colour); the Gold 200 film and the Frontier keep their own look on a more colourful
 // scene. GPU path only (as Texture / Chiarezza / Nitidezza; preview and export share it). In OkLCh of the engine input (linear
 // Rec.2020 or sRGB, scene-referred: mid grey 0.18 -> L 0.57, as on a display), L and hue kept, chroma only:
@@ -155,7 +155,7 @@ struct P {
   scale: f32, expo: f32, regionW: f32, regionH: f32,   // lens gain; scene exposure gain (Esposizione, Interno, DNG baseline)
   m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, // frame primaries → engine input primaries, rows (xyz)
   fx: vec4<f32>,                               // micro-contrast radius (px), Texture strength, Nitidezza gain, frame px per µm
-  wb: vec4<f32>,                               // per-channel gains in the engine input space (Interno: real light colour); 1 otherwise; w: Chiarezza contrast
+  l0: vec4<f32>, l1: vec4<f32>, l2: vec4<f32>, // the scene's light, rows (xyz; engine input space: the raw's as-shot light x Temperatura); l0.w: Chiarezza contrast
   luma: vec4<f32>,                             // luma weights of the frame's primaries; w = 1: JPEG, apply the display→scene inverse
   vib: vec4<f32>,                              // x: Vividezza 0..1 (0: stage skipped), y = 1: engine input in sRGB primaries (else Rec.2020)
   tilt: vec4<f32>,                             // Raddrizza (tilt.js): x = k cos, y = k sin, z = 1 on (0: no turn)
@@ -343,7 +343,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   // Chiarezza = local midtone contrast (CLAR_UM): log luminance pushed away from (> 0) or towards (< 0) an edge-aware local base,
   // midtone-weighted, capped. > 0 only expands (slope >= 1 in the pixel's own level); < 0 keeps slope >= 1 - CLAR_DOWN > 0.
-  if (p.wb.w != 0.0) {
+  if (p.l0.w != 0.0) {
     let l0 = log2(max(dot(c, p.luma.xyz), 1e-5));
     let R = ${wf(CLAR_UM)} * p.fx.w;
     let o = max(0.35 * R, 0.5);
@@ -358,7 +358,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       sw += w; sl += w * lq;
     }
     let mid = exp(-pow((l0 + 2.47) / ${wf(CLAR_MID_STOPS)}, 2.0));
-    c *= exp2(clamp((l0 - sl / sw) * p.wb.w * mid, -${wf(CLAR_CAP)}, ${wf(CLAR_CAP)}));
+    c *= exp2(clamp((l0 - sl / sw) * p.l0.w * mid, -${wf(CLAR_CAP)}, ${wf(CLAR_CAP)}));
   }
   // JPEG: display → scene (color.js), a common gain on max(R,G,B). A raw frame is scene-linear already.
   if (p.luma.w > 0.5) { c *= displayGain(max(c.r, max(c.g, c.b))); }
@@ -372,32 +372,32 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     c.b *= 1.0 - ${WARM_B} * lost;
   }
   c = vec3<f32>(dot(p.m0.xyz, c), dot(p.m1.xyz, c), dot(p.m2.xyz, c));
-  // Vividezza (VIB_*): on the light reaching the film (lens gain included), before the light gains wb.
+  // Vividezza (VIB_*): on the light reaching the film (lens gain included), before the scene's light (l0..l2).
   if (p.vib.x > 0.0 && gainOut > 0.0) { c = vibrance(c * gainOut) / gainOut; }
   let i = (id.y * u32(p.regionW) + id.x) * 3u;
-  c *= p.wb.xyz;
+  c = vec3<f32>(dot(p.l0.xyz, c), dot(p.l1.xyz, c), dot(p.l2.xyz, c));
   outBuf[i] = c.r * gainOut; outBuf[i + 1u] = c.g * gainOut; outBuf[i + 2u] = c.b * gainOut;
 }`;
 
 // Variants of the pass built by text substitution: every anchor must be found, or the variant would silently be the plain pass.
 const patch = (src, from, to) => { if (!src.includes(from)) throw new Error(`INPUT_WGSL: anchor not found: ${from.trim()}`); return src.replace(from, to); };
-// v4 Hyper Tone (Frontier): the same pass with its map's gain on the scene light (hypertone.js hyperWGSL), riding after the LUT.
+// v4 Hyper Tone (Frontier): the same pass with its map's light part on the scene (hypertone.js hyperWGSL), riding after the LUT.
 export const INPUT_WGSL_HT = patch(patch(INPUT_WGSL, 'fn chromaLift(pos: vec2<f32>) -> f32 { return 0.0; }',
-  `${hyperWGSL('inv', DISPLAY_GAIN_LUT.length)}\nfn chromaLift(pos: vec2<f32>) -> f32 { return max(0.0, log2(hyperGain(pos).g)); }`),
+  `${hyperWGSL('inv', DISPLAY_GAIN_LUT.length, 'p.frame')}\nfn chromaLift(pos: vec2<f32>) -> f32 { return max(0.0, log2(hyperGain(pos).g)); }`),
   '\n  c *= p.expo;\n', '\n  c *= hyperGain(pos);\n  c *= p.expo;\n');
 
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-const UNIFORM_FLOATS = 56;
+const UNIFORM_FLOATS = 64;
 
 /**
  * Uniforms of INPUT_WGSL for the region (x0, y0, w, h) of a W×H frame, scaled by `scale`
  * (lens gain); same contract as lens.js extractLens. `space`: primaries of the frame,
  * 'srgb' | 'p3' | 'rec2020' (a raw frame, already scene-linear: no display→scene inverse).
- * `expo`: scene exposure gain; `wb`: per-channel gains in the engine input space; `vibrance`: Vividezza 0..1;
+ * `expo`: scene exposure gain; `light`: the scene's light, a 3x3 in the engine input space (rows); `vibrance`: Vividezza 0..1;
  * `tilt`: Raddrizza angle in degrees (tilt.js; 0: no transform); `crop`: Ritaglia (tilt.js; FULL: the whole frame). W×H is the
  * source frame, the region and the lens are in the output frame (the crop).
  */
-export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, wb = [1, 1, 1], sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0]) {
+export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, light = IDENTITY, sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0]) {
   // W×H: the source frame; the output frame (lens, region, µm scale) is its crop (tilt.js)
   const { ox, oy, w: OW, h: OH } = cropPx(W, H, crop);
   const kpx = Math.max(OW, OH) / FRAME_UM;   // frame px per µm
@@ -409,7 +409,7 @@ export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clari
     scale, expo, w, h,
     ...M[0], 0, ...M[1], 0, ...M[2], 0,
     MICRO_UM * kpx, texture * MICRO_MAX, sharp * (sharp > 0 ? SHARP_MAX : SHARP_SOFT), kpx,
-    ...wb, clarity * (clarity > 0 ? CLAR_UP : CLAR_DOWN),
+    ...light[0], clarity * (clarity > 0 ? CLAR_UP : CLAR_DOWN), ...light[1], 0, ...light[2], 0,
     ...LUMA[space], space === 'rec2020' ? 0 : 1,
     Math.max(0, Math.min(1, vibrance)), space === 'srgb' ? 1 : 0, 0, 0,
     ...(ab ? [ab[0], ab[1], 1, 0] : [0, 0, 0, 0]),

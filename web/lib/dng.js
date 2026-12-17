@@ -360,8 +360,8 @@ export function cameraColour({ cm1, cm2, cc1, cc2, ab, fm1, fm2, T1 = 6504, T2 =
   return { M, cct, whiteXY: [x, y] };
 }
 
-/** Bradford chromatic adaptation matrix from white `from` to white `to` (XYZ). */
-function adaptBradford(from, to) {
+/** Bradford chromatic adaptation matrix from white `from` to white `to` (XYZ), row-major 9 numbers. */
+export function adaptBradford(from, to) {
   const src = mulv(BRADFORD, from), dst = mulv(BRADFORD, to);
   return mul3(mul3(inv3(BRADFORD), diag([dst[0] / src[0], dst[1] / src[1], dst[2] / src[2]])), BRADFORD);
 }

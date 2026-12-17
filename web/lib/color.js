@@ -2,6 +2,8 @@
 // function (decoding, lens, input pass, output pass, ICC) takes it from here; the WGSL
 // strings interpolate the same numbers.
 
+import { adaptBradford } from './dng.js';
+
 // ---------- transfer functions ----------
 
 export const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -103,6 +105,19 @@ export function planckRgb(T, space) {   // Kim et al. 2002 cubic fit of the Plan
       : 3.0817580 * x ** 3 - 5.87338670 * x ** 2 + 3.75112997 * x - 0.37001483;
   const XYZ = [x / y, 1, (1 - x - y) / y];
   return XYZ_TO_RGB[space].map((r) => r[0] * XYZ[0] + r[1] * XYZ[1] + r[2] * XYZ[2]);
+}
+// The light the scene was lit by (5.3). A raw decode is white-balanced to the camera's as-shot white (dng.js cameraColour: that
+// white -> D65), so every photo reached the film as if lit by the film's own daylight: shade, tungsten, golden hour all came out
+// neutral before the film, where a real negative records the light and the lab corrects only part of it (V4_AUTO k_col, fitted
+// on a real tungsten frame for that). sceneLight undoes it: the Rec.2020 matrix that takes a white lit by the film's reference
+// illuminant (FILM_REF_XYZ, the engine's D55: it reads RGB white as that light, spectral.rs rgb_to_tc_b) to the as-shot white
+// `xy` (Bradford, the decoder's own adaptation; luminance of a white kept). Measured on 6 DNGs (2600-7650 K as shot): shadow
+// chroma 5.2 -> 8.9 and dark mids 12.4 -> 17.3 C* against 10.2 / 20.0 of real Frontier Gold 200 scans (eval/V4.md 5.3).
+// The camera's AWB estimate is the measurement of the light we have; a JPEG carries none (its input keeps the identity).
+const FILM_REF_XYZ = [0.9567908993343901, 1, 0.92136745658606822];   // D55 (engine spectral.rs D55_ILLUMINANT_XYZ_F64)
+export function sceneLight(xy) {
+  const [x, y] = xy, A = adaptBradford(FILM_REF_XYZ, [x / y, 1, (1 - x - y) / y]);
+  return mul(mul(XYZ_TO_RGB.rec2020, [A.slice(0, 3), A.slice(3, 6), A.slice(6, 9)]), RGB_TO_XYZ.rec2020);
 }
 export function lightGains(v, space) {
   if (!v) return [1, 1, 1];

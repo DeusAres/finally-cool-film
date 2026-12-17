@@ -7,6 +7,7 @@
 import { wf, wv3 } from './util.js';
 import { SRGB_WGSL, REC2020_TO_P3, REC2020_TO_SRGB, LUMA, srgbToLinear, linearToSrgb } from './color.js';
 import { INVERT_WGSL, INVERT_LEN } from './invert.js';
+import { hyperWGSL } from './hypertone.js';
 
 // ACES-style soft gamut compression (rgc) into each output space: threshold, the distance that maps to the edge, power.
 // P3: thr 0.9 / lim 1.3 (measured on film colours, v2). sRGB (v4, web / Instagram): lim 1.6 covers the farthest Rec.2020
@@ -47,6 +48,9 @@ fn ${name}(e: vec3<f32>) -> vec3<f32> {
   return srgbEnc(p);
 }`;
 
+/** Number of f32 slots OUTPUT_WGSL reads after the engine's own 4 (P[4]), Hyper Tone's map aside. */
+const HT_LEN = 6, HT = 4 + 2 + INVERT_LEN, PACK_PARAMS_LEN = 2 + INVERT_LEN + HT_LEN;   // Hyper Tone's slots (P[HT]: on), then its map from P[HT + HT_LEN]
+
 export const OUTPUT_WGSL = /* wgsl */`
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(2) var<storage, read_write> dst: array<u32>;
@@ -55,17 +59,24 @@ export const OUTPUT_WGSL = /* wgsl */`
 //   P[4] = 1 / 2: the engine output is Rec.2020 -> convert to Display P3 / sRGB here, with
 //        ACES-style per-channel soft gamut compression (GAMUT); 0: the engine output is already final
 //   P[5] = 1: v4, the engine output is the negative's scan -> invert it first (invert.js), uniforms at P[6..14]
+//   P[HT] = 1: Hyper Tone's scanner part (hypertone.js hyperScan): a gain on the positive, P[HT+1..5] the region's origin and
+//        width and the output frame's size (output-frame px), then the map's header and the map (hypertone.js hyperArray)
 
 ${SRGB_WGSL}
 ${INVERT_WGSL}
 ${toSpaceWGSL('toP3', GAMUT.p3)}
 ${toSpaceWGSL('toSRGB', GAMUT.srgb)}
+${hyperWGSL('P', HT + HT_LEN, `vec2<f32>(P[${HT + 4}], P[${HT + 5}])`)}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x + id.y * u32(P[1]);
   if (i >= u32(P[0])) { return; }
   var c = vec3<f32>(src[3u * i], src[3u * i + 1u], src[3u * i + 2u]);   // the engine's positive (v4: negative), sRGB-encoded
   if (P[5] > 0.5) { c = srgbEnc(invertNeg(c, 6u)); }
+  if (P[${HT}] > 0.5) {   // Hyper Tone's shadows, the scanner's part: the same gain on the three channels, after the grain
+    let w = u32(P[${HT + 3}]);
+    c = srgbEnc(srgbDec(c) * exp2(hyperScan(vec2<f32>(P[${HT + 1}] + f32(i % w), P[${HT + 2}] + f32(i / w)))));
+  }
   if (P[4] > 1.5) { c = toSRGB(c); } else if (P[4] > 0.5) { c = toP3(c); }
   // Soft floor at black: unchanged a few levels above it, approaching it below (softplus),
   // so the engine's grain, already added, never leaves pure-black specks in the deepest shadows. Black itself
@@ -77,14 +88,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   dst[i] = o.x | (o.y << 8u) | (o.z << 16u) | 0xff000000u;
 }`;
 
-/** Number of f32 slots OUTPUT_WGSL reads after the engine's own 4 (P[4]). */
-const PACK_PARAMS_LEN = 2 + INVERT_LEN;
-
 /** Params for OUTPUT_WGSL (P[4..]): `to`: 'p3' | 'srgb' when the engine output is Rec.2020 and must be mapped into that
- * space, null when it is already final; `inv`: v4 inversion uniforms (invert.js invertUniform), or null for the engine's positive. */
-export function packParams(to = null, inv = null) {
-  const p = new Float32Array([to ? GAMUT[to].id : 0, inv ? 1 : 0, ...(inv ?? new Array(INVERT_LEN).fill(0))]);
-  if (p.length !== PACK_PARAMS_LEN) throw new Error('OUTPUT_WGSL uniform layout mismatch');
+ * space, null when it is already final; `inv`: v4 inversion uniforms (invert.js invertUniform), or null for the engine's
+ * positive; `ht`: Hyper Tone's scanner part, { x0, y0, w, fw, fh, arr, at0 } (the region's origin and width, the output
+ * frame's size, the input pass's storage array with the map's header at at0), or null. */
+export function packParams(to = null, inv = null, ht = null) {
+  const head = [to ? GAMUT[to].id : 0, inv ? 1 : 0, ...(inv ?? new Array(INVERT_LEN).fill(0)), ht ? 1 : 0, ...(ht ? [ht.x0, ht.y0, ht.w, ht.fw, ht.fh] : [0, 0, 0, 0, 0])];
+  if (head.length !== PACK_PARAMS_LEN) throw new Error('OUTPUT_WGSL uniform layout mismatch');
+  if (!ht) return new Float32Array(head);
+  const p = new Float32Array(head.length + ht.arr.length - ht.at0);
+  p.set(head); p.set(ht.arr.subarray(ht.at0), head.length);
   return p;
 }
 

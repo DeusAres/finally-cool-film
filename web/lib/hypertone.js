@@ -11,7 +11,7 @@
 // it follows the step, so the base does not bleed over a skyline (no halo).
 // No DOM: shared by app.js and node eval scripts.
 
-import { NOISE_FLOOR_SIGMAS } from './util.js';
+import { NOISE_FLOOR_SIGMAS, wf } from './util.js';
 
 // Choices, not measurements (first version, to tune on photos): window radius as a fraction of the thumb's long side
 // (the size of what counts as an "area"), the edge threshold in EV, the map's long side (the pass samples it bilinearly,
@@ -142,16 +142,24 @@ export function hyperToneMap(rgb, w, h, luma, gain = 1, noise = 0) {
   return { map: shrink(full, w, h, mw, mh), w: mw, h: mh };
 }
 
-// In the input pass (v4.9): the map moves the LIGHT that reaches the film, scene x 2^(-k x map) before the exposure gain, k the
-// level's strength on the lights (map > 0) or the shadows (map < 0). As a density lift in the scanner (the first version) a
-// shadow left in the film's toe came out milky grey-green with the fog and grain of a thin negative, mottled (user, cafe
-// IDG_20261027_115516_955); given light, the film renders the shadow's own detail with its own toe and colours. The map rides
-// after the display-gain LUT in the pass's storage array: header [map w, map h, k lights, k shadows], then the map.
+// Where the map acts. The lights (map > 0): the input pass, light before the film (v4.9), scene x 2^(-kHi x map). The shadows
+// (map < 0), since 5.3 in two parts (user 2026-12-17, the hybrid, strength as before: no cap): the first SCENE_LO_EV of the
+// lift is light before the film, as v4.9 (a density lift alone left a shadow in the film's toe milky grey-green and mottled,
+// user, cafe IDG_20261027_115516_955: given light, the film renders the shadow's own detail with its own toe and colours);
+// the rest is the scanner's, a gain on the scanned positive after the film and its grain (output.js), the same on the three
+// channels: as a lab's dodge (an analogue scanner expert consulted, 2026-12-17) the lifted shadows keep the grain and the colour
+// of the negative's toe, where a lift all in light made them clean (more light, finer grain: a digital tell, worst on flash and
+// night frames, whose dark background became a clean grey-green, user). 1.5 by eye at Ombre 5 (cafe IDG_20261027_115516_955,
+// pub IDG_20261026_204630_265, 100 % crops, eval/out/diag_ht_*_100.jpg): at 0.5 the scanner's part was most of the lift and
+// the toe gave it nothing to show, a flat slate haze with the people in it gone (the v4.9 fault again); at 1.5 the shadow's
+// detail comes from the light and the scanner's gain lifts the toe a little further, grain and all. Awaiting the user's review.
 // The machine's cool lifted shadows (wanted, user: its red layer records less in the toe, so a lift shows cyan) are kept as
-// the red light getting SHADOW_CYAN less of a shadow lift (in EV): per AREA (the map), smooth, so no pixel of grain decides
+// the red light getting SHADOW_CYAN less of the light part (in EV): per AREA (the map), smooth, so no pixel of grain decides
 // it (the per-pixel version came out in blotches). 0.18 = Gold 200's red toe shortfall, 1 - 0.283 / 0.346 (the red and green
 // toe slopes, engine pipeline.rs stock_toe, which measures it from the stock's curves; eval/V4.md).
-const HDR = 4, SHADOW_CYAN = 0.18;
+// The map rides in a storage array (after the input pass's display-gain LUT; after the output pass's region header): header
+// [map w, map h, k lights, k shadows], then the map.
+const HDR = 4, SHADOW_CYAN = 0.18, SCENE_LO_EV = 1.5;
 
 /** The input pass's storage array: `lut` (color.js DISPLAY_GAIN_LUT), then the header and the map `hyper` ({ map, w, h }). */
 export function hyperArray(lut, hyper, kHi, kLo) {
@@ -162,27 +170,39 @@ export function hyperArray(lut, hyper, kHi, kLo) {
   return out;
 }
 
-/** WGSL: the gain at output-frame position `pos` (frame `p.frame`), from the array `arr` with the header at `at0`. */
-export const hyperWGSL = (arr, at0) => /* wgsl */`
-fn hyperGain(pos: vec2<f32>) -> vec3<f32> {
+/** WGSL over the header + map in `arr` at `at0`, positions in output-frame px of a frame `frame` (a vec2 expression):
+ * hyperEv (the whole move, EV of light: > 0 a lift), hyperGain (the light part, RGB gains: the input pass) and hyperScan
+ * (the scanner's part, EV on the positive: the output pass). */
+export const hyperWGSL = (arr, at0, frame) => /* wgsl */`
+fn hyperEv(pos: vec2<f32>) -> f32 {
   let mw = ${arr}[${at0}u]; let mh = ${arr}[${at0}u + 1u];
-  let q = clamp((pos + 0.5) / p.frame * vec2<f32>(mw, mh) - 0.5, vec2<f32>(0.0), vec2<f32>(mw - 1.0, mh - 1.0));
+  let q = clamp((pos + 0.5) / ${frame} * vec2<f32>(mw, mh) - 0.5, vec2<f32>(0.0), vec2<f32>(mw - 1.0, mh - 1.0));
   let i0 = vec2<u32>(floor(q)); let i1 = min(i0 + 1u, vec2<u32>(u32(mw) - 1u, u32(mh) - 1u)); let f = q - floor(q);
   let W = u32(mw); let o = ${at0}u + ${HDR}u;
   let m = mix(mix(${arr}[o + i0.y * W + i0.x], ${arr}[o + i0.y * W + i1.x], f.x), mix(${arr}[o + i1.y * W + i0.x], ${arr}[o + i1.y * W + i1.x], f.x), f.y);
-  let ev = -m * select(${arr}[${at0}u + 3u], ${arr}[${at0}u + 2u], m > 0.0);
+  return -m * select(${arr}[${at0}u + 3u], ${arr}[${at0}u + 2u], m > 0.0);
+}
+fn hyperGain(pos: vec2<f32>) -> vec3<f32> {
+  let ev = min(hyperEv(pos), ${wf(SCENE_LO_EV)});
   return exp2(vec3<f32>(ev * select(1.0, ${1 - SHADOW_CYAN}, ev > 0.0), ev, ev));
-}`;
+}
+fn hyperScan(pos: vec2<f32>) -> f32 { return max(0.0, hyperEv(pos) - ${wf(SCENE_LO_EV)}); }`;
 
-/** CPU twin of hyperWGSL: the gains [R, G, B] at output-frame px (x, y) of an fw×fh frame, into `out`. */
-export function hyperGainCPU(arr, at0, x, y, fw, fh, out) {
+/** CPU twin of hyperEv: the move at output-frame px (x, y) of an fw×fh frame. */
+function hyperEvCPU(arr, at0, x, y, fw, fh) {
   const mw = arr[at0], mh = arr[at0 + 1], o = at0 + HDR;
   const qx = Math.min(mw - 1, Math.max(0, (x + 0.5) / fw * mw - 0.5)), qy = Math.min(mh - 1, Math.max(0, (y + 0.5) / fh * mh - 0.5));
   const x0 = Math.floor(qx), y0 = Math.floor(qy), x1 = Math.min(x0 + 1, mw - 1), y1 = Math.min(y0 + 1, mh - 1), fx = qx - x0, fy = qy - y0;
   const a = arr[o + y0 * mw + x0] + (arr[o + y0 * mw + x1] - arr[o + y0 * mw + x0]) * fx;
   const b = arr[o + y1 * mw + x0] + (arr[o + y1 * mw + x1] - arr[o + y1 * mw + x0]) * fx;
   const m = a + (b - a) * fy;
-  const ev = -m * (m > 0 ? arr[at0 + 2] : arr[at0 + 3]);
+  return -m * (m > 0 ? arr[at0 + 2] : arr[at0 + 3]);
+}
+/** CPU twin of hyperGain: the gains [R, G, B] into `out`. */
+export function hyperGainCPU(arr, at0, x, y, fw, fh, out) {
+  const ev = Math.min(hyperEvCPU(arr, at0, x, y, fw, fh), SCENE_LO_EV);
   out[0] = 2 ** (ev > 0 ? ev * (1 - SHADOW_CYAN) : ev); out[1] = out[2] = 2 ** ev;
   return out;
 }
+/** CPU twin of hyperScan. */
+export const hyperScanCPU = (arr, at0, x, y, fw, fh) => Math.max(0, hyperEvCPU(arr, at0, x, y, fw, fh) - SCENE_LO_EV);

@@ -33,7 +33,8 @@ export function rawObject(d, rot = 0) {
   const o = d.meta?.orientation || 1, swap = o >= 5;
   const [cw, ch] = (d.meta?.crop || [0, 0, d.w, d.h]).slice(2);   // full (cropped) sensor size
   const ow = swap ? d.h : d.w, oh = swap ? d.w : d.h, ofw = swap ? ch : cw, ofh = swap ? cw : ch;
-  return withRotation({ sw: d.w, sh: d.h, ow, oh, ofw, ofh, rgb: d.rgb, baseline: d.exposure || 0, orientation: o, noise: d.noise || [0, 0, 0, 0] }, rot);
+  return withRotation({ sw: d.w, sh: d.h, ow, oh, ofw, ofh, rgb: d.rgb, baseline: d.exposure || 0, orientation: o, noise: d.noise || [0, 0, 0, 0],
+    light: d.meta?.whiteXY || null }, rot);   // the as-shot white: the scene's light (color.js sceneLight)
 }
 
 /** Decode and assemble, in this thread (the worker's job; here only as the fallback and in node: eval/dng2npy.mjs). */
