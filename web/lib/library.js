@@ -48,6 +48,10 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A partial snapshot `p` laid over `s` (the sliders merged, the rest replaced): a preset, a paste, two patches in a row. */
 const over = (s, p) => ({ ...s, ...p, v: { ...s.v, ...p.v } });
+// Sliders removed since a record was written (5.2: v3's Contrasto, Alte luci, Bianchi, Nero, always 0 in v4): dropped from a
+// kept state / base / patch, so a photo is not shown as edited because its old snapshot has keys today's snapshot lacks.
+const REMOVED_IDS = ['contrast', 'highlight', 'whites', 'black'];
+const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[id]; return s; };
 
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
@@ -479,6 +483,7 @@ export function initLibrary(api) {
     dirs = await allFolders();
     for (const r of recs) {
       if (byKey.has(r.key)) continue;
+      for (const s of [r.state, r.base, r.patch]) dropRemoved(s);
       const e = { ...r, id: nextId++, file: null, lookBlob: r.look || null, look: r.look ? URL.createObjectURL(r.look) : null };
       entries.push(e); byKey.set(e.key, e); byId.set(e.id, e);
     }

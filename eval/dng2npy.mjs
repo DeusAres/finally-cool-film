@@ -1,13 +1,11 @@
 // DNG -> linear Rec.2020 float32 .npy (HxWx3), using the app's own decoder (web/lib/dng.js).
-// Also writes <out>.thumb.npy and <out>.json (baseline; with --interno: under, gains, grain) for `sf-eval image --meta`.
-// usage: node eval/dng2npy.mjs <in.dng> <out.npy> [maxLongSide] [--interno]
-// --interno: meta gets under (fixed INTERNO_EV), gains [1,1,1] and grain from web/lib/interno.js, as the app's toggle.
+// Also writes <out>.thumb.npy and <out>.json (baseline, orientation) for `sf-eval image --meta`.
+// usage: node eval/dng2npy.mjs <in.dng> <out.npy> [maxLongSide]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isRaw, decodeRaw, rawThumb } from '../web/lib/raw.js';
-import { internoParams } from '../web/lib/interno.js';
 import { THUMB_PX } from '../web/lib/common.js';
 
-const args = process.argv.slice(2), withInterno = args.includes('--interno');
+const args = process.argv.slice(2);
 const [input, output, maxLongSide] = args.filter((a) => !a.startsWith('--'));
 if (!input || !output) {
   console.error('usage: node eval/dng2npy.mjs <in.dng> <out.npy> [maxLongSide]');
@@ -24,10 +22,6 @@ if (!(await isRaw(file))) throw new Error('not a DNG');
 const { w, h, rgb } = rawThumb(raw, 1e9);       // scale 1: oriented full copy, sensor values (no baseline)
 const thumb = rawThumb(raw, THUMB_PX);
 const meta = { baseline: raw.baseline, orientation: raw.orientation };
-if (withInterno) {
-  const ip = internoParams();
-  Object.assign(meta, { interno: true, under: ip.under, gains: ip.gains, grain: ip.grain });
-}
 writeFileSync(output.replace(/\.npy$/, '') + '.json', JSON.stringify(meta));
 
 // npy v1.0: magic, version, u16 header length, dict padded so the data starts 64-byte aligned.

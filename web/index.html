@@ -282,26 +282,17 @@
       <input type="range" id="filedPct" min="0.1" max="1" step="0.05" value="0.25" hidden tabindex="-1"></div>
   </div>
   </div>
-  <div class="pane" data-pane="light" role="tabpanel" hidden>
-  <div class="row act"><button class="btn ghost" id="auto" disabled>Auto</button></div>
-  <div class="row"><label for="ev">Esposizione</label><input type="range" id="ev" min="-3" max="3" step="0.1" value="0"><output for="ev"></output></div>
-  <div class="row"><label for="contrast">Contrasto</label><input type="range" id="contrast" min="-1" max="1" step="0.01" value="0"><output for="contrast"></output></div>
-  <div class="row"><label for="highlight">Alte luci</label><input type="range" id="highlight" min="-1" max="1" step="0.01" value="0"><output for="highlight"></output></div>
-  <div class="row"><label for="whites">Bianchi</label><input type="range" id="whites" min="-1" max="1" step="0.01" value="0"><output for="whites"></output></div>
-  <div class="row"><label for="black">Nostalgia</label><input type="range" id="black" min="0" max="1" step="0.01" value="0"><output for="black"></output></div>
-  <div class="row toggle"><label for="indoor">Interno / luce scarsa</label><input type="checkbox" id="indoor" role="switch"></div>
-  </div>
   <div class="pane" data-pane="color" role="tabpanel" hidden>
   <div class="row"><label for="temp">Temperatura luce</label><input type="range" id="temp" min="-2000" max="2000" step="50" value="0"><output for="temp"></output></div>
-  <div class="row"><label for="mshift">Magenta ↔ Verde</label><input type="range" id="mshift" min="-30" max="30" step="1" value="0"><output for="mshift"></output></div>
-  <div class="row"><label for="yshift">Giallo ↔ Blu</label><input type="range" id="yshift" min="-30" max="30" step="1" value="0"><output for="yshift"></output></div>
   <div class="row"><label for="vibrance">Vividezza</label><input type="range" id="vibrance" min="0" max="100" step="1" value="0"><output for="vibrance"></output></div>
   </div>
   <div class="pane" data-pane="film" role="tabpanel" hidden>
+  <div class="row act"><button class="btn ghost" id="auto" disabled>Auto</button></div>
+  <div class="row"><label for="ev">Esposizione</label><input type="range" id="ev" min="-3" max="3" step="0.1" value="0"><output for="ev"></output></div>
   <div class="row pick"><label for="stock">Pellicola</label><select id="stock" aria-label="Pellicola"></select></div>
   <div class="row"><label for="grain">Grana</label><input type="range" id="grain" min="0" max="4" step="0.05" value="2.5"><output for="grain"></output></div>
   <div class="row"><label for="halation">Halation</label><input type="range" id="halation" min="0" max="3" step="0.1" value="1"><output for="halation"></output></div>
-  <div class="row"><label for="texture">Texture</label><input type="range" id="texture" min="-1" max="1" step="0.01" value="0.2"><output for="texture"></output></div>
+  <div class="row"><label for="texture">Texture</label><input type="range" id="texture" min="-1" max="1" step="0.01" value="0"><output for="texture"></output></div>
   <div class="row"><label for="clarity">Chiarezza</label><input type="range" id="clarity" min="-1" max="1" step="0.01" value="0"><output for="clarity"></output></div>
   <div class="row"><label for="sharp">Nitidezza</label><input type="range" id="sharp" min="-1" max="1" step="0.01" value="0"><output for="sharp"></output></div>
   </div>
@@ -327,11 +318,13 @@
   <div class="row"><label for="htLo">Hyper Tone ombre</label><input type="range" id="htLo" min="0" max="5" step="1" value="0"><output for="htLo"></output></div>
   <div class="row"><label for="hypersharp">Hyper Sharpness</label><input type="range" id="hypersharp" min="0" max="1" step="0.01" value="0"><output for="hypersharp"></output></div>
   </div>
+  <div class="row"><label for="mshift">Magenta ↔ Verde</label><input type="range" id="mshift" min="-30" max="30" step="1" value="0"><output for="mshift"></output></div>
+  <div class="row"><label for="yshift">Giallo ↔ Blu</label><input type="range" id="yshift" min="-30" max="30" step="1" value="0"><output for="yshift"></output></div>
   </div>
   <div class="pane" data-pane="optics" role="tabpanel" hidden>
-  <div class="row"><label for="ca">Aberrazione</label><input type="range" id="ca" min="0" max="1" step="0.01" value="1"><output for="ca"></output></div>
-  <div class="row"><label for="vignette">Vignettatura</label><input type="range" id="vignette" min="0" max="1" step="0.01" value="0.12"><output for="vignette"></output></div>
-  <div class="row"><label for="falloff">Falloff</label><input type="range" id="falloff" min="0" max="1" step="0.01" value="0.18"><output for="falloff"></output></div>
+  <div class="row"><label for="ca">Aberrazione</label><input type="range" id="ca" min="0" max="1" step="0.01" value="0"><output for="ca"></output></div>
+  <div class="row"><label for="vignette">Vignettatura</label><input type="range" id="vignette" min="0" max="1" step="0.01" value="0"><output for="vignette"></output></div>
+  <div class="row"><label for="falloff">Falloff</label><input type="range" id="falloff" min="0" max="1" step="0.01" value="0"><output for="falloff"></output></div>
   </div>
   <div class="pane" data-pane="dust" role="tabpanel" hidden>
   <div class="row"><label for="dust">Quantità</label><input type="range" id="dust" min="0" max="1" step="0.01" value="0"><output for="dust"></output></div>
@@ -341,7 +334,6 @@
 <nav id="tabs" role="tablist">
   <button type="button" role="tab" data-tab="file" aria-selected="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5a2 2 0 0 1 2-2h4.2l2 2.5H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 17v-6M9.5 13.5L12 11l2.5 2.5"/></svg><span>File</span></button>
   <button type="button" role="tab" data-tab="transform" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="10" height="12" rx="1.5"/><path d="M5 9.5a8 8 0 0 1 12.5-6"/><path d="M17.8 1.5v2.3h-2.3"/></svg><span>Trasforma</span></button>
-  <button type="button" role="tab" data-tab="light" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><span>Luce</span></button>
   <button type="button" role="tab" data-tab="color" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2c3.6 4.2 6 7.2 6 10.3a6 6 0 0 1-12 0c0-3.1 2.4-6.1 6-10.300z"/><path d="M9 14a3 3 0 0 0 2.5 2.9"/></svg><span>Colore</span></button>
   <button type="button" role="tab" data-tab="film" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M4 7h16M4 17h16M8 2.500v19M16 2.500v19"/></svg><span>Pellicola</span></button>
   <button type="button" role="tab" data-tab="scanner" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="10" rx="2"/><path d="M6 13h12M8 5h8"/></svg><span>Scanner</span></button>

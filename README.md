@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.2**: **Pulizia.** Nessun cambio d'immagine (render dei casi di prova identici al pixel alla 5.1). Tolte la v3 e la v2
+  (`index.html?v3` / `?v2` aprono l'app attuale) e quello che la v4 non usava più: Luci auto (`dodge.js`), Interno
+  (`interno.js`), Contrasto / Alte luci / Bianchi / Nero della scheda Luce (sempre a 0 nella v4; le foto della Libreria salvate
+  con quei valori si aprono come prima). I parametri del laboratorio v4 stanno tutti in `web/lib/look.js` (prima metà venivano
+  dalla base v3 in `app.js`); i commenti di `look.js` tengono valore e fonte, la storia delle tarature è in `eval/V4.md`
+  ("Look constants"). Il caso di prova della v3 su JPEG + export IG ora gira sulla v4.
 - **v5.1**: **Pellicole, esposte giuste.** L'AutoSetup di Frontier e Noritsu leggeva la luce in densità tarate sulla Gold: una
   pellicola con la rampa dei grigi più ripida (C200 e X-Tra 400, +29 / +37 % di densità per stop) toccava prima la spalla e
   usciva sottoesposta, non diversa (foto del mare −6 / −7 L* sotto le Kodak, grigio medio di un chart −9 / −12 L*, ombre

@@ -45,15 +45,6 @@ const TIPS = {
   cropLock: 'Lucchetto chiuso: il riquadro tiene le sue proporzioni mentre lo ridimensioni.',
   cropTurn: 'Gira il formato del riquadro: da verticale a orizzontale e viceversa.',
   cropReset: 'Torna alla foto intera.',
-  // v3 (index.html?v3)
-  contrast: 'Il contrasto della stampa.',
-  highlight: 'Recupera le luci troppo chiare.',
-  whites: 'Quanto sono luminosi i bianchi.',
-  black: 'Neri più chiari e un po’ lattiginosi, effetto vecchia stampa.',
-  indoor: 'Simula una foto fatta in casa con poca luce: la pellicola riceve 2 stop in meno.',
-  hlc: 'Contrasto nelle zone chiare.',
-  shadows: 'Schiarisce le zone scure grandi senza toccare il cielo.',
-  v3dodge: 'Schiarisce e scurisce da solo le zone grandi, come faceva il laboratorio.',
 };
 
 const HOVER_MS = 400;        // mouse: rest on a label this long (a pass over it shows nothing)

@@ -12,12 +12,11 @@ export const signPct = (v) => `${sign(v)}${pct(v)}`;
 /** Every slider's value as its output shows it (and the set of the app's sliders: its keys). */
 export const FORMAT = {
   ev: (v) => `${sign(v)}${v.toFixed(1)}`,
-  contrast: signPct, highlight: signPct, whites: signPct,
   mshift: (v) => `${sign(v)}${v}`, yshift: (v) => `${sign(v)}${v}`, vibrance: (v) => (v === 0 ? 'off' : `${v}`), temp: (v) => `${LIGHT_REF - v} K`,
   grain: mult2, halation: mult,
   ca: pctOff, vignette: pctOff,
   falloff: pct,
-  texture: signPct, clarity: signPct, sharp: signPct, dust: pctOff, frame: (v) => FRAME_NAMES[FRAME_STYLES[v]], black: pctOff, htHi: (v) => HYPER_NAMES[v], htLo: (v) => HYPER_NAMES[v], hypersharp: pctOff,
+  texture: signPct, clarity: signPct, sharp: signPct, dust: pctOff, frame: (v) => FRAME_NAMES[FRAME_STYLES[v]], htHi: (v) => HYPER_NAMES[v], htLo: (v) => HYPER_NAMES[v], hypersharp: pctOff,
   labD: (v) => `${sign(v)}${v}`, labGrad: (v) => GRAD_NAMES[v + 3], labHi: toneName, labLo: toneName,
   labSat: (v) => `${sign(v)}${v}`, labBright: (v) => `${sign(v)}${v}`, nbBright: (v) => `${sign(v)}${v}`,
 };

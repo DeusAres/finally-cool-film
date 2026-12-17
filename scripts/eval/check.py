@@ -67,7 +67,7 @@ AREAS = {
                  'Raddrizza, Ritaglia, quarter turns, frame margins: invariants (node, < 1 s)'),
     'grain': (re.compile(r'^(web/pkg/.*|web/lib/look\.js|scripts/eval/areas/grain\.py|eval/check/grain_baseline\.json)$'),
               'a flat wedge, Nessuno and Frontier: grain strength, colour, clump size, fine share (~1 min)'),
-    'sliders': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|lens|lens-gpu|hypertone|invert|output|color|sliders|interno|dodge)\.js|'
+    'sliders': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|lens|lens-gpu|hypertone|invert|output|color|sliders)\.js|'
                            r'scripts/eval/areas/sliders\.cjs|eval/check/sliders_baseline\.json)$'),
                 'every slider moves the image its way and by its size (~3 min)'),
 }

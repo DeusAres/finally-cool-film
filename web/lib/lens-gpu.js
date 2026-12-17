@@ -7,7 +7,6 @@
 // Output: linear Rec.2020 (p3) or linear sRGB floats, interleaved RGB, for the region.
 import { LENS_CONST, lensGeometry } from './lens.js';
 import { P3_TO_REC2020, LUMA, RGB_TO_XYZ, inv3, displayGainWGSL, DISPLAY_GAIN_LUT } from './color.js';
-import { dodgeWGSL } from './dodge.js';
 import { hyperWGSL } from './hypertone.js';
 import { FRAME_UM, PREVIEW_KPX, NOISE_FLOOR_SIGMAS, wf, wv3 } from './util.js';
 import { tiltCoef, cropPx, FULL } from './tilt.js';
@@ -106,9 +105,6 @@ export const VIB_CEIL = [0.1679, 0.1802, 0.1863, 0.1858, 0.1688, 0.1437, 0.1256,
 export const VIB_FILM = [0.659, 0.660, 0.625, 0.599, 0.612, 0.642, 0.650, 0.636, 0.626, 0.623, 0.619, 0.630, 0.677, 0.756, 0.824, 0.831, 0.804, 0.825,
   0.884, 0.907, 0.886, 0.867, 0.868, 0.893, 0.939, 0.961, 0.923, 0.846, 0.789, 0.768, 0.765, 0.772, 0.762, 0.706, 0.642, 0.632];   // 9 DNG renders (samples/indigo, default sliders)
 const VIB_MARGIN = 0.9;   // the film transfer varies from photo to photo (exposure, scene): aim below the ceiling, not at it
-// Interno (2 EV under, its own toe / balance): the film lifts warm scene chroma more (transfer 0.30-0.45 at hue 20-70 vs 0.60-0.65,
-// measured on cat2_interno with --film): the scene limit x VIB_INTERNO there (p.vib.z), a pure function of the switch.
-const VIB_INTERNO = 0.6;
 const VIB_SCENE_CEIL = VIB_CEIL.map((c, i) => +(c * VIB_FILM[i] * VIB_MARGIN).toFixed(5));
 // Oklab (Ottosson): XYZ (D65) -> LMS, then cube root and LMS' -> Lab. Engine input RGB -> LMS from color.js's primaries.
 const XYZ_TO_LMS = [[0.8189330101, 0.3618667424, -0.1288597137], [0.0329845436, 0.9293118715, 0.0361456387], [0.0482003018, 0.2643662691, 0.6338517070]];
@@ -130,7 +126,7 @@ fn vibrance(c: vec3<f32>) -> vec3<f32> {        // c: linear engine input (p.vib
   let h = degrees(atan2(b, a)) + select(0.0, 360.0, b < 0.0);   // 0..360
   let x = h / ${wf(360 / VIB_CEIL.length)} - 0.5;
   let i0 = (i32(floor(x)) + ${VIB_CEIL.length}) % ${VIB_CEIL.length};
-  let cmax = mix(VIB_CEIL[i0], VIB_CEIL[(i0 + 1) % ${VIB_CEIL.length}], x - floor(x)) * p.vib.z;
+  let cmax = mix(VIB_CEIL[i0], VIB_CEIL[(i0 + 1) % ${VIB_CEIL.length}], x - floor(x));
   let room = cmax - C;
   if (room <= 0.0) { return c; }
   let hs = select(h, h - 360.0, h > 180.0);
@@ -161,7 +157,7 @@ struct P {
   fx: vec4<f32>,                               // micro-contrast radius (px), Texture strength, Nitidezza gain, frame px per µm
   wb: vec4<f32>,                               // per-channel gains in the engine input space (Interno: real light colour); 1 otherwise; w: Chiarezza contrast
   luma: vec4<f32>,                             // luma weights of the frame's primaries; w = 1: JPEG, apply the display→scene inverse
-  vib: vec4<f32>,                              // x: Vividezza 0..1 (0: stage skipped), y = 1: engine input in sRGB primaries (else Rec.2020), z: ceiling scale (Interno)
+  vib: vec4<f32>,                              // x: Vividezza 0..1 (0: stage skipped), y = 1: engine input in sRGB primaries (else Rec.2020)
   tilt: vec4<f32>,                             // Raddrizza (tilt.js): x = k cos, y = k sin, z = 1 on (0: no turn)
   xf: vec4<f32>,                               // Ritaglia (tilt.js): xy = the crop's offset in the turned frame, zw = the source frame size (px)
   nr: vec4<f32>,                               // the frame's sensor noise floor at this pitch, sigma of: x luminance, yzw R G B (0: unknown, JPEG)
@@ -383,12 +379,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   outBuf[i] = c.r * gainOut; outBuf[i + 1u] = c.g * gainOut; outBuf[i + 2u] = c.b * gainOut;
 }`;
 
-// v3 (default app): the same pass with the automatic highlight dodging (dodge.js) before the exposure gain; its base map
-// rides after DISPLAY_GAIN_LUT in the same storage array. Built by text substitution: both anchors must be found, or the
-// dodging would silently disappear.
+// Variants of the pass built by text substitution: every anchor must be found, or the variant would silently be the plain pass.
 const patch = (src, from, to) => { if (!src.includes(from)) throw new Error(`INPUT_WGSL: anchor not found: ${from.trim()}`); return src.replace(from, to); };
-export const INPUT_WGSL_V3 = patch(patch(INPUT_WGSL, 'fn at(pos', `${dodgeWGSL('inv', DISPLAY_GAIN_LUT.length)}\nfn at(pos`),
-  '\n  c *= p.expo;\n', '\n  c = dodge(c, pos);\n  c *= p.expo;\n');
 // v4 Hyper Tone (Frontier): the same pass with its map's gain on the scene light (hypertone.js hyperWGSL), riding after the LUT.
 export const INPUT_WGSL_HT = patch(patch(INPUT_WGSL, 'fn chromaLift(pos: vec2<f32>) -> f32 { return 0.0; }',
   `${hyperWGSL('inv', DISPLAY_GAIN_LUT.length)}\nfn chromaLift(pos: vec2<f32>) -> f32 { return max(0.0, log2(hyperGain(pos).g)); }`),
@@ -401,11 +393,11 @@ const UNIFORM_FLOATS = 56;
  * Uniforms of INPUT_WGSL for the region (x0, y0, w, h) of a W×H frame, scaled by `scale`
  * (lens gain); same contract as lens.js extractLens. `space`: primaries of the frame,
  * 'srgb' | 'p3' | 'rec2020' (a raw frame, already scene-linear: no display→scene inverse).
- * `expo`: scene exposure gain; `wb`: per-channel gains in the engine input space; `vibrance`: Vividezza 0..1; `interno`: the switch;
+ * `expo`: scene exposure gain; `wb`: per-channel gains in the engine input space; `vibrance`: Vividezza 0..1;
  * `tilt`: Raddrizza angle in degrees (tilt.js; 0: no transform); `crop`: Ritaglia (tilt.js; FULL: the whole frame). W×H is the
  * source frame, the region and the lens are in the output frame (the crop).
  */
-export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, wb = [1, 1, 1], sharp = 0, vibrance = 0, interno = false, tilt = 0, crop = FULL, noise = [0, 0, 0, 0]) {
+export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, wb = [1, 1, 1], sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0]) {
   // W×H: the source frame; the output frame (lens, region, µm scale) is its crop (tilt.js)
   const { ox, oy, w: OW, h: OH } = cropPx(W, H, crop);
   const kpx = Math.max(OW, OH) / FRAME_UM;   // frame px per µm
@@ -419,7 +411,7 @@ export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clari
     MICRO_UM * kpx, texture * MICRO_MAX, sharp * (sharp > 0 ? SHARP_MAX : SHARP_SOFT), kpx,
     ...wb, clarity * (clarity > 0 ? CLAR_UP : CLAR_DOWN),
     ...LUMA[space], space === 'rec2020' ? 0 : 1,
-    Math.max(0, Math.min(1, vibrance)), space === 'srgb' ? 1 : 0, interno ? VIB_INTERNO : 1, 0,
+    Math.max(0, Math.min(1, vibrance)), space === 'srgb' ? 1 : 0, 0, 0,
     ...(ab ? [ab[0], ab[1], 1, 0] : [0, 0, 0, 0]),
     ox, oy, W, H,
     ...noise,
