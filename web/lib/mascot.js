@@ -122,8 +122,9 @@ export function advise(s, scanner, has, ref = null, modified = () => false) {
     const how = t === 'labLo' ? 'a mettere Tono ombre su Soft' : t === 'htLo' ? 'HT ombre' : `ad alzare ${brightName}`;
     return { key: 'black', text: `Neri chiusi sul ${pct(s.blackPct)} della foto. Prova ${how}.`, tool: t };
   }
-  const lvl = `luce media ${Math.round(s.medianL)}; le scansioni Gold vere di solito 44-71`;
-  if (s.medianL < DARK_L) return { key: 'dark', text: `Un po' scura per una Gold (${lvl}). Prova ad alzare ${brightName}.`, tool: bright };
+  // the real scans are Gold 200's whatever the stock (4.88: the only lab scans measured; the bounds are a lab's, not the stock's)
+  const lvl = `luce media ${Math.round(s.medianL)}; le scansioni vere di Gold 200 di solito 44-71`;
+  if (s.medianL < DARK_L) return { key: 'dark', text: `Un po' scura (${lvl}). Prova ad alzare ${brightName}.`, tool: bright };
   if (s.medianL > LIGHT_L) return { key: 'light', text: `Molto chiara (${lvl}). Prova ad abbassare ${brightName}.`, tool: bright };
   // colour: what the sliders did against this scanner's own default (fitAgainst), and the frame against the real scans
   const mod = (id) => has(id) && modified(id), fit = fitAgainst(s, ref);
@@ -135,7 +136,7 @@ export function advise(s, scanner, has, ref = null, modified = () => false) {
     // a cast the sliders made: the slider that made it (on the blue-yellow axis the light's colour first), else the axis' own
     const t = (shifted && (byA ? [own, 'temp'] : ['temp', own]).find(mod)) || pick(own, 'temp');
     const how = t === 'temp' ? 'riporta Temperatura luce verso 0' : t === 'mshift' ? 'sposta Magenta ↔ Verde dall\'altra parte' : 'sposta Giallo ↔ Blu dall\'altra parte';
-    const vs = shifted ? 'rispetto alla stessa scansione senza ritocchi' : 'più di qualunque scansione Gold vera';
+    const vs = shifted ? 'rispetto alla stessa scansione senza ritocchi' : 'più di qualunque scansione vera di Gold 200';
     if (t) return { key: 'cast', text: `I colori virano verso ${what} (${vs}). Se non è voluto, ${how}.`, tool: t };
   }
   // the colours' strength: the slider that moved it (Temperatura too: on a near-grey frame a light's colour scales the little
@@ -145,11 +146,11 @@ export function advise(s, scanner, has, ref = null, modified = () => false) {
   const name = (t, verb) => (t === 'temp' ? 'riporta Temperatura luce verso 0' : `${verb} ${SHORT_OF[t] || 'la saturazione'}`);
   if (ratio > SAT_UP || s.chroma > CHROMA_MAX) {
     const t = satTool();
-    return { key: 'sat', text: `Colori molto più carichi del normale (${ratio > SAT_UP ? vsRef : 'oltre ogni scansione Gold vera'}). La Gold è calda ma non fluo: ${name(t, 'abbassa')}.`, tool: t };
+    return { key: 'sat', text: `Colori molto più carichi del normale (${ratio > SAT_UP ? vsRef : 'oltre ogni scansione vera di Gold 200'}). La pellicola non è fluo: ${name(t, 'abbassa')}.`, tool: t };
   }
   if (ratio < SAT_DOWN || s.chroma < CHROMA_MIN) {
     const t = satTool();
-    return { key: 'sat', text: `Colori molto spenti (${ratio < SAT_DOWN ? vsRef : 'meno di qualunque scansione Gold vera'}): ${name(t, 'alza')}.`, tool: t };
+    return { key: 'sat', text: `Colori molto spenti (${ratio < SAT_DOWN ? vsRef : 'meno di qualunque scansione vera di Gold 200'}): ${name(t, 'alza')}.`, tool: t };
   }
   return null;
 }
@@ -249,7 +250,7 @@ export function initMascot(stage, host) {
   cv.onclick = () => {
     if (!bubble.hidden) { if (advice) dismissed.add(advice.key); show(null); return; }   // a second tap closes it
     if (advice) { dismissed.delete(advice.key); show(advice); return; }
-    const ok = { key: 'ok', text: 'Tutto ok: luci, ombre, dominante e saturazione dentro quello che fanno le scansioni Gold vere.' };
+    const ok = { key: 'ok', text: 'Tutto ok: luci, ombre, dominante e saturazione dentro quello che fanno le scansioni vere di Gold 200.' };
     show(ok);
     clearTimeout(quietOk); quietOk = setTimeout(() => { if (!advice) show(null); }, 2500 + TYPE_MS * ok.text.length);   // 2.5 s to read it once typed
   };

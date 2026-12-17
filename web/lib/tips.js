@@ -4,7 +4,7 @@
 
 const TIPS = {
   // Scanner
-  scanNone: 'La pellicola così com’è, senza il gusto di un laboratorio: colori e luci come li ha registrati la Gold.',
+  scanNone: 'La pellicola così com’è, senza il gusto di un laboratorio: colori e luci come li ha registrati il negativo.',
   scanFrontier: 'Come una scansione fatta da un laboratorio con un Frontier: più contrasto, colori un po’ più sobri.',
   scanNoritsu: 'Come una scansione Noritsu: bianchi più aperti, ombre più calde, colori più pieni.',
   nbBright: 'Schiarisce o scurisce i toni di mezzo. I bianchi e i neri restano dove sono.',
@@ -23,7 +23,8 @@ const TIPS = {
   temp: 'Il colore della luce quando hai scattato: a destra luce più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto).',
   vibrance: 'Ravviva i colori spenti senza esagerare quelli già vivi né la pelle.',
   // Pellicola
-  grain: 'La grana della pellicola. 3.1 è quella vera della Gold 200.',
+  stock: 'Il negativo su cui scatti: colori, contrasto e latitudine sono quelli della pellicola scelta (profili spektrafilm). Il laboratorio e lo scanner restano gli stessi.',
+  grain: 'La grana della pellicola. 3.1 è quella vera della Gold 200, misurata; le altre pellicole usano la stessa scala.',
   halation: 'L’alone rossastro che la pellicola fa attorno alle luci forti. 1 è quello vero.',
   texture: 'Fa risaltare i dettagli piccoli (pelle, foglie, muri).',
   clarity: 'Più incisività nei toni di mezzo, come in Lightroom.',

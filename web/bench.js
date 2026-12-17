@@ -1,5 +1,6 @@
 import { sleep } from './lib/util.js';
-import { sf, bootEngine, FILM, PAPER, BASE_PARAMS, SRGB_INPUT, inputParams, readPixels, run } from './lib/common.js';
+import { sf, bootEngine, PAPER, BASE_PARAMS, SRGB_INPUT, inputParams, readPixels, run } from './lib/common.js';
+import { FILM_DEFAULT } from './lib/films.js';
 
 const $ = (id) => document.getElementById(id);
 const report = { ua: navigator.userAgent, when: new Date().toISOString() };
@@ -15,7 +16,7 @@ function engine(kind) {
   if (!engines[kind]) {
     const io = kind === 'srgb' ? SRGB_INPUT : inputParams(kind === 'p3');
     const t = now();
-    engines[kind] = new sf.Engine(FILM, PAPER, JSON.stringify({ ...BASE_PARAMS, ...io }));
+    engines[kind] = new sf.Engine(FILM_DEFAULT, PAPER, JSON.stringify({ ...BASE_PARAMS, ...io }));
     report[`engine_init_ms_${kind}`] = Math.round(now() - t);
   }
   return engines[kind];

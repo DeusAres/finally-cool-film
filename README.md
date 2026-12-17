@@ -9,11 +9,26 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 |---|---|
 | `engine/` | motore Rust da [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs) @ `9dd59b0` (GPL-3.0) + patch wasm/WebGPU (`spike/patches/`) + wrapper `spektrafilm-wasm` |
 | `web/` | app: `index.html` (MVP) e `bench.html` (test GPU / diagnostica) |
-| `web/data/` | profili Gold 200 / Portra Endura, LUT spettrale, filtri neutri (CC BY-SA 4.0) |
+| `web/data/` | profili pellicola (Gold 200 e le altre negative, `web/lib/films.js`) / Portra Endura, LUT spettrale, filtri neutri (CC BY-SA 4.0) |
 | `spike/` | report della spike, patch, harness di benchmark |
 
 ## App (v4.0)
 
+- **v4.88**: **Pellicole.** Nuovo strumento, primo in Base: Pellicola. Oltre alla Gold 200 (sempre la predefinita) le
+  negative colore di spektrafilm: Ultramax 400, Portra 160 / 400 / 800, Ektar 100, Fuji C200, X-Tra 400, Pro 400H
+  (`web/lib/films.js`; profili copiati senza modifiche da spektrafilm @ `3bb2c2d`, stesso formato della Gold, il cui file là è
+  identico). Ogni pellicola porta dal suo profilo sensibilità, curve, coloranti, maschera e halation (l'antialone del
+  profilo: Portra ed Ektar ne hanno meno), e i tre scanner si tarano da soli sul suo asse dei grigi. Le misure della v4
+  (scanner, laboratorio, quantità di grana) sono fatte sulla Gold e valgono per tutte; le due correzioni del profilo Gold
+  (velocità del rosso, spalla) restano solo alla Gold, che rende identica al pixel a prima. La scelta è ricordata ed entra
+  in annulla / ripristina, Libreria, preset e Copia (uno stato o un preset di prima vale come Gold); il file esportato si
+  chiama `_portra400` ecc. e i metadati nominano la pellicola. Il profilo (~200 kB) si scarica la prima volta che la scegli;
+  l'app installata li tiene già tutti per l'offline (`sw.js`). Grana: il modello di spektrafilm la fa crescere con la densità massima del profilo, non con la
+  sensibilità, e le altre uscivano 1.2-1.5× più granulose della Gold e nell'ordine sbagliato (Ektar 100 sopra Gold 200,
+  Portra 160 come Portra 800): ogni pellicola è riportata alla grana misurata della Gold (fattore misurato sul cuneo di
+  `scripts/eval/areas/grain.py`). Limiti: nessuna scansione vera di riferimento per le altre pellicole (il look è quello
+  dei profili spektrafilm, non verificato); grana uguale per tutte (i Print Grain Index di Kodak bastano solo per Portra 400
+  e Ultramax 400); diapositive e cinema esclusi. `eval/V4.md`.
 - **v4.87**: **Griglia.** Nuovo strumento, primo in Trasforma: la guida di composizione sopra il ritaglio, a scelta tra Nessuna,
   Terzi (la griglia di prima, terzi + noni), Sezione aurea, Spirale aurea, Metà, Quarti, Diagonali, Diagonali 45° (metodo
   diagonale), Triangoli (aurei), Rabatment, Armatura (armonica), Radiale, Prospettiva (punto di fuga centrale), Cerchi,

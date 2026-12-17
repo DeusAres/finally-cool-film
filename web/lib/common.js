@@ -2,13 +2,14 @@
 import init, * as sf from '../pkg/spektrafilm_wasm.js';
 import { LIN8, P3_TO_REC2020, displayGain } from './color.js';
 import { stripRows, turnRows } from './util.js';
+import { FILM_DEFAULT, profilePath } from './films.js';
 
 export { sf };
 
-export const FILM = 'kodak_gold_200';
 export const PAPER = 'kodak_portra_endura';
+// Fetched at boot: the default stock's profile (the other stocks' when chosen, loadFilm), the paper, the spectral LUT.
 const DATA_FILES = [
-  'profiles/kodak_gold_200.json',
+  profilePath(FILM_DEFAULT),
   'profiles/kodak_portra_endura.json',
   'luts/spectral_upsampling/irradiance_xy_tc.npy',
   'filters/neutral_print_filters.json',
@@ -45,13 +46,23 @@ function watchDevice() {
 export async function bootEngine() {
   watchDevice();
   await init();
-  await Promise.all(DATA_FILES.map(async (p) => {
-    const r = await fetch('data/' + p);
-    if (!r.ok) throw new Error(`fetch ${p}: ${r.status}`);
-    sf.register_file('data/' + p, new Uint8Array(await r.arrayBuffer()));
-  }));
+  await Promise.all(DATA_FILES.map(registerData));
   return !!navigator.gpu && await sf.init_gpu();
 }
+
+const registered = new Map();   // data file -> its fetch + register (once: a second ask waits for the first)
+function registerData(p) {
+  if (!registered.has(p)) {
+    registered.set(p, (async () => {
+      const r = await fetch('data/' + p);
+      if (!r.ok) throw new Error(`fetch ${p}: ${r.status}`);
+      sf.register_file('data/' + p, new Uint8Array(await r.arrayBuffer()));
+    })().catch((e) => { registered.delete(p); throw e; }));   // a failed fetch (offline) may be tried again
+  }
+  return registered.get(p);
+}
+/** Make stock `id`'s profile visible to the engine (fetched the first time; after bootEngine). */
+export const loadFilm = (id) => registerData(profilePath(id));
 
 /** One engine render: the GPU chain (async) or the CPU path, always a promise. */
 export const run = (eng, { rgb, w, h }, gpu) => (gpu ? eng.process_gpu(rgb, w, h) : Promise.resolve(eng.process(rgb, w, h)));

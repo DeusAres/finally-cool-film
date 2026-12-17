@@ -12,33 +12,37 @@ import { tiltRuler } from './ruler.js';
 import { FRAME_STYLES, FRAME_NAMES, FILED_DEFAULT } from './filmframe.js';
 import { onThumbDoubleTap } from './sliders.js';
 import { loadPresets, savePreset, deletePreset } from './presets.js';
+import { FILM_DEFAULT } from './films.js';
 
 const $ = (id) => document.getElementById(id);
 
 // Groups and their tools (input ids, in order). A tool whose row is in a hidden block (the scanner's own rows) is left out.
 const GROUPS = [
   // Base: the camera and the film (stage boundaries, CLAUDE.md); the scanner's keys (density, colour) are the Scanner's.
-  { id: 'base', name: 'Base', icon: 'base', tools: ['ev', 'temp', 'vibrance', 'grain', 'halation'] },
+  // Pellicola (stock, 4.88: lib/films.js) first, the film everything else here acts on.
+  { id: 'base', name: 'Base', icon: 'base', tools: ['stock', 'ev', 'temp', 'vibrance', 'grain', 'halation'] },
   { id: 'scanner', name: 'Scanner', icon: 'look', tools: ['scan', 'labD', 'nbBright', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'htLo', 'htHi', 'hypersharp', 'mshift', 'yshift'] },
   { id: 'transform', name: 'Trasforma', icon: 'crop', tools: [] },
   { id: 'effects', name: 'Effetti', icon: 'fx', tools: ['texture', 'clarity', 'sharp', 'ca', 'vignette', 'falloff', 'dust'] },
   // Preset (lib/presets.js): the Scanner and Effetti tools saved as a look and applied in one tap
   { id: 'presets', name: 'Preset', icon: 'preset', tools: [] },
 ];
-// What a preset holds: the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
+// What a preset holds: the stock (4.88), the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
 // 4.66 (user 2026-12-06): also Base but Esposizione (light, vividness, grain, halation) and the frame around the picture (Bordo:
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
-  .filter((id) => id !== 'scan' && id !== 'ev'), ...MAT_IDS];
+  .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
- * "copia tutto quello che salverebbe un preset"): { scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn. */
-export const lookOf = (s) => ({ ...(s.scanner ? { scanner: s.scanner } : {}),
+ * "copia tutto quello che salverebbe un preset"): { film, scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn.
+ * The stock always: a snapshot without one is Gold 200's (app.js UI2_SNAPSHOT), so is a preset saved before the stocks (4.88),
+ * tuned on it. */
+export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(s.scanner ? { scanner: s.scanner } : {}),
   v: Object.fromEntries(PRESET_IDS.map((id) => [id, s.v?.[id]]).filter(([, v]) => v !== undefined)) });
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Short names for the strip (the full label, from the row, is the big slider's title).
 const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
-const SHORT = { scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Luce', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
+const SHORT = { stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Luce', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
   ca: 'Aberraz.', vignette: 'Vignett.', falloff: 'Falloff', dust: 'Polvere' };
@@ -62,6 +66,7 @@ const I = {
   lo: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17" fill="currentColor"/>',
   sat: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17"/>',
   sharp: '<path d="M4 20 12 4l8 16z"/>',
+  film: '<circle cx="9" cy="12" r="6"/><circle cx="9" cy="12" r="1.5"/><path d="M15 6h6v12h-6"/>',
   glow: '<circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="2 3"/>',
   lens: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>',
   level: '<path d="M3 12h18"/><path d="M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
@@ -79,7 +84,7 @@ const I = {
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
   ig: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/>',
 };
-const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
+const ICON = { stock: 'film', scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
   labGrad: 'curve', labHi: 'hi', labLo: 'lo', labSat: 'sat', labBright: 'ev', htLo: 'lo', htHi: 'hi', hypersharp: 'sharp',
   halation: 'glow', texture: 'grain', clarity: 'sat', sharp: 'sharp', ca: 'lens', vignette: 'lens', falloff: 'lens', dust: 'fx' };
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
@@ -195,10 +200,11 @@ export function initUI2(api) {
   // --- tools
   const rowOf = (id) => $(id)?.closest('.row');
   const scanName = () => $(SCANS.find((b) => $(b)?.getAttribute('aria-checked') === 'true') || SCANS[0])?.textContent.trim() ?? '';
-  const visible = (id) => { if (id === 'scan') return !!$(SCANS[0]); const r = rowOf(id); return r && !r.hidden && !r.closest('#labRows[hidden],#neutralRows[hidden],#frontierRows[hidden]'); };
+  const filmName = () => $('stock')?.selectedOptions[0]?.textContent ?? '';
+  const visible = (id) => { if (id === 'scan') return !!$(SCANS[0]); if (id === 'stock') return !!$('stock'); const r = rowOf(id); return r && !r.hidden && !r.closest('#labRows[hidden],#neutralRows[hidden],#frontierRows[hidden]'); };
   const labelOf = (id) => rowOf(id).querySelector('label').textContent.trim();
   const valueOf = (id) => $(id).nextElementSibling?.textContent ?? '';
-  const modified = (id) => id !== 'scan' && Math.abs(+$(id).value - api.baseOf(id)) > 1e-9;
+  const modified = (id) => id !== 'scan' && id !== 'stock' && Math.abs(+$(id).value - api.baseOf(id)) > 1e-9;
   let group = 'base', sel = { base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
 
   function toolsOf(g) { return GROUPS.find((x) => x.id === g).tools.filter(visible); }
@@ -209,6 +215,9 @@ export function initUI2(api) {
   function sliderPane(id) {
     if (id === 'scan') return `<div class="u2tool" data-id="scan"><div class="u2top"><span class="u2name">Scanner</span></div>
       <div class="u2seg">${SCANS.filter($).map((b) => `<button data-scan="${b}" class="${$(b).getAttribute('aria-checked') === 'true' ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div></div>`;
+    // Pellicola: the classic select's options as a grid of buttons (the select stays the one source of truth)
+    if (id === 'stock') return `<div class="u2tool" data-id="stock"><div class="u2top"><span class="u2name">Pellicola</span></div>
+      <div class="u2seg u2films" role="radiogroup" aria-label="Pellicola">${[...$('stock').options].map((o) => `<button role="radio" data-film="${o.value}" aria-checked="${o.selected}" class="${o.selected ? 'on' : ''}">${o.textContent}</button>`).join('')}</div></div>`;
     const el = $(id), min = +el.min, max = +el.max, base = api.baseOf(id), z = (base - min) / (max - min);
     const auto = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : '';
     // one row, name | slider | value (see .u2row); Auto and Azzera after it (a line of their own on the phone)
@@ -241,7 +250,7 @@ export function initUI2(api) {
     if (DESK.matches) return ids.length ? `<div class="u2list">${ids.map(sliderPane).join('')}</div>` : '<div class="u2tool u2none">Nessun controllo per questo scanner</div>';
     if (!ids.includes(sel[g])) sel[g] = ids[0];
     return (sel[g] ? sliderPane(sel[g]) : '<div class="u2tool u2none">Nessun controllo per questo scanner</div>') +
-      chips(ids.map((id) => [id, SHORT[id] || labelOf(id), ICON[id] || 'base', id === 'scan' ? scanName() : modified(id) ? valueOf(id) : '', modified(id)]), sel[g]);
+      chips(ids.map((id) => [id, SHORT[id] || labelOf(id), ICON[id] || 'base', id === 'scan' ? scanName() : id === 'stock' ? filmName() : modified(id) ? valueOf(id) : '', modified(id)]), sel[g]);
   }
 
   // the transform blocks of the classic pane (ruler, crop formats) move into UI 2 and back on demand: their listeners stay
@@ -274,7 +283,7 @@ export function initUI2(api) {
       if (!p) return;
       haptic();
       const look = lookOf(p);
-      await api.restore({ ...snap, scanner: look.scanner || snap.scanner, v: { ...snap.v, ...look.v } });
+      await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, v: { ...snap.v, ...look.v } });
       commit();
     });
     pg.querySelectorAll('.u2pdel').forEach((b) => b.onclick = () => { const p = loadPresets()[+b.dataset.i]; if (p) { deletePreset(p.name); haptic(); draw(false); } });
@@ -338,6 +347,12 @@ export function initUI2(api) {
     if (!t) return;
     const q = (s) => t.querySelector(s);
     t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { $(b.dataset.scan).click(); haptic(); setTimeout(() => { draw(false); commit(); }, 60); });
+    // a stock: the app applies it (its profile may need a fetch) and commits the undo step itself (app.js setFilm)
+    t.querySelectorAll('[data-film]').forEach((b) => b.onclick = () => {
+      const sel = $('stock');
+      if (sel.value === b.dataset.film) return;
+      sel.value = b.dataset.film; sel.dispatchEvent(new Event('change')); haptic(); draw(false);
+    });
     const r = q('.u2range');
     if (!r) return;
     const el = $(id), min = +el.min, max = +el.max, base = api.baseOf(id);
@@ -609,6 +624,8 @@ export function initUI2(api) {
     rendered(img, look) { mascot.update(img, look); },
     // an edit made outside UI 2's own controls (the 90° turns, app.js): the strip follows, undo / redo gets it
     edited() { commit(); refreshTransformChips(); },
+    // a control changed back by the app without an edit (a stock whose profile could not be fetched)
+    redraw() { draw(false); },
   };
 }
 
@@ -693,6 +710,11 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2seg { display: flex; margin: 6px 0 0; background: #0f0e0d; border-radius: 11px; padding: 3px; }
 .u2seg button { flex: 1; border: 0; background: none; color: var(--muted); padding: 7px 0; border-radius: 9px; font: 500 14px -apple-system, system-ui, sans-serif; }
 .u2seg button.on { background: #2f2923; color: var(--fg); }
+/* Pellicola: 9 stocks in 3 rows; on the phone they take the title's place too (the tool's 102 px: the strip's chip names it) */
+.u2films { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.u2films button { padding: 5px 0; font-size: 13px; }
+body.ui2:not(.u2desk) .u2tool[data-id="stock"] .u2top { display: none; }
+body.ui2:not(.u2desk) .u2films { margin-top: 4px; }
 .u2tr { padding-top: 0; overflow: hidden; }
 .u2tr .crop, .u2tr .griglia { padding: 0; } .u2tr .tilthead { margin: 0; min-height: 34px; } .u2tr .iconbtn { width: 32px; height: 32px; }
 .u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 58px; gap: 4px; }

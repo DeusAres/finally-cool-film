@@ -84,6 +84,8 @@
     border-radius: 50%; background: #fff; transition: transform .15s; }
   .row.toggle input:checked { background: var(--accent); }
   .row.toggle input:checked::after { transform: translateX(18px); }
+  .row.pick { grid-template-columns: 92px 1fr; }
+  .row.pick select { font: 15px system-ui; color: var(--fg); background: #000b; border: 1px solid #fff3; border-radius: 10px; padding: 6px 8px; }
   .row.act { display: flex; justify-content: flex-end; }
   .row.act .btn { min-width: 96px; }
   .row label { font-size: 14px; color: var(--muted); }
@@ -296,6 +298,7 @@
   <div class="row"><label for="vibrance">Vividezza</label><input type="range" id="vibrance" min="0" max="100" step="1" value="0"><output for="vibrance"></output></div>
   </div>
   <div class="pane" data-pane="film" role="tabpanel" hidden>
+  <div class="row pick"><label for="stock">Pellicola</label><select id="stock" aria-label="Pellicola"></select></div>
   <div class="row"><label for="grain">Grana</label><input type="range" id="grain" min="0" max="4" step="0.05" value="2.5"><output for="grain"></output></div>
   <div class="row"><label for="halation">Halation</label><input type="range" id="halation" min="0" max="3" step="0.1" value="1"><output for="halation"></output></div>
   <div class="row"><label for="texture">Texture</label><input type="range" id="texture" min="-1" max="1" step="0.01" value="0.2"><output for="texture"></output></div>
