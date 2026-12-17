@@ -122,7 +122,7 @@ export function advise(s, scanner, has, ref = null, modified = () => false) {
     const how = t === 'labLo' ? 'a mettere Tono ombre su Soft' : t === 'htLo' ? 'HT ombre' : `ad alzare ${brightName}`;
     return { key: 'black', text: `Neri chiusi sul ${pct(s.blackPct)} della foto. Prova ${how}.`, tool: t };
   }
-  // the real scans are Gold 200's whatever the stock (4.88: the only lab scans measured; the bounds are a lab's, not the stock's)
+  // the real scans are Gold 200's whatever the stock (5.0: the only lab scans measured; the bounds are a lab's, not the stock's)
   const lvl = `luce media ${Math.round(s.medianL)}; le scansioni vere di Gold 200 di solito 44-71`;
   if (s.medianL < DARK_L) return { key: 'dark', text: `Un po' scura (${lvl}). Prova ad alzare ${brightName}.`, tool: bright };
   if (s.medianL > LIGHT_L) return { key: 'light', text: `Molto chiara (${lvl}). Prova ad abbassare ${brightName}.`, tool: bright };

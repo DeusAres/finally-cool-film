@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 // Groups and their tools (input ids, in order). A tool whose row is in a hidden block (the scanner's own rows) is left out.
 const GROUPS = [
   // Base: the camera and the film (stage boundaries, CLAUDE.md); the scanner's keys (density, colour) are the Scanner's.
-  // Pellicola (stock, 4.88: lib/films.js) first, the film everything else here acts on.
+  // Pellicola (stock, 5.0: lib/films.js) first, the film everything else here acts on.
   { id: 'base', name: 'Base', icon: 'base', tools: ['stock', 'ev', 'temp', 'vibrance', 'grain', 'halation'] },
   { id: 'scanner', name: 'Scanner', icon: 'look', tools: ['scan', 'labD', 'nbBright', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'htLo', 'htHi', 'hypersharp', 'mshift', 'yshift'] },
   { id: 'transform', name: 'Trasforma', icon: 'crop', tools: [] },
@@ -27,7 +27,7 @@ const GROUPS = [
   // Preset (lib/presets.js): the Scanner and Effetti tools saved as a look and applied in one tap
   { id: 'presets', name: 'Preset', icon: 'preset', tools: [] },
 ];
-// What a preset holds: the stock (4.88), the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
+// What a preset holds: the stock (5.0), the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
 // 4.66 (user 2026-12-06): also Base but Esposizione (light, vividness, grain, halation) and the frame around the picture (Bordo:
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct'];
@@ -35,7 +35,7 @@ const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner
   .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
  * "copia tutto quello che salverebbe un preset"): { film, scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn.
- * The stock always: a snapshot without one is Gold 200's (app.js UI2_SNAPSHOT), so is a preset saved before the stocks (4.88),
+ * The stock always: a snapshot without one is Gold 200's (app.js UI2_SNAPSHOT), so is a preset saved before the stocks (5.0),
  * tuned on it. */
 export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(s.scanner ? { scanner: s.scanner } : {}),
   v: Object.fromEntries(PRESET_IDS.map((id) => [id, s.v?.[id]]).filter(([, v]) => v !== undefined)) });

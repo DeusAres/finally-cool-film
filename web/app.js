@@ -1317,7 +1317,7 @@ if (V4) {
   $('ui2toggle').addEventListener('click', () => { store.set('fcf_ui2', UI2 ? '0' : null); location.reload(); });
 }
 /** UI 2's edit state (undo / redo, Libreria's per-photo settings): every slider, Raddrizza, the crop, the stock, the scanner,
- * the turn. The stock only when it is not Gold 200: a state without one is Gold's (every state saved before 4.88), so those
+ * the turn. The stock only when it is not Gold 200: a state without one is Gold's (every state saved before 5.0), so those
  * stay equal to a Gold photo's (Libreria's "edited" mark compares them). */
 const UI2_SNAPSHOT = () => ({ v: Object.fromEntries(UI2_IDS().map((id) => [id, $(id).value])), tilt: $('tilt').value, ...cropUI.state(),
   ...(film !== FILM_DEFAULT ? { film } : {}), scanner, rot: photo?.rot ?? 0 });

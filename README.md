@@ -14,7 +14,7 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
-- **v4.88**: **Pellicole.** Nuovo strumento, primo in Base: Pellicola. Oltre alla Gold 200 (sempre la predefinita) le
+- **v5.0**: **Pellicole.** Nuovo strumento, primo in Base: Pellicola. Oltre alla Gold 200 (sempre la predefinita) le
   negative colore di spektrafilm: Ultramax 400, Portra 160 / 400 / 800, Ektar 100, Fuji C200, X-Tra 400, Pro 400H
   (`web/lib/films.js`; profili copiati senza modifiche da spektrafilm @ `3bb2c2d`, stesso formato della Gold, il cui file là è
   identico). Ogni pellicola porta dal suo profilo sensibilità, curve, coloranti, maschera e halation (l'antialone del

@@ -19,7 +19,7 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // grain: multiplier on the grain amount that brings the stock's grain to Gold 200's measured one (V4_GRAIN_SCALE). The
 // engine's grain (spektrafilm's model) has one crystal size for every stock and grows with the profile's density range, so
 // the other profiles came out 1.2-1.5x grainier than Gold in the wrong order (Ektar 100 over Gold 200, Portra 160 = Portra
-// 800). Measured 4.88 on scripts/eval/areas/grain.py's grey wedge at 2000 px, L* std of the high-pass on patches 2-7 (L* 17-79),
+// 800). Measured 5.0 on scripts/eval/areas/grain.py's grey wedge at 2000 px, L* std of the high-pass on patches 2-7 (L* 17-79),
 // stock / Gold, mean of Nessuno and Frontier (within 0.08 of each other): Ultramax 1.23 / 1.22, Portra 160 1.26 / 1.19,
 // Portra 400 1.35 / 1.32, Portra 800 1.26 / 1.24, Ektar 1.32 / 1.23, C200 1.44 / 1.43, X-Tra 1.53 / 1.55, Pro 400H 1.25 /
 // 1.24; grain = 1 / that. Per-stock graininess is not modelled: Kodak's Print Grain Index (Portra 400 37, Ultramax 400 46 on

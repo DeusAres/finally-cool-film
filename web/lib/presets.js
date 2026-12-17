@@ -13,7 +13,7 @@ const VER = 2;
 const migrate = (p) => (p.ver >= VER ? p : { ...p, ver: VER,
   v: Object.fromEntries(Object.entries(p.v).map(([id, x]) => [id, id === 'labHi' || id === 'labLo' ? String(+x * TONE_STEPS) : x])) });
 
-/** The saved presets: [{ name, ver, film (4.88; none: Gold 200), scanner, v: { inputId: value } }], newest first. A broken store reads as none. */
+/** The saved presets: [{ name, ver, film (5.0; none: Gold 200), scanner, v: { inputId: value } }], newest first. A broken store reads as none. */
 export function loadPresets() {
   try {
     const a = JSON.parse(store.get(KEY) || '[]');
