@@ -75,6 +75,9 @@ for (const A of [0.75, 1, 4 / 3, 2.2]) {
 for (const [W, H] of FRAMES) for (const s of FRAME_STYLES) {
   const m = frameMargins(s, W, H);
   ok(Number.isInteger(m.mx) && Number.isInteger(m.my) && m.mx >= 0 && m.my >= 0 && (s !== 'none' || (m.mx === 0 && m.my === 0)), `frameMargins ${s} ${W}x${H} ${JSON.stringify(m)}`);
+  // perforata is laid over the picture; intera's canvas keeps the picture's ratio (within a px)
+  if (s === 'perforata') ok(m.mx === 0 && m.my === 0, `frameMargins perforata ${W}x${H} over the picture ${JSON.stringify(m)}`);
+  if (s === 'intera') ok(Math.abs((W + 2 * m.mx) * H / W - (H + 2 * m.my)) <= 1, `frameMargins intera ${W}x${H} keeps the ratio ${JSON.stringify(m)}`);
 }
 console.log(`geometry: ${checks - fails}/${checks} ok`);
 process.exit(fails ? 1 : 0);

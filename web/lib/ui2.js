@@ -473,7 +473,7 @@ export function initUI2(api) {
     const fc = $('frameChips');
     fc.className = 'u2seg';
     // one-word names on the buttons (one line: the Spessore dial fits under them in the tool's height); the full name is the chip's
-    const FRAME_SHORT = { none: 'Nessuna', nero: 'Nero', limato: 'Limato', intera: 'Intera' };
+    const FRAME_SHORT = { none: 'Nessuna', nero: 'Nero', limato: 'Limato', intera: 'Intera', perforata: 'Perforata' };
     fc.innerHTML = FRAME_STYLES.map((st, i) => `<button role="radio" data-f="${i}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
     const syncF = () => {
       fc.querySelectorAll('[data-f]').forEach((x) => { const on = +x.dataset.f === +fr.value; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });

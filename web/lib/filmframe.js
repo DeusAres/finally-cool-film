@@ -13,7 +13,13 @@
 //     by hand (straight file strokes, rough corners). No white of its own: beyond the filed edge the frame is transparent,
 //     the app's mat shows (user, 2026-11-08: "la parte nera è troppo spessa e un po' troppo irregolare, senza bordo
 //     bianco, tipo 0.25 %");
-//   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, carrier white around.
+//   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, carrier white around. The
+//     canvas keeps the picture's aspect (5.6, user: "rispetti l'aspect ratio della foto"): the rails add more across the
+//     film than the gaps along it, so the strip runs on past the inter-frame gap into its blank neighbours (unexposed film:
+//     rebate, holes going on) until it is as long as the aspect asks;
+//   - perforata (5.6): the picture spread over the whole width of the film, as a sprocket-hole camera or a scan of the
+//     whole strip exposed to its edges (user's reference: an Instagram post of such a frame): the holes, the edge print and
+//     the light fogging the film's edges drawn OVER the picture, nothing added around it (the aspect stays).
 // No dust here: dust.js draws it over the frame as well, so the marks are one system everywhere. A mat around all of it
 // is the app's.
 //
@@ -25,8 +31,8 @@
 
 import { FRAME_UM } from './util.js';
 
-export const FRAME_STYLES = ['none', 'nero', 'limato', 'intera'];
-export const FRAME_NAMES = { none: 'Nessuna', nero: 'Bordo nero', limato: 'Carrier limato', intera: 'Pellicola intera' };
+export const FRAME_STYLES = ['none', 'nero', 'limato', 'intera', 'perforata'];
+export const FRAME_NAMES = { none: 'Nessuna', nero: 'Bordo nero', limato: 'Carrier limato', intera: 'Pellicola intera', perforata: 'Perforata' };
 
 const FRAME_MM = FRAME_UM / 1000;      // the picture's long side, mm of film
 // The brief gave the gate's sizes in px at 12 MP: a 3:2 frame 4243 px long, so 1 px there is PX12 mm.
@@ -90,8 +96,17 @@ const PRINT = {
   grain: 0.3,                          // ± relative strength: the print is an exposure, so it has the emulsion's grain
   peak: 0.85,                          // the strongest the print gets (screen over the rebate): dense but not white. Visual
 };
-// Labels and positions (mm from the picture's left end) on the top and bottom rail; '>' is the arrow.
+// Labels and positions (mm from the picture's left end) on the top and bottom rail; '>' is the arrow. A frame's pattern: it
+// repeats every 38 mm (the frame pitch) with the next numbers, as far as the film shows (perforata: a picture longer than 36 mm).
 const PRINT_ITEMS = [[0, 1.2, '>12'], [0, 20.2, '>12A'], [1, 10.7, '>13'], [1, 29.7, '>13A']];
+const FRAME_PITCH = 38;                // mm, 135: picture 36 + gap 2
+
+// perforata: the picture spans the film's width (FILM_W), the holes and print over it; light fogs the edges.
+const FILM_W = 35;                     // mm, 135 film's width: the picture's short side
+const OUTER = 0.2;                     // mm: the scan's black just past the film's slit edges and the frame's ends (the reference: ~0.7 % of the short side). Visual
+const FOG = [255, 140, 50];            // light leaking onto the film's edge (the reference's orange glow): screen-like, as the print. Visual
+const FOG_PEAK = 0.5;                  // its most, at the film's edge, falling to 0 at the picture's usual edge (RAIL in). Visual
+const FOG_PATCH = 9;                   // mm: the leak's strength wanders along the film on this scale (stronger in places). Visual
 
 // ---------- noise ----------
 
@@ -136,12 +151,19 @@ const rampPx = (mm, u) => Math.max(MIN_RAMP_PX, mm * u);
 /** Film-space layout: picture L x S px (long x short), u px per mm, margins ML along the film and MS across it. `filed`:
  * limato's Spessore (visible black, fraction of the long side). */
 function layout(style, W, H, filed) {
-  const L = Math.max(W, H), S = Math.min(W, H), u = L / FRAME_MM;
+  const L = Math.max(W, H), S = Math.min(W, H), u = style === 'perforata' ? S / FILM_W : L / FRAME_MM;
   const m = style === 'nero' ? [BAND * L, BAND * L]
     : style === 'limato' ? [Math.ceil((filedBand(filed) + FILED_ROUGH) * L), Math.ceil((filedBand(filed) + FILED_ROUGH) * L)]   // the band's furthest reach
-    : style === 'intera' ? [(GAP + CARRIER_MM) * u, (RAIL + CARRIER_MM) * u] : [0, 0];
+    : style === 'intera' ? interaMargins(L, S, u) : [0, 0];
   const ML = Math.round(m[0]), MS = Math.round(m[1]);
-  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: filedBand(filed) * L };
+  // intera: the film beyond each end of the picture, mm (the carrier's white past it)
+  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: filedBand(filed) * L, ends: ML / u - CARRIER_MM };
+}
+/** intera's margins [along, across] (px): across, the rail and the carrier; along, at least the gap and the carrier, and as
+ * much more film as makes the canvas L : S (the picture's aspect). */
+function interaMargins(L, S, u) {
+  const MS = Math.round((RAIL + CARRIER_MM) * u);
+  return [Math.max((GAP + CARRIER_MM) * u, ((S + 2 * MS) * L / S - L) / 2), MS];
 }
 
 /** Integer px added on each side of a W x H picture: left = right = mx, top = bottom = my. */
@@ -348,11 +370,19 @@ function placeGlyph(gl, x0, ym, u, ML, MS, gain) {
     box: [ML + (x0 - reach) * u, MS + (top - reach) * u, ML + (x0 + gl.w * h + reach) * u, MS + (top + h + reach) * u] };
 }
 
-/** The edge print's glyphs: rails' text centred between the holes' inner edge and the picture. */
-function edgePrint(R, g) {
-  const { u, ML, MS, S } = g, band = RAIL - PERF_EDGE - PERF.across / 2, glyphs = [];
-  for (const [rail, x, label] of PRINT_ITEMS) {
-    const ym = rail ? S / u + band / 2 : -band / 2, gain = 0.85 + 0.15 * R();
+/** The edge print's glyphs: each rail's text on its line `lines[rail]` (mm across, from the picture's top), PRINT_ITEMS
+ * repeated every FRAME_PITCH up to `len` mm along. */
+function edgePrint(R, g, lines, len) {
+  const { u, ML, MS } = g, glyphs = [];
+  const items = [];
+  for (let k = 0; k * FRAME_PITCH < len; k++) {
+    for (const [rail, x, label] of PRINT_ITEMS) {
+      if (k * FRAME_PITCH + x >= len) continue;
+      items.push([rail, k * FRAME_PITCH + x, label.replace(/\d+/, (n) => String(+n + k))]);
+    }
+  }
+  for (const [rail, x, label] of items) {
+    const ym = lines[rail], gain = 0.85 + 0.15 * R();
     let xm = x;
     for (const ch of label) {
       const gl = GLYPHS[ch];
@@ -393,18 +423,24 @@ function strip(R, g) {
   // the carrier's mask past the strip's ends: straight, a little skewed (±0.04 mm across the film)
   const skew0 = (R() - 0.5) * 0.08, skew1 = (R() - 0.5) * 0.08;
   const filmRamp = rampPx(FILM_EDGE_RAMP, u), maskRamp = rampPx(MASK_RAMP, u), perfRamp = rampPx(PERF_RAMP, u);
-  const glyphs = edgePrint(R, g);
-  // the glyphs whose box reaches each film column (most columns: none)
-  const byCol = Array.from({ length: FW }, () => null);
-  for (const G of glyphs) for (let x = Math.max(0, G.box[0] | 0); x <= Math.min(FW - 1, G.box[2]); x++) (byCol[x] ||= []).push(G);
+  // the print: centred between the holes' inner edge and the picture
+  const band = RAIL - PERF_EDGE - PERF.across / 2;
+  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], L / u), FW);
   // boxes where the film certainly covers (fin) or certainly does not (fout): most pixels skip the edges' maths
   const wob = (0.005 + Math.max(Math.abs(skew0), Math.abs(skew1))) * u + Math.max(filmRamp, maskRamp) + 1;
-  const ex = GAP * u, ey = RAIL * u;
-  return { top, bot, skew0, skew1, filmRamp, maskRamp, perfRamp, byCol, Lm: L / u, Sm: S / u,
+  const ex = g.ends * u, ey = RAIL * u;
+  return { top, bot, skew0, skew1, filmRamp, maskRamp, perfRamp, byCol, Lm: L / u, Sm: S / u, ends: g.ends,
     fin: [ML - ex + wob, MS - ey + wob, ML + L + ex - wob, MS + S + ey - wob],
     fout: [ML - ex - wob, MS - ey - wob, ML + L + ex + wob, MS + S + ey + wob],
     // the print lies between the holes and the picture: rows from the holes' centres in
     printBand: [MS - (RAIL - PERF_EDGE) * u, MS + S + (RAIL - PERF_EDGE) * u] };
+}
+
+/** The glyphs whose box reaches each of `FW` film columns (most columns: none). */
+function printColumns(glyphs, FW) {
+  const byCol = Array.from({ length: FW }, () => null);
+  for (const G of glyphs) for (let x = Math.max(0, G.box[0] | 0); x <= Math.min(FW - 1, G.box[2]); x++) (byCol[x] ||= []).push(G);
+  return byCol;
 }
 
 /** The film's coverage at film px (x, y) = film mm (xm, ym) from the picture's corner. */
@@ -415,21 +451,25 @@ function filmCover(F, x, y, xm, ym) {
   const ix = x <= 0 ? 0 : x >= F.FW - 1 ? F.FW - 1 : x | 0, u = F.u;
   const side = Math.max(F.MS - RAIL * u + T.top[ix] - y, y - (F.MS + F.S + RAIL * u - T.bot[ix]));
   const t = (ym - T.Sm / 2) / T.Sm;
-  const end = Math.max(-GAP + T.skew0 * t - xm, xm - (T.Lm + GAP + T.skew1 * t)) * u;
+  const end = Math.max(-T.ends + T.skew0 * t - xm, xm - (T.Lm + T.ends + T.skew1 * t)) * u;
   return inside(side, T.filmRamp) * inside(end, T.maskRamp);
 }
 
 /** A sprocket hole's coverage at film mm (xm, ym): holes symmetric about the picture's centre. */
 function holeCover(F, xm, ym) {
-  const T = F.strip, mid = T.Lm / 2, edge = T.perfRamp / F.u;
-  const yc = ym < T.Sm / 2 ? -RAIL + PERF_EDGE : T.Sm + RAIL - PERF_EDGE;
+  const T = F.strip;
+  return perfCover(xm, ym, ym < T.Sm / 2 ? -RAIL + PERF_EDGE : T.Sm + RAIL - PERF_EDGE, T.Lm / 2, F.u, T.perfRamp);
+}
+/** Coverage of the hole row centred at `yc` mm across (holes centred about `mid` mm along) at film mm (xm, ym). */
+function perfCover(xm, ym, yc, mid, u, ramp) {
+  const edge = ramp / u;
   const xc = mid + (Math.floor((xm - mid) / PERF.pitch) + 0.5) * PERF.pitch;
   const ax = Math.abs(xm - xc), ay = Math.abs(ym - yc);
   if (ay > PERF.across / 2 + edge || ax > PERF.along / 2 + edge) return 0;
   const qx = ax - (PERF.along / 2 - PERF.r), qy = ay - (PERF.across / 2 - PERF.r);
   const ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
   const d = Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - PERF.r;
-  return inside(d * F.u, T.perfRamp);
+  return inside(d * u, ramp);
 }
 
 /** The edge print's strength (0..1) at film px (x, y) = film mm (xm, ym), canvas px (cx, cy). */
@@ -446,6 +486,37 @@ function inkAt(F, x, y, xm, ym, cx, cy) {
   const sd = F.P.seed;
   return Math.min(1, PRINT.peak * t * (0.84 + 0.12 * noise2(sd + 7, xm / 0.25, ym / 0.25) + 0.08 * noise2(sd + 8, xm / 0.04, ym / 0.04))
     * (1 + PRINT.grain * grainAt(F.P, cx, cy)));
+}
+
+// ---------- over the picture (perforata) ----------
+
+/** perforata's geometry: the holes' rows, the print's lines (between the holes and the picture's usual edge, as on intera),
+ * the fog's wander, the outer black's ramp. Film mm from the picture's corner: x along, y across (0..FILM_W). */
+function sprockets(R, g) {
+  const { u, L, S, FW } = g, Lm = L / u, Sm = S / u, band = RAIL - PERF_EDGE - PERF.across / 2;
+  return { Lm, Sm, perfRamp: rampPx(PERF_RAMP, u), edgeRamp: rampPx(FILM_EDGE_RAMP, u), fog: (R() * 4294967296) >>> 0,
+    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], Lm), FW) };
+}
+/** `c` (straight colour, alpha `a` = c[3]) with `col` laid over it at coverage `t`. */
+function over(c, col, t) {
+  if (t <= 0) return;
+  const a = t + c[3] * (1 - t), k = c[3] * (1 - t);
+  for (let i = 0; i < 3; i++) c[i] = (col[i] * t + c[i] * k) / a;
+  c[3] = a;
+}
+
+function shadePerforata(F, x, y, cx, cy, out, o) {
+  const T = F.strip, c = F.c, u = F.u, xm = x / u, ym = y / u;
+  c[0] = c[1] = c[2] = c[3] = 0;
+  const edge = Math.min(ym, T.Sm - ym);   // mm to the nearer slit edge
+  // light fogging the edge: strongest at it, gone a rail's width in; its strength wanders along the film
+  if (edge < RAIL) over(c, FOG, FOG_PEAK * (1 - smooth(edge / RAIL)) * (0.55 + 0.45 * noise1(T.fog, xm / FOG_PATCH)));
+  if (edge < RAIL) { const t = inkAt(F, x, y, xm, ym, cx, cy); if (t) over(c, AMBER, t); }
+  // the holes and, past the film's edges and the frame's ends, the scan's black (no film: the scanner's clipped black)
+  const hole = edge < PERF_EDGE + PERF.across ? perfCover(xm, ym, ym < T.Sm / 2 ? PERF_EDGE : T.Sm - PERF_EDGE, T.Lm / 2, u, T.perfRamp) : 0;
+  const rim = (Math.min(edge, xm, T.Lm - xm) - OUTER) * u, black = Math.max(hole, rim < T.edgeRamp ? inside(rim, T.edgeRamp) : 0);
+  if (black > 0) { const d = 1 + 0.3 * chromaAt(F.P, cx, cy), h = F.h; h[0] = HOLE[0] * d; h[1] = HOLE[1] * d; h[2] = HOLE[2] * d; over(c, h, black); }
+  put(out, o, c, c[3]);
 }
 
 // ---------- styles ----------
@@ -481,15 +552,17 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
   put(out, o, c, 1 - pictureCover(F, x, y) * f);
 }
 
-const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera };
+const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perforata: shadePerforata };
 
 /** Everything a style draws from (style, seed, W, H, filed). The same fields for every style, so every scene has one shape. */
 function buildScene(style, seed, W, H, filed) {
   const g = layout(style, W, H, filed), R = rng(seed), G = gate(R, g);
   const opening = style === 'limato' ? filedOpening(R, g) : null;
   const P = palette(R() * 4294967296, g);
-  const T = style === 'intera' ? strip(R, g) : null;
-  return { ...g, gate: G, safe: G.safe, filed: opening, strip: T, P, c: new Float64Array(3) };
+  const T = style === 'intera' ? strip(R, g) : style === 'perforata' ? sprockets(R, g) : null;
+  // perforata: the picture is untouched between the rails' fog and the ends' black
+  const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, RAIL * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - RAIL * g.u - 1] : G.safe;
+  return { ...g, gate: G, safe, filed: opening, strip: T, P, c: new Float64Array(4), h: new Float64Array(3) };
 }
 
 let cached = null;                     // the last scene: an export draws the same frame strip after strip
