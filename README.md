@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.6**: **Cornice Perforata e colore dei buchi.** Nuova cornice *Perforata*: fori, numeri ambra e alone arancio sui bordi
+  disegnati sopra la foto (la foto occupa tutta la larghezza della pellicola), senza aggiungere bordo. *Pellicola intera* ora
+  mantiene il formato della foto (prima 1.51 → 1.14): la striscia prosegue oltre il fotogramma; le scritte solo sul fotogramma o
+  su tutta la striscia (*Scritte: una / Tutte*). Colore dei buchi scelto come quello del Bordo (nero dello scanner di default).
 - **v5.5**: **Lente 1:1.** Zoomando oltre i pixel dell'anteprima, la parte visibile si rende a piena risoluzione, a tasselli
   (al massimo 6; con più tasselli resta l'anteprima): gli stessi tasselli dell'export, pixel per pixel (grana e nitidezza vere).
   Durante le modifiche resta l'anteprima ridotta; i tasselli arrivano dopo un attimo di pausa, dal centro. Il motore tiene

@@ -19,7 +19,7 @@ import { INPUT_WGSL, INPUT_WGSL_HT, inputUniform, NR_Y_MIN } from './lib/lens-gp
 import { LUMA, lightGains, sceneLight } from './lib/color.js';
 import { igCanvas, fitInside } from './lib/igout.js';
 import { dustField, borderFields, drawDustFramed, dustIntoStrip, releaseDustStrip } from './lib/dust.js';
-import { FRAME_STYLES, frameMargins, drawFrame, frameIntoStrip } from './lib/filmframe.js';
+import { FRAME_STYLES, FRAME_OPTS, frameMargins, frameOptsKey, drawFrame, frameIntoStrip } from './lib/filmframe.js';
 import { OUTPUT_WGSL, packParams, toSpaceCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
 import { tiltRuler } from './lib/ruler.js';
@@ -660,6 +660,8 @@ const frameLayer = $('frameLayer'), fctx = frameLayer.getContext('2d'), matLayer
 const dustAmount = () => +$('dust').value;
 const frameStyle = () => FRAME_STYLES[+$('frame').value] || 'none';
 const filedWidth = () => +$('filedPct').value / 100;   // Carrier limato's Spessore (Cornice, ui2.js), fraction of the long side
+/** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, intera's print. */
+const frameOpts = () => ({ filed: filedWidth(), hole: hexRgb($('holeColor')?.value, FRAME_OPTS.hole), repeat: $('framePrint')?.value === '1' });
 let frameM = { mx: 0, my: 0 };   // the preview's frame + mat margins (fitToScreen fits the image with both)
 function dustMarks() {
   const { w, h } = outFrame(photo.preview.w, photo.preview.h), key = `${photo.dustSeed}|${w}x${h}`;
@@ -687,11 +689,11 @@ function drawOverlays() {
   matLayer.style.width = W + 2 * mat.x + 'px'; matLayer.style.height = H + 2 * mat.y + 'px';
   matLayer.style.background = `rgb(${matColour().join(',')})`;
   frameLayer.style.display = showFrame ? 'block' : 'none';
-  const fkey = `${style}|${photo.grainSeed}|${w}x${h}|${filedWidth()}`;
+  const fo = frameOpts(), fkey = `${style}|${photo.grainSeed}|${w}x${h}|${frameOptsKey(fo)}`;
   if (showFrame && frameLayer.dataset.key !== fkey) {
     sizeLayer(frameLayer, W, H);
     const img = fctx.createImageData(W, H);
-    drawFrame(img.data, style, photo.grainSeed, w, h, 0, 0, W, H, filedWidth());
+    drawFrame(img.data, style, photo.grainSeed, w, h, 0, 0, W, H, fo);
     fctx.putImageData(img, 0, 0);
     frameLayer.dataset.key = fkey;
   }
@@ -1101,10 +1103,9 @@ const MAT_WHITE = [255, 255, 255];
 /** The export's mat: its width as a fraction of the long side and its colour. UI 2: its border slider (0 = none, % of the long
  * side) and colour (#borderPct / #borderColor, lib/ui2.js); classic: the switch, BORDER_FRACTION, white. */
 const borderFrac = () => (UI2 && $('borderPct') ? +$('borderPct').value / 100 : $('border').checked ? BORDER_FRACTION : 0);
-const matColour = () => {
-  const h = UI2 && $('borderColor')?.value;
-  return h && /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : MAT_WHITE;
-};
+/** '#rrggbb' as [r, g, b] (0-255), or `fallback`. */
+const hexRgb = (h, fallback) => (h && /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : fallback);
+const matColour = () => (UI2 ? hexRgb($('borderColor')?.value, MAT_WHITE) : MAT_WHITE);
 
 // `ig`: Instagram export (v3.27, any orientation): an IG_W × IG_H (3:4) sRGB canvas, the whole photo fitted inside it (mat colour
 // around, so Instagram never crops it), rendered at IG_SUPER × the posted size, then Lanczos-downscaled in linear light and
@@ -1194,7 +1195,7 @@ async function exportFull(ig = false, deliver = download) {
   try {   // from `exporting = true` on: anything that throws must reach the finally (it re-enables the buttons)
     // A preview render in flight shares the engine and the GPU frame: let it finish first.
     while (rendering) await sleep(20);
-    const u = ui(), dust = dustAmount(), dustD = dustMarks(), style = frameStyle(), filed = filedWidth(), fseed = photo.grainSeed;   // fixed for every strip
+    const u = ui(), dust = dustAmount(), dustD = dustMarks(), style = frameStyle(), fo = frameOpts(), filed = fo.filed, fseed = photo.grainSeed;   // fixed for every strip
     const t0 = performance.now();
     const { fw, fh } = fullSize(), c = viewCrop(), cw = fw * c.w, chh = fh * c.h;   // the output frame (Ritaglia) at full resolution
     const bFrac = borderFrac(), mat = matColour();
@@ -1227,7 +1228,7 @@ async function exportFull(ig = false, deliver = download) {
 
     // a strip of canvas rows from ey0: the frame over it, the dust, then to the encoder (IG: into the whole canvas)
     const emit = (strip, ey0, rows) => {
-      frameIntoStrip(strip, style, fseed, w, h, mx, my, ey0, rows, filed);
+      frameIntoStrip(strip, style, fseed, w, h, mx, my, ey0, rows, fo);
       dustIntoStrip(strip, w, h, mx, my, ey0, rows, dust, dustD);
       if (ig) igFull.set(strip, ey0 * W * 3);
       else enc.post({ cmd: 'rows', rgb: strip.buffer }, [strip.buffer]);
@@ -1341,7 +1342,7 @@ for (const id of Object.keys(FORMAT)) {
   $(id).previousElementSibling.addEventListener('dblclick', zero);
   onThumbDoubleTap($(id), zero);
 }
-for (const id of ['borderPct', 'borderColor', 'filedPct']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen(); });
+for (const id of ['borderPct', 'borderColor', 'filedPct', 'holeColor', 'framePrint']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen(); });
 $('reseed').addEventListener('click', () => {
   if (!photo) return;
   photo.dustSeed = newDustSeed();

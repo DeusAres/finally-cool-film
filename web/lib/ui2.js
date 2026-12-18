@@ -30,7 +30,7 @@ const GROUPS = [
 // What a preset holds: the stock (5.0), the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
 // 4.66 (user 2026-12-06): also Base but Esposizione (light, vividness, grain, halation) and the frame around the picture (Bordo:
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
-export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct'];
+export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct', 'holeColor', 'framePrint'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
   .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
@@ -100,6 +100,8 @@ const EASE = 'cubic-bezier(.2,.8,.2,1)';
 // swatches; the app reads #borderPct / #borderColor (app.js). The Cornice (filmframe.js) sits next to it: #frame.
 const FILED_TICK = 0.05, FILED_BIG = 0.25, FILED_PX = 300;
 const BORDER_TICK = 0.25, BORDER_PX = 40, SWATCHES = ['#ffffff', '#f3ead8', '#d9d4cc', '#111111'];
+// the holes' colour (intera, perforata; 5.6): the scanner's black (filmframe.js HOLE, the default) or the Bordo's light ones
+const HOLE_SWATCHES = ['#030304', ...SWATCHES.slice(0, 3)];
 
 /** Haptic tick. Android: navigator.vibrate (also during a slider drag). iOS has no vibrate API, and a `switch` checkbox toggled
  * by script no longer ticks (WebKit plays its haptic only on a real tap, bug 285120; the user's iPhone, 4.25 test: a real
@@ -427,7 +429,7 @@ export function initUI2(api) {
   ['cropFormats', 'cropBox'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(() => { commit(); if (group === 'transform') refreshTransformChips(); }, 30)));
   $('tiltRuler')?.addEventListener('pointerup', () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
   // the frame around the picture is part of the edit state since 4.66 (MAT_IDS): its dials, swatches and styles commit too
-  ['borderRuler', 'filedRuler', 'borderSwatches', 'frameChips'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(commit, 30)));
+  ['borderRuler', 'filedRuler', 'borderSwatches', 'frameChips', 'holeSwatches', 'printChips'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(commit, 30)));
   function refreshTransformChips() {
     if (group !== 'transform') return;
     const v = (t) => slot.lastElementChild?.querySelector(`.u2t[data-t="${t}"] .v`);
@@ -454,30 +456,50 @@ export function initUI2(api) {
     fp.addEventListener('input', () => { store.set('fcf_filedPct', fp.value); syncF(); });
     const pct = (v) => (v ? `${+v.toFixed(2)}%` : 'off');
     tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => (d ? `${d}` : 'off'), tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
-    const sw = $('borderSwatches');
-    sw.className = 'u2sws';
-    sw.innerHTML = `${SWATCHES.map((c) => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}
-      <label class="u2pick"><input type="color" value="${bc.value}" aria-label="Altro colore"></label><span class="u2hex"></span>`;
-    const syncB = () => {
-      sw.classList.toggle('off', !+bp.value);
-      sw.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x.dataset.c === bc.value));
-      sw.querySelector('.u2hex').textContent = bc.value.toUpperCase();
-      refreshTransformChips();
+    // a row of swatches and a free picker for the colour input `inp`; returns its sync (the chosen one marked)
+    const swatchRow = (sw, inp, list, hex = true) => {
+      sw.className = 'u2sws';
+      sw.innerHTML = `${list.map((c) => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}
+        <label class="u2pick"><input type="color" value="${inp.value}" aria-label="Altro colore"></label>${hex ? '<span class="u2hex"></span>' : ''}`;
+      const set = (c) => { inp.value = c; inp.dispatchEvent(new Event('input')); };
+      sw.querySelectorAll('[data-c]').forEach((x) => x.onclick = () => { set(x.dataset.c); haptic(); });
+      sw.querySelector('input').oninput = (e) => set(e.target.value);
+      return () => {
+        sw.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x.dataset.c === inp.value));
+        if (hex) sw.querySelector('.u2hex').textContent = inp.value.toUpperCase();
+      };
     };
-    const setC = (c) => { bc.value = c; bc.dispatchEvent(new Event('input')); };
+    const sw = $('borderSwatches'), syncBorderSw = swatchRow(sw, bc, SWATCHES);
+    const syncB = () => { sw.classList.toggle('off', !+bp.value); syncBorderSw(); refreshTransformChips(); };
     // any change of these (a tap here, a preset or an undo, app.js ui2Restore) is remembered for the next photo and shown
     bc.addEventListener('input', () => { store.set('fcf_borderColor', bc.value); syncB(); });
-    sw.querySelectorAll('[data-c]').forEach((x) => x.onclick = () => { setC(x.dataset.c); haptic(); });
-    sw.querySelector('input').oninput = (e) => setC(e.target.value);
     bp.addEventListener('input', () => { store.set('fcf_borderPct', bp.value); syncB(); });
     const fc = $('frameChips');
     fc.className = 'u2seg';
     // one-word names on the buttons (one line: the Spessore dial fits under them in the tool's height); the full name is the chip's
     const FRAME_SHORT = { none: 'Nessuna', nero: 'Nero', limato: 'Limato', intera: 'Intera', perforata: 'Perforata' };
     fc.innerHTML = FRAME_STYLES.map((st, i) => `<button role="radio" data-f="${i}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
+    // the holes' colour (intera, perforata) and intera's print (this frame's only, or on along the strip): one row under the styles
+    const hc = $('holeColor'), pr = $('framePrint'), pc = $('printChips'), foRow = $('frameOptsRow');
+    hc.value = store.get('fcf_holeColor') || HOLE_SWATCHES[0];
+    pr.value = store.get('fcf_framePrint') ?? pr.value;
+    const syncHoleSw = swatchRow($('holeSwatches'), hc, HOLE_SWATCHES, false);
+    pc.className = 'u2seg';
+    pc.innerHTML = ['Scritte: una', 'Tutte'].map((t, i) => `<button role="radio" data-p="${i}">${t}</button>`).join('');
+    pc.querySelectorAll('[data-p]').forEach((x) => x.onclick = () => {
+      if (pr.value === x.dataset.p) return;
+      pr.value = x.dataset.p; haptic(); pr.dispatchEvent(new Event('input'));
+    });
+    hc.addEventListener('input', () => { store.set('fcf_holeColor', hc.value); syncF(); });
+    pr.addEventListener('input', () => { store.set('fcf_framePrint', pr.value); syncF(); });
     const syncF = () => {
       fc.querySelectorAll('[data-f]').forEach((x) => { const on = +x.dataset.f === +fr.value; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
-      fpRow.hidden = FRAME_STYLES[+fr.value] !== 'limato';
+      const st = FRAME_STYLES[+fr.value];
+      foRow.hidden = st !== 'intera' && st !== 'perforata';
+      pc.hidden = st !== 'intera';
+      syncHoleSw();
+      pc.querySelectorAll('[data-p]').forEach((x) => { const on = x.dataset.p === pr.value; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
+      fpRow.hidden = st !== 'limato';
       $('frameOut').textContent = fpRow.hidden ? '' : filedFmt(fp.value);
       refreshTransformChips();
     };
@@ -720,7 +742,11 @@ body.ui2:not(.u2desk) .u2films { margin-top: 4px; }
 .u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 58px; gap: 4px; }
 .u2tr .griglia, .u2tr .tilt, .u2tr .crop, .u2tr .bordo, .u2tr .cornice { margin: 0; }
 .u2tr #borderRuler { height: 40px; } .u2tr #filedRuler { height: 34px; margin-top: 2px; } .u2tr .cornice .u2seg { margin-top: 2px; } .u2tr .cornice .u2seg button { padding: 6px 0; } .u2tr .bordo .u2sws { margin: 4px 0 0; padding: 4px 4px; gap: 8px; }
-.u2tr .bordo .u2sws button, .u2tr .bordo .u2pick { width: 26px; height: 26px; } .u2tr .bordo .u2sws button.on { outline-offset: 2px; } .u2tr .u2hex { font-size: 11px; color: var(--muted); }
+.u2tr .bordo .u2sws button, .u2tr .bordo .u2pick { width: 26px; height: 26px; }
+/* the holes' swatches and intera's print: one row as tall as limato's dial (34 px), so the tool keeps its height */
+.frameopts:not([hidden]) { display: flex; align-items: center; gap: 10px; height: 34px; margin-top: 2px; } .frameopts .u2sws { margin: 0; padding: 0 4px; gap: 9px; }
+.u2tr .frameopts .u2sws button, .u2tr .frameopts .u2pick { width: 22px; height: 22px; } .u2tr .frameopts .u2sws button.on { outline: none; border: 2.5px solid var(--accent); }
+.u2tr .cornice .frameopts .u2seg { flex: 1; margin: 0; padding: 2px; } .u2tr .cornice .frameopts .u2seg button { padding: 4px 0; font-size: 13px; } .u2tr .bordo .u2sws button.on { outline-offset: 2px; } .u2tr .u2hex { font-size: 11px; color: var(--muted); }
 .u2nav { display: flex; border-top: 1px solid var(--line); padding: 2px 6px max(4px, calc(env(safe-area-inset-bottom) - 16px)); }
 body.ui2 #status { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 150px); padding: 3px 8px; border-radius: 6px;
   background: rgba(14,13,12,.55); color: var(--muted); font: 10.5px ui-monospace, Menlo, monospace; min-height: 0; z-index: 3; cursor: pointer; }

@@ -16,7 +16,8 @@
 //   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, carrier white around. The
 //     canvas keeps the picture's aspect (5.6, user: "rispetti l'aspect ratio della foto"): the rails add more across the
 //     film than the gaps along it, so the strip runs on past the inter-frame gap into its blank neighbours (unexposed film:
-//     rebate, holes going on) until it is as long as the aspect asks;
+//     rebate, holes going on) until it is as long as the aspect asks; the edge print this frame's only, or on along the whole
+//     strip, numbered on (the user's choice, FRAME_OPTS.repeat);
 //   - perforata (5.6): the picture spread over the whole width of the film, as a sprocket-hole camera or a scan of the
 //     whole strip exposed to its edges (user's reference: an Instagram post of such a frame): the holes, the edge print and
 //     the light fogging the film's edges drawn OVER the picture, nothing added around it (the aspect stays).
@@ -44,7 +45,9 @@ const MIN_RAMP_PX = 0.8;
 const REBATE = [16, 13, 11];           // scanned rebate: very dark, a touch warm (Gold's orange mask is not fully cancelled). Visual, after the prototype (15/255 x (1, .8, .68)), unverified against a real Frontier scan
 const REBATE_UNEVEN = 0.10;            // ± relative level, slow (fog, scanner light falloff): "a few %" of density reads as ~10 % this close to black. Visual
 const REBATE_GRAIN = 0.32;             // ± relative level, per pixel: grain and scanner noise in the shadows. Visual
-const HOLE = [3, 3, 4];                // no film: the scanner's clipped black, a hair darker than the rebate
+export const HOLE = [3, 3, 4];         // no film: the scanner's clipped black, a hair darker than the rebate. The default of the holes'
+                                       // colour (frame options: the user picks it, 5.6, "anche il colore dei buchi dev'essere modificabile")
+const HOLE_NOISE = 0.9;                // ± levels: the scanner's own noise in a hole (was 0.3 x HOLE's 3 levels, kept absolute for any colour)
 const CARRIER = [250, 248, 244];       // carrier metal (blocked light, inverted): paper white, per the brief
 const CARRIER_UNEVEN = 1.6;            // ± levels, slow: the carrier's own sheen. Visual
 const AMBER = [255, 180, 70];          // latent-image edge print, per the brief
@@ -105,7 +108,7 @@ const FRAME_PITCH = 38;                // mm, 135: picture 36 + gap 2
 const FILM_W = 35;                     // mm, 135 film's width: the picture's short side
 const OUTER = 0.2;                     // mm: the scan's black just past the film's slit edges and the frame's ends (the reference: ~0.7 % of the short side). Visual
 const FOG = [255, 140, 50];            // light leaking onto the film's edge (the reference's orange glow): screen-like, as the print. Visual
-const FOG_PEAK = 0.5;                  // its most, at the film's edge, falling to 0 at the picture's usual edge (RAIL in). Visual
+const FOG_PEAK = 0.75;                 // its most, at the film's edge, falling to 0 at the picture's usual edge (RAIL in). Visual: 0.35, then 0.75 (user, 5.6: "più forte", as the reference)
 const FOG_PATCH = 9;                   // mm: the leak's strength wanders along the film on this scale (stronger in places). Visual
 
 // ---------- noise ----------
@@ -318,10 +321,16 @@ function carrierMix(P, c, t, x, y, cx, cy) {
   const d = slowAt(P, P.car, x, y) + 0.4 * grainAt(P, cx, cy);
   c[0] += (CARRIER[0] + d - c[0]) * t; c[1] += (CARRIER[1] + d - c[1]) * t; c[2] += (CARRIER[2] + d - c[2]) * t;
 }
-/** Mix `c` towards the hole's black by `t` (the scanner's own noise only). */
-function holeMix(P, c, t, cx, cy) {
-  const d = 1 + 0.3 * chromaAt(P, cx, cy);
-  c[0] += (HOLE[0] * d - c[0]) * t; c[1] += (HOLE[1] * d - c[1]) * t; c[2] += (HOLE[2] * d - c[2]) * t;
+/** The hole's colour (`hole`, the user's) with the scanner's own noise at canvas px (cx, cy), into `h`. */
+function holeInto(P, hole, h, cx, cy) {
+  const d = HOLE_NOISE * chromaAt(P, cx, cy);
+  h[0] = hole[0] + d; h[1] = hole[1] + d; h[2] = hole[2] + d;
+}
+/** Mix `c` towards the hole's colour by `t`. */
+function holeMix(F, c, t, cx, cy) {
+  const h = F.h;
+  holeInto(F.P, F.hole, h, cx, cy);
+  c[0] += (h[0] - c[0]) * t; c[1] += (h[1] - c[1]) * t; c[2] += (h[2] - c[2]) * t;
 }
 
 function put(out, o, c, a) { out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255 * a; }
@@ -371,14 +380,14 @@ function placeGlyph(gl, x0, ym, u, ML, MS, gain) {
 }
 
 /** The edge print's glyphs: each rail's text on its line `lines[rail]` (mm across, from the picture's top), PRINT_ITEMS
- * repeated every FRAME_PITCH up to `len` mm along. */
-function edgePrint(R, g, lines, len) {
+ * repeated every FRAME_PITCH (the frame number +1 each) from `from` to `to` mm along the picture's start. */
+function edgePrint(R, g, lines, from, to) {
   const { u, ML, MS } = g, glyphs = [];
   const items = [];
-  for (let k = 0; k * FRAME_PITCH < len; k++) {
+  for (let k = Math.floor((from - FRAME_PITCH) / FRAME_PITCH); k * FRAME_PITCH < to; k++) {
     for (const [rail, x, label] of PRINT_ITEMS) {
-      if (k * FRAME_PITCH + x >= len) continue;
-      items.push([rail, k * FRAME_PITCH + x, label.replace(/\d+/, (n) => String(+n + k))]);
+      const at = k * FRAME_PITCH + x;
+      if (at >= from && at < to) items.push([rail, at, label.replace(/\d+/, (n) => String(+n + k))]);
     }
   }
   for (const [rail, x, label] of items) {
@@ -415,7 +424,7 @@ function inTriangle(t, x, y) {
 // ---------- the strip (intera) ----------
 
 /** The film strip's geometry: slit edges, the mask past its ends, holes, edge print. */
-function strip(R, g) {
+function strip(R, g, repeat) {
   const { u, ML, MS, L, S, FW } = g;
   // the film's slit edges: straight, a ±0.005 mm wander over ~6 mm
   const edge = () => { const e = (R() * 4294967296) >>> 0; return sampleEdge(FW, u, (s) => 0.005 * noise1(e, s / 6)); };
@@ -423,9 +432,9 @@ function strip(R, g) {
   // the carrier's mask past the strip's ends: straight, a little skewed (±0.04 mm across the film)
   const skew0 = (R() - 0.5) * 0.08, skew1 = (R() - 0.5) * 0.08;
   const filmRamp = rampPx(FILM_EDGE_RAMP, u), maskRamp = rampPx(MASK_RAMP, u), perfRamp = rampPx(PERF_RAMP, u);
-  // the print: centred between the holes' inner edge and the picture
+  // the print: centred between the holes' inner edge and the picture; this frame's only, or on along the whole strip (`repeat`)
   const band = RAIL - PERF_EDGE - PERF.across / 2;
-  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], L / u), FW);
+  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], repeat ? -g.ends : 0, L / u + (repeat ? g.ends : 0)), FW);
   // boxes where the film certainly covers (fin) or certainly does not (fout): most pixels skip the edges' maths
   const wob = (0.005 + Math.max(Math.abs(skew0), Math.abs(skew1))) * u + Math.max(filmRamp, maskRamp) + 1;
   const ex = g.ends * u, ey = RAIL * u;
@@ -495,7 +504,7 @@ function inkAt(F, x, y, xm, ym, cx, cy) {
 function sprockets(R, g) {
   const { u, L, S, FW } = g, Lm = L / u, Sm = S / u, band = RAIL - PERF_EDGE - PERF.across / 2;
   return { Lm, Sm, perfRamp: rampPx(PERF_RAMP, u), edgeRamp: rampPx(FILM_EDGE_RAMP, u), fog: (R() * 4294967296) >>> 0,
-    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], Lm), FW) };
+    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], 0, Lm), FW) };
 }
 /** `c` (straight colour, alpha `a` = c[3]) with `col` laid over it at coverage `t`. */
 function over(c, col, t) {
@@ -512,10 +521,11 @@ function shadePerforata(F, x, y, cx, cy, out, o) {
   // light fogging the edge: strongest at it, gone a rail's width in; its strength wanders along the film
   if (edge < RAIL) over(c, FOG, FOG_PEAK * (1 - smooth(edge / RAIL)) * (0.55 + 0.45 * noise1(T.fog, xm / FOG_PATCH)));
   if (edge < RAIL) { const t = inkAt(F, x, y, xm, ym, cx, cy); if (t) over(c, AMBER, t); }
-  // the holes and, past the film's edges and the frame's ends, the scan's black (no film: the scanner's clipped black)
+  // the holes (the user's colour), then past the film's edges and the frame's ends the scan's black (no film, no choice)
   const hole = edge < PERF_EDGE + PERF.across ? perfCover(xm, ym, ym < T.Sm / 2 ? PERF_EDGE : T.Sm - PERF_EDGE, T.Lm / 2, u, T.perfRamp) : 0;
-  const rim = (Math.min(edge, xm, T.Lm - xm) - OUTER) * u, black = Math.max(hole, rim < T.edgeRamp ? inside(rim, T.edgeRamp) : 0);
-  if (black > 0) { const d = 1 + 0.3 * chromaAt(F.P, cx, cy), h = F.h; h[0] = HOLE[0] * d; h[1] = HOLE[1] * d; h[2] = HOLE[2] * d; over(c, h, black); }
+  if (hole > 0) { holeInto(F.P, F.hole, F.h, cx, cy); over(c, F.h, hole); }
+  const rim = (Math.min(edge, xm, T.Lm - xm) - OUTER) * u;
+  if (rim < T.edgeRamp) { holeInto(F.P, HOLE, F.h, cx, cy); over(c, F.h, inside(rim, T.edgeRamp)); }
   put(out, o, c, c[3]);
 }
 
@@ -546,7 +556,7 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
       if (t) for (let k = 0; k < 3; k++) c[k] = 255 - (255 - c[k]) * (1 - t * AMBER[k] / 255);   // screen: light added
     }
     const p = holeCover(F, xm, ym);
-    if (p > 0) holeMix(P, c, p, cx, cy);
+    if (p > 0) holeMix(F, c, p, cx, cy);
   }
   carrierMix(P, c, 1 - f, x, y, cx, cy);
   put(out, o, c, 1 - pictureCover(F, x, y) * f);
@@ -554,21 +564,26 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
 
 const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perforata: shadePerforata };
 
-/** Everything a style draws from (style, seed, W, H, filed). The same fields for every style, so every scene has one shape. */
-function buildScene(style, seed, W, H, filed) {
+/** Everything a style draws from (style, seed, W, H, the options). The same fields for every style, so every scene has one shape. */
+function buildScene(style, seed, W, H, { filed, hole, repeat }) {
   const g = layout(style, W, H, filed), R = rng(seed), G = gate(R, g);
   const opening = style === 'limato' ? filedOpening(R, g) : null;
   const P = palette(R() * 4294967296, g);
-  const T = style === 'intera' ? strip(R, g) : style === 'perforata' ? sprockets(R, g) : null;
+  const T = style === 'intera' ? strip(R, g, repeat) : style === 'perforata' ? sprockets(R, g) : null;
   // perforata: the picture is untouched between the rails' fog and the ends' black
   const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, RAIL * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - RAIL * g.u - 1] : G.safe;
-  return { ...g, gate: G, safe, filed: opening, strip: T, P, c: new Float64Array(4), h: new Float64Array(3) };
+  return { ...g, gate: G, safe, filed: opening, strip: T, P, hole, c: new Float64Array(4), h: new Float64Array(3) };
 }
 
+/** The frame's options (the user's, Cornice): Spessore of limato (fraction of the long side), the holes' colour (sRGB 0-255),
+ * intera's print on along the whole strip or this frame's only. */
+export const FRAME_OPTS = { filed: FILED_DEFAULT, hole: HOLE, repeat: false };
+export const frameOptsKey = (o) => `${o.filed}|${o.hole.join(',')}|${+o.repeat}`;
+
 let cached = null;                     // the last scene: an export draws the same frame strip after strip
-function scene(style, seed, W, H, filed) {
-  const key = `${style}|${seed >>> 0}|${W}x${H}|${filed}`;
-  if (cached?.key !== key) cached = { key, s: buildScene(style, seed >>> 0, W, H, filed) };
+function scene(style, seed, W, H, opts) {
+  const key = `${style}|${seed >>> 0}|${W}x${H}|${frameOptsKey(opts)}`;
+  if (cached?.key !== key) cached = { key, s: buildScene(style, seed >>> 0, W, H, opts) };
   return cached.s;
 }
 
@@ -577,10 +592,10 @@ function scene(style, seed, W, H, filed) {
  * W x H picture at (mx, my) (frameMargins). Straight RGBA: the frame's colour, alpha its coverage (255 on the frame, 0 on
  * the picture away from the gate's edge, partial along it); the caller composites it over the picture.
  */
-export function drawFrame(out, style, seed, W, H, x0, y0, w, h, filed = FILED_DEFAULT) {
+export function drawFrame(out, style, seed, W, H, x0, y0, w, h, opts = FRAME_OPTS) {
   const shade = SHADE[style];
   if (!shade) { out.fill(0, 0, w * h * 4); return; }
-  const F = scene(style, seed, W, H, filed), { portrait, FH, safe } = F;
+  const F = scene(style, seed, W, H, { ...FRAME_OPTS, ...opts }), { portrait, FH, safe } = F;
   // the picture's untouched box on the canvas: rows (a, b), columns (lo, hi) (portrait: film y, reversed, along a row)
   const a = portrait ? safe[0] : safe[1], b = portrait ? safe[2] : safe[3];
   const lo = portrait ? FH - safe[3] : safe[0], hi = portrait ? FH - safe[1] : safe[2];
@@ -602,10 +617,10 @@ export function drawFrame(out, style, seed, W, H, x0, y0, w, h, filed = FILED_DE
 
 /** The film frame over an RGB strip (rows y0.. of the export's canvas): its colour by its coverage (the whole border, the gate's
  * edge). From app.js (4.45). */
-export function frameIntoStrip(strip, style, seed, w, h, mx, my, y0, rows, filed = FILED_DEFAULT) {
+export function frameIntoStrip(strip, style, seed, w, h, mx, my, y0, rows, opts = FRAME_OPTS) {
   if (style === 'none') return;
   const W = w + 2 * mx, f = new Uint8ClampedArray(W * rows * 4);
-  drawFrame(f, style, seed, w, h, 0, y0, W, rows, filed);
+  drawFrame(f, style, seed, w, h, 0, y0, W, rows, opts);
   for (let p = 0, j = 0; p < f.length; p += 4, j += 3) {
     const a = f[p + 3];
     if (!a) continue;
