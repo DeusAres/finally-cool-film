@@ -14,6 +14,9 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.4**: **Esposizione dallo scatto.** Con un raw, Auto legge ISO e tempo del telefono: la pellicola (alla sua sensibilità di
+  scatola) non riceve più luce di quella che ebbe lo scatto, a mano non sotto 1/30 s. Di giorno nulla cambia; di notte il cielo
+  resta nero e le luci piene, come la Gold vera, invece del cielo grigio-azzurro. I JPEG non cambiano. Dettagli: `eval/V4.md` (5.4).
 - **v5.3**: **La luce vera e ombre alla Lightroom.** Con un raw la pellicola vede la luce dello scatto (il bianco "as shot"
   del DNG / ORF), non più il bilanciamento automatico del telefono: una stanza a lampadine registra arancio, un'ombra blu, e
   l'AutoSetup del lab ne toglie una parte come sulle scansioni vere; ombre più colorate (croma delle ombre 5.2 -> 7.8, scansioni

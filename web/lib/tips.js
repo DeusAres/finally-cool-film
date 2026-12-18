@@ -29,8 +29,8 @@ const TIPS = {
   texture: 'Fa risaltare i dettagli piccoli (pelle, foglie, muri).',
   clarity: 'Più incisività nei toni di mezzo, come in Lightroom.',
   sharp: 'Più o meno nitidezza dell’immagine di partenza.',
-  ev: 'Quanta luce prende la pellicola. Auto è come il telefono. Nelle foto scure (interni, sera) dare più luce rende i colori più puliti senza schiarire la foto.',
-  auto: 'Rimette l’esposizione come l’avrebbe misurata il telefono.',
+  ev: 'Quanta luce prende la pellicola. Auto misura come il telefono, ma con un raw non dà più luce di quella che ebbe lo scatto (di notte la foto resta notte). Nelle foto scure (interni, sera) dare più luce rende i colori più puliti senza schiarire la foto.',
+  auto: 'Rimette l’esposizione automatica: la misura del telefono, limitata dalla luce dello scatto (ISO e tempo del raw).',
   // Obiettivo
   ca: 'Le frange colorate ai bordi, tipiche di un obiettivo vero.',
   vignette: 'Gli angoli un po’ più scuri, come con un obiettivo vero.',
