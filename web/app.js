@@ -264,7 +264,7 @@ async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(f
   for (let p = 0, j = 0; p < w * h; p++, j += 3) {
     px[0] = out[j]; px[1] = out[j + 1]; px[2] = out[j + 2];
     if (inv) invertCPU(px, inv);   // v4: negative -> positive, as the GPU output pass
-    toSpaceCPU(px, OUT_SPACE);   // Rec.2020 → output space, as the GPU output pass
+    toSpaceCPU(px, OUT_SPACE, !!inv);   // Rec.2020 → output space, as the GPU output pass (compressed: the inversion's colours)
     d32[p] = (q8(px[0]) | (q8(px[1]) << 8) | (q8(px[2]) << 16) | 0xff000000) >>> 0;
   }
 }
