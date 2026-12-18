@@ -20,6 +20,9 @@ const PREVIEW_TUNED = 2000;
 // is a coarser pixel, as an export is a finer one.
 const PREVIEW_Q = typeof location === 'undefined' ? 0 : Math.round(+new URLSearchParams(location.search).get('preview') || 0);
 export const PREVIEW_LONG_SIDE = PREVIEW_Q >= 256 && PREVIEW_Q <= PREVIEW_TUNED ? PREVIEW_Q : PREVIEW_TUNED;
+/** The check's small preview (?preview=): its fitted view is magnified, which would start the loupe (app.js) after every
+ * render, full-resolution tiles the check never looks at (a case's run several times longer on SwiftShader). */
+export const PREVIEW_REDUCED = PREVIEW_LONG_SIDE !== PREVIEW_TUNED;
 /** Preview pixels per µm of film at the tuned size: the reference pitch of thresholds tuned on the preview (Nitidezza's noise
  * gate; a finer export pixel is noisier). */
 export const PREVIEW_KPX = PREVIEW_TUNED / FRAME_UM;

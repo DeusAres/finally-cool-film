@@ -42,40 +42,53 @@ fn gpu() -> Result<Rc<WgpuBackend>, JsError> {
     GPU.with(|g| g.borrow().clone()).ok_or_else(|| JsError::new("GPU not initialised"))
 }
 
-/// Upload the photo (8-bit RGBA, sRGB / Display P3 encoded) for `process_frame`.
+/// Photo texture slots (`slot` below): 0 the preview, 1 the full-resolution frame (zoomed tiles, export).
+fn slot_of(slot: u32) -> Result<usize, JsError> {
+    let s = slot as usize;
+    if s < spektrafilm_gpu::wgpu_backend::FRAME_SLOTS { Ok(s) } else { Err(JsError::new("no such frame slot")) }
+}
+
+/// Start a width × height frame in `slot` for `process_frame` (8-bit RGBA, sRGB / Display P3 encoded), filled by
+/// `set_frame_rows`.
 #[wasm_bindgen]
-pub fn set_frame(rgba: &[u8], width: u32, height: u32) -> Result<(), JsError> {
-    gpu()?.set_frame(rgba, width, height);
+pub fn alloc_frame(slot: u32, width: u32, height: u32) -> Result<(), JsError> {
+    gpu()?.alloc_frame(slot_of(slot)?, width, height);
     Ok(())
 }
 
-/// Start a width × height frame for `process_frame`, filled by `set_frame_rows`.
-#[wasm_bindgen]
-pub fn alloc_frame(width: u32, height: u32) -> Result<(), JsError> {
-    gpu()?.alloc_frame(width, height);
-    Ok(())
-}
-
-/// Upload whole rows (8-bit RGBA, as `set_frame`) of the frame from row `y0`:
-/// a big frame goes up a strip at a time, so the wasm heap (which never
+/// Upload whole rows of `slot`'s frame from row `y0`: a big frame goes up a strip at a time, so the wasm heap (which never
 /// shrinks) only ever holds one strip.
 #[wasm_bindgen]
-pub fn set_frame_rows(rgba: &[u8], y0: u32) -> Result<(), JsError> {
-    gpu()?.set_frame_rows(rgba, y0);
+pub fn set_frame_rows(slot: u32, rgba: &[u8], y0: u32) -> Result<(), JsError> {
+    gpu()?.set_frame_rows(slot_of(slot)?, rgba, y0);
     Ok(())
 }
 
-/// Start a half-float (scene-linear raw) frame, filled by `set_frame_rows_f16`.
+/// Start a half-float (scene-linear raw) frame in `slot`, filled by `set_frame_rows_f16`.
 #[wasm_bindgen]
-pub fn alloc_frame_f16(width: u32, height: u32) -> Result<(), JsError> {
-    gpu()?.alloc_frame_f16(width, height);
+pub fn alloc_frame_f16(slot: u32, width: u32, height: u32) -> Result<(), JsError> {
+    gpu()?.alloc_frame_f16(slot_of(slot)?, width, height);
     Ok(())
 }
 
-/// Upload whole rows of a half-float frame (RGBA, f16 bits) from row `y0`.
+/// Upload whole rows of `slot`'s half-float frame (RGBA, f16 bits) from row `y0`.
 #[wasm_bindgen]
-pub fn set_frame_rows_f16(rgba: &[u16], y0: u32) -> Result<(), JsError> {
-    gpu()?.set_frame_rows_f16(rgba, y0);
+pub fn set_frame_rows_f16(slot: u32, rgba: &[u16], y0: u32) -> Result<(), JsError> {
+    gpu()?.set_frame_rows_f16(slot_of(slot)?, rgba, y0);
+    Ok(())
+}
+
+/// The slot `process_frame` reads from now on.
+#[wasm_bindgen]
+pub fn use_frame(slot: u32) -> Result<(), JsError> {
+    gpu()?.use_frame(slot_of(slot)?);
+    Ok(())
+}
+
+/// Free `slot`'s texture.
+#[wasm_bindgen]
+pub fn free_frame(slot: u32) -> Result<(), JsError> {
+    gpu()?.free_frame(slot_of(slot)?);
     Ok(())
 }
 
@@ -194,7 +207,7 @@ impl Engine {
 
     /// Whole frame-to-screen run on the GPU, nothing but 8-bit pixels crossing
     /// to JS: the input region (width × height) is computed from the frame
-    /// last given to `set_frame` by the `input_wgsl` pass (lens, display→scene
+    /// in the slot `use_frame` chose, by the `input_wgsl` pass (lens, display→scene
     /// inverse, exposure, colour matrix; see `WgpuBackend::set_input_pass`), the film chain runs, and its
     /// output is packed to RGBA into `out`
     /// (width × height × 4 bytes), by `output_wgsl` when not empty (bindings:

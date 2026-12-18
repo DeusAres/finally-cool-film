@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.5**: **Lente 1:1.** Zoomando oltre i pixel dell'anteprima, la parte visibile si rende a piena risoluzione, a tasselli
+  (al massimo 6; con più tasselli resta l'anteprima): gli stessi tasselli dell'export, pixel per pixel (grana e nitidezza vere).
+  Durante le modifiche resta l'anteprima ridotta; i tasselli arrivano dopo un attimo di pausa, dal centro. Il motore tiene
+  anteprima e foto intera in due texture: l'export non ricarica più l'anteprima. Solo con WebGPU.
 - **v5.4**: **Esposizione dallo scatto.** Con un raw, Auto legge ISO e tempo del telefono: la pellicola (alla sua sensibilità di
   scatola) non riceve più luce di quella che ebbe lo scatto, a mano non sotto 1/30 s. Di giorno nulla cambia; di notte il cielo
   resta nero e le luci piene, come la Gold vera, invece del cielo grigio-azzurro. I JPEG non cambiano. Dettagli: `eval/V4.md` (5.4).

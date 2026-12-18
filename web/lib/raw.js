@@ -3,7 +3,7 @@
 // A DNG is scene-linear light (Rec.2020, white-balanced, sensor clip = 1), the
 // input a film simulation actually wants: no phone tone curve to invert, no HDR
 // crunch, the whole highlight range. It goes to the GPU as a half-float frame
-// (sf.alloc_frame_f16), alpha = 1.
+// (the engine's alloc_frame_f16), alpha = 1.
 // Exposure (BaselineExposure + Esposizione) is applied in the input pass; everything
 // after it is shared with the JPEG path.
 // Orientation (EXIF 1–8) is applied by index mapping while converting strips,
@@ -51,13 +51,13 @@ export async function decodeRaw(buf, { maxLongSide, rot = 0 } = {}) {
 //   transferred. On the main thread these conversions froze the page ~0.5 s per photo and ~0.4 s per turn (12 MP DNG at
 //   preview size, desktop headless Chromium, CDP profile); main now only uploads, and on a turn reorders pixels (~0.15 s).
 //   The float image stays in the worker and goes with it.
-//   Export (`sf` given): the worker posts { head } (r without pixels); main allocates the GPU frame and asks for one
+//   The full frame (`sink` given): the worker posts { head } (r without pixels); main allocates the GPU frame and asks for one
 //   half-float strip at a time ('more' -> { strip, y0 }, transferred), uploading each before asking for the next. So the
 //   full f16 image never exists and main converts nothing. Worker peak: file + CFA + float image during the decode, then the
 //   float image + one strip while streaming (measured, 12 MP DNG: <= 199 MB, then 146 MB); main holds one strip at a time.
 const canWork = typeof Worker !== 'undefined' && typeof document !== 'undefined';
 let workerOk = canWork;
-function decodeInWorker(file, buf, opt, sf, signal) {
+function decodeInWorker(file, buf, opt, sink, signal) {
   let w;
   try {
     // the worker URL carries the page's cache-busting query (scripts/stamp-version.sh stamps raw.js's import)
@@ -70,15 +70,15 @@ function decodeInWorker(file, buf, opt, sf, signal) {
     const fallback = () => {   // the worker died or never loaded: from now on decode here
       if (over) return;
       end(); workerOk = false;
-      file.arrayBuffer().then((b) => { signal?.throwIfAborted(); return decodeHere(b, opt, sf); }).then(resolve, reject);
+      file.arrayBuffer().then((b) => { signal?.throwIfAborted(); return decodeHere(b, opt, sink); }).then(resolve, reject);
     };
     w.onmessage = ({ data }) => {
       if (over) return;   // an event queued before terminate()
       try {
         if ('error' in data) { end(); reject(new Error(data.error)); } else if (data.r) { end(); resolve({ ...data.r, decodedIn: 'worker' }); } else if (data.head) {
-          head = data.head; sf.alloc_frame_f16(head.w, head.h); w.postMessage('more');
+          head = data.head; sink.alloc_frame_f16(head.w, head.h); w.postMessage('more');
         } else {
-          sf.set_frame_rows_f16(data.strip, data.y0);
+          sink.set_frame_rows_f16(data.strip, data.y0);
           if (data.y0 + data.strip.length / (4 * head.w) < head.h) w.postMessage('more'); else { end(); resolve({ ...head, decodedIn: 'worker' }); }
         }
       } catch (e) { end(); reject(e); }   // a GPU upload error
@@ -86,31 +86,32 @@ function decodeInWorker(file, buf, opt, sf, signal) {
     w.onerror = (e) => { e.preventDefault?.(); fallback(); };
     w.onmessageerror = fallback;
     signal?.addEventListener('abort', abort);
-    w.postMessage({ buf, opt: { ...opt, stream: !!sf } }, [buf]);
+    w.postMessage({ buf, opt: { ...opt, stream: !!sink } }, [buf]);
   });
 }
 
-// The fallback: decode in this thread; with `sf`, upload and drop the float image (the export's form).
-async function decodeHere(buf, opt, sf) {
+// The fallback: decode in this thread; with `sink`, upload and drop the float image (the full frame's form).
+async function decodeHere(buf, opt, sink) {
   const r = await decodeRaw(buf, opt);
-  if (!sf) return { ...previewOf(r, opt.thumbs, opt.means), decodedIn: 'main' };
-  uploadRaw(sf, r);
+  if (!sink) return { ...previewOf(r, opt.thumbs, opt.means), decodedIn: 'main' };
+  uploadRaw(sink, r);
   return { ...r, rgb: null, decodedIn: 'main' };
 }
 
 /**
  * Decode (optionally downscaled); returns { w, h, baseline, orientation, fullW, fullH, decodedIn ('worker' | 'main'), ... },
- * sizes AFTER orientation. `rot`: the user's extra quarter turns clockwise (withRotation). Without `sf`, the preview
- * (previewOf, with a thumb per long side in `thumbs`, a mean thumb per long side in `means`). `sf`: upload the frame to the GPU as it decodes (export) and return
- * the decode without pixels (rgb null). `signal`: an AbortSignal that stops the decode (a newer photo); the load then
+ * sizes AFTER orientation. `rot`: the user's extra quarter turns clockwise (withRotation). Without `sink`, the preview
+ * (previewOf, with a thumb per long side in `thumbs`, a mean thumb per long side in `means`). `sink`: a GPU frame slot
+ * (app.js frameSlot: alloc_frame_f16 / set_frame_rows_f16) the frame is uploaded to as it decodes (the full frame), and the
+ * decode is returned without pixels (rgb null). `signal`: an AbortSignal that stops the decode (a newer photo); the load then
  * rejects with its reason.
  */
-export async function loadRaw(file, maxLongSide, rot = 0, { sf = null, signal = null, thumbs = [], means = [] } = {}) {
+export async function loadRaw(file, maxLongSide, rot = 0, { sink = null, signal = null, thumbs = [], means = [] } = {}) {
   signal?.throwIfAborted();
   const buf = await file.arrayBuffer(), opt = { maxLongSide, rot, thumbs, means };
   signal?.throwIfAborted();   // aborted while the file was read (hundreds of ms for a big raw)
-  const p = workerOk && decodeInWorker(file, buf, opt, sf, signal);
-  return p ? p : decodeHere(buf, opt, sf);
+  const p = workerOk && decodeInWorker(file, buf, opt, sink, signal);
+  return p ? p : decodeHere(buf, opt, sink);
 }
 
 /** The same decoded raw turned by `rot` quarter turns clockwise after its EXIF orientation (no pixel copy:
@@ -174,13 +175,13 @@ export function* stripsOf(r) {
 }
 
 /**
- * Upload the oriented raw as the GPU frame, in strips: a preview's half-float frame turned by its r.rot (frameRows), or a
- * decode's float image converted (f16Rows: an export decoded in this thread).
+ * Upload the oriented raw to the GPU frame slot `sink` (loadRaw), in strips: a preview's half-float frame turned by its r.rot
+ * (frameRows), or a decode's float image converted (f16Rows: a full frame decoded in this thread).
  */
-export function uploadRaw(sf, r) {
-  sf.alloc_frame_f16(r.w, r.h);
+export function uploadRaw(sink, r) {
+  sink.alloc_frame_f16(r.w, r.h);
   const buf = new Uint16Array(r.w * stripRows(r.w, 8) * 4), rows = r.frame ? frameRows : f16Rows;
-  for (const [y0, n] of stripsOf(r)) sf.set_frame_rows_f16(rows(r, y0, n, buf).subarray(0, r.w * n * 4), y0);
+  for (const [y0, n] of stripsOf(r)) sink.set_frame_rows_f16(rows(r, y0, n, buf).subarray(0, r.w * n * 4), y0);
 }
 
 // Rows y0 … y0+n-1 of a preview's half-float frame (upright: r.ow × r.oh) turned by r.rot: the same pixels f16Rows gives

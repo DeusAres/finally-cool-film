@@ -332,10 +332,17 @@ impl FilmCache {
 ///   PACK_WGSL or a caller-supplied shader with the same bindings (e.g. one
 ///   that also adds procedural grain), with caller params.
 /// `input` and `pack` apply to the next `run_film_chain` only.
+/// Photo texture slots of `WebIo`: 0 the preview, 1 the full-resolution frame (web/app.js).
+#[cfg(feature = "wgpu-backend")]
+pub const FRAME_SLOTS: usize = 2;
+
 #[cfg(feature = "wgpu-backend")]
 #[derive(Default)]
 struct WebIo {
-    frame: Option<wgpu::Texture>,
+    /// The photo textures (`FRAME_SLOTS`): the app's preview and its full-resolution frame (zoomed tiles, export), both kept
+    /// so a tile does not replace the preview's upload; `active` is the one the input pass samples (`use_frame`).
+    frames: [Option<wgpu::Texture>; FRAME_SLOTS],
+    active: usize,
     input: Option<InputPass>,
     pack: Option<OutputPass>,
     /// The caller-supplied shaders' pipelines, by source, most recent first (`caller_pipeline`).
@@ -343,8 +350,8 @@ struct WebIo {
     pack_pipes: Vec<(String, wgpu::ComputePipeline)>,
     /// Linear clamp sampler of the input pass (stateless: made once).
     sampler: Option<wgpu::Sampler>,
-    /// Bumped by every frame (re)allocation or upload: the frame's content, for the film cache key.
-    frame_gen: u64,
+    /// Per slot, bumped by every (re)allocation or upload: the frame's content, for the film cache key.
+    frame_gen: [u64; FRAME_SLOTS],
     film: FilmCache,
 }
 
@@ -712,33 +719,30 @@ impl WgpuBackend {
         buf
     }
 
-    /// Upload the frame the `set_input_pass` shader samples: 8-bit RGBA,
-    /// sRGB-encoded (Display P3 shares the curve), decoded to linear by the sampler.
-    pub fn set_frame(&self, rgba: &[u8], width: u32, height: u32) {
-        self.alloc_frame(width, height);
-        self.set_frame_rows(rgba, 0);
-    }
-
-    /// New (zeroed) width × height frame texture, filled by `set_frame_rows`.
-    pub fn alloc_frame(&self, width: u32, height: u32) {
-        self.alloc_frame_as(width, height, wgpu::TextureFormat::Rgba8UnormSrgb);
+    /// New (zeroed) width × height frame texture in `slot`, filled by `set_frame_rows`: 8-bit RGBA, sRGB-encoded (Display P3
+    /// shares the curve), decoded to linear by the sampler.
+    pub fn alloc_frame(&self, slot: usize, width: u32, height: u32) {
+        self.alloc_frame_as(slot, width, height, wgpu::TextureFormat::Rgba8UnormSrgb);
     }
 
     /// As `alloc_frame`, half-float linear RGBA (a scene-linear raw frame, values
     /// above 1 kept), filled by `set_frame_rows_f16`; the sampler reads it as is.
-    pub fn alloc_frame_f16(&self, width: u32, height: u32) {
-        self.alloc_frame_as(width, height, wgpu::TextureFormat::Rgba16Float);
+    pub fn alloc_frame_f16(&self, slot: usize, width: u32, height: u32) {
+        self.alloc_frame_as(slot, width, height, wgpu::TextureFormat::Rgba16Float);
     }
 
-    fn alloc_frame_as(&self, width: u32, height: u32, format: wgpu::TextureFormat) {
+    fn alloc_frame_as(&self, slot: usize, width: u32, height: u32, format: wgpu::TextureFormat) {
         let mut io = self.io.lock().unwrap();
-        if let Some(t) = io.frame.take() {
+        if let Some(t) = io.frames[slot].take() {
             t.destroy();
         }
-        io.film.clear();
-        io.frame_gen += 1;
+        // A new preview (slot 0: a new photo, a turn) makes the developed films useless; the full frame's tiles never use them.
+        if slot == 0 {
+            io.film.clear();
+        }
+        io.frame_gen[slot] += 1;
         let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
-        io.frame = Some(self.device.create_texture(&wgpu::TextureDescriptor {
+        io.frames[slot] = Some(self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("frame"),
             size,
             mip_level_count: 1,
@@ -750,41 +754,45 @@ impl WgpuBackend {
         }));
     }
 
-    /// Write whole rows of the frame from row `y0` on (as many as `rgba`
-    /// holds): uploading in strips keeps a big frame out of the wasm heap.
-    pub fn set_frame_rows(&self, rgba: &[u8], y0: u32) {
+    /// Free `slot`'s texture (the full frame when it is no longer shown).
+    pub fn free_frame(&self, slot: usize) {
         let mut io = self.io.lock().unwrap();
-        io.frame_gen += 1;
-        let tex = io.frame.as_ref().expect("alloc_frame before set_frame_rows");
-        let width = tex.width();
-        let rows = (rgba.len() / (width as usize * 4)) as u32;
-        if rows == 0 {
-            return;
+        if let Some(t) = io.frames[slot].take() {
+            t.destroy();
         }
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All },
-            &rgba[..rows as usize * width as usize * 4],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(rows) },
-            wgpu::Extent3d { width, height: rows, depth_or_array_layers: 1 },
-        );
-        // Flush per strip: several queued writes to the same texture lost strip 0 on some drivers.
-        self.queue.submit(std::iter::empty());
+        io.frame_gen[slot] += 1;
+    }
+
+    /// The slot the next input passes sample.
+    pub fn use_frame(&self, slot: usize) {
+        self.io.lock().unwrap().active = slot;
+    }
+
+    /// Write whole rows of `slot`'s frame from row `y0` on (as many as `rgba`
+    /// holds): uploading in strips keeps a big frame out of the wasm heap.
+    pub fn set_frame_rows(&self, slot: usize, rgba: &[u8], y0: u32) {
+        self.write_frame_rows(slot, rgba, 4, y0);
     }
 
     /// Rows of a half-float frame (`alloc_frame_f16`): 4 × f16 bits per pixel.
-    pub fn set_frame_rows_f16(&self, rgba: &[u16], y0: u32) {
+    pub fn set_frame_rows_f16(&self, slot: usize, rgba: &[u16], y0: u32) {
+        self.write_frame_rows(slot, bytemuck::cast_slice(rgba), 8, y0);
+    }
+
+    fn write_frame_rows(&self, slot: usize, bytes: &[u8], px_bytes: u32, y0: u32) {
         let mut io = self.io.lock().unwrap();
-        io.frame_gen += 1;
-        let tex = io.frame.as_ref().expect("alloc_frame_f16 before set_frame_rows_f16");
+        io.frame_gen[slot] += 1;
+        // No texture: the slot was freed while a decode still streamed into it (the app stops that decode); nothing to write.
+        let Some(tex) = io.frames[slot].as_ref() else { return };
         let width = tex.width();
-        let rows = (rgba.len() / (width as usize * 4)) as u32;
+        let rows = (bytes.len() / (width * px_bytes) as usize) as u32;
         if rows == 0 {
             return;
         }
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All },
-            bytemuck::cast_slice(&rgba[..rows as usize * width as usize * 4]),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(rows) },
+            &bytes[..(rows * width * px_bytes) as usize],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * px_bytes), rows_per_image: Some(rows) },
             wgpu::Extent3d { width, height: rows, depth_or_array_layers: 1 },
         );
         // Flush per strip: several queued writes to the same texture lost strip 0 on some drivers.
@@ -828,7 +836,7 @@ impl WgpuBackend {
             }));
         }
         let sampler = io.sampler.as_ref().unwrap();
-        let frame = io.frame.as_ref().expect("set_frame before an input pass");
+        let frame = io.frames[io.active].as_ref().expect("alloc_frame before an input pass");
         let view = frame.create_view(&Default::default());
         let uni = self.device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
             label: Some("input_uniform"),
@@ -1567,11 +1575,11 @@ impl WgpuBackend {
         let film_keys = match (p.film_key, input_req.as_ref()) {
             (Some(keys), Some(req)) if p.scan_film => {
                 let io = self.io.lock().unwrap();
-                io.frame.as_ref().map(|_| {
+                io.frames[io.active].as_ref().map(|_| {
                     use std::hash::{Hash, Hasher};
                     let key = |k: u64| {
                         let mut h = std::collections::hash_map::DefaultHasher::new();
-                        (k, io.frame_gen, image.width, image.height, &req.wgsl).hash(&mut h);
+                        (k, io.active, io.frame_gen[io.active], image.width, image.height, &req.wgsl).hash(&mut h);
                         req.uniform.iter().chain(&req.gain_lut).for_each(|v| v.to_bits().hash(&mut h));
                         h.finish()
                     };

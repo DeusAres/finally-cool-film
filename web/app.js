@@ -1,7 +1,8 @@
 import { sf, gpuErrors, gpuEvents, bootEngine, loadFilm, PAPER, BASE_PARAMS, deepMerge, inputParams, decodeRGBA, turnRGBA, forEachStrip, extractLinear, jpegThumb, THUMB_PX } from './lib/common.js';
-import { sleep, store, stripRows, PREVIEW_LONG_SIDE, PREVIEW_KPX, FRAME_UM, DESK, NOISE_FLOOR_SIGMAS } from './lib/util.js';
+import { sleep, store, stripRows, PREVIEW_LONG_SIDE, PREVIEW_REDUCED, PREVIEW_KPX, FRAME_UM, DESK, NOISE_FLOOR_SIGMAS } from './lib/util.js';
 import { drawHistogram as paintHistogram } from './lib/histogram.js';
 import { initViewport } from './lib/viewport.js';
+import { initLoupe } from './lib/loupe.js';
 import { initPanel, PANEL_DEFAULT_VH } from './lib/panel.js';
 import { initCropUI } from './lib/cropui.js';
 import { initGridUI } from './lib/grids.js';
@@ -197,13 +198,23 @@ function syncEngine(u, { noGrain = false, tileMm = 0, region = null, filmCache =
   return engine;
 }
 
+// The engine's photo textures (5.5): the preview, and the full-resolution frame of the loupe's tiles and the export (fullFrame),
+// kept side by side: a tile does not replace the preview's upload.
+const PREVIEW_SLOT = 0, FULL_SLOT = 1;
+/** A GPU frame slot as raw.js loadRaw / uploadRaw fill it (half-float). `live()`: false once the slot was given up
+ * (dropFullFrame) while a decode still streams into it: its next strip throws, which ends that decode. */
+const frameSlot = (slot, live = () => true) => ({
+  alloc_frame_f16: (w, h) => { if (!live()) throw new Error('frame superseded'); sf.alloc_frame_f16(slot, w, h); },
+  set_frame_rows_f16: (a, y0) => { if (!live()) throw new Error('frame superseded'); sf.set_frame_rows_f16(slot, a, y0); },
+});
+const previewSlot = frameSlot(PREVIEW_SLOT);
 // The frame goes to the GPU a strip at a time: the wasm heap (which never
 // shrinks) only ever holds one strip, not the whole frame.
-function uploadFrame(data, w, h) {
-  sf.alloc_frame(w, h);
+function uploadFrame(data, w, h, slot = PREVIEW_SLOT) {
+  sf.alloc_frame(slot, w, h);
   for (let y = 0, n = stripRows(w); y < h; y += n) {
     const rows = Math.min(h, y + n) - y;
-    sf.set_frame_rows(data.subarray(y * w * 4, (y + rows) * w * 4), y);
+    sf.set_frame_rows(slot, data.subarray(y * w * 4, (y + rows) * w * 4), y);
   }
 }
 
@@ -230,6 +241,7 @@ function noiseAt(longSide) {
 async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(frame, x0, y0, w, h, u) : null) {
   const lens = lensOf(u), expo = sceneGain(u), c = viewCrop(), o = cropPx(frame.w, frame.h, c), at0 = DISPLAY_GAIN_LUT.length;
   if (gpu) {
+    sf.use_frame(frame.slot ?? PREVIEW_SLOT);
     return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(OUT_SPACE, invUniform(u)), target);
   }
   const map = frameMap(frame.w, frame.h, u.tilt, c);   // Raddrizza / Ritaglia (tilt.js); null when neither
@@ -487,6 +499,59 @@ async function quietly(fn) {
   return ok;
 }
 
+// ---------- loupe (lib/loupe.js) ----------
+// Zoomed in past the preview's own pixels, the export's tiles on screen are rendered (renderTile on fullFrame at the export's
+// scale: pixel for pixel the export) and laid over the preview; at most LOUPE_MAX_TILES of them (user's choice, 6), more and
+// the preview stands in. After SLIDER_REST_MS of rest (a pan, a zoom, a render), centre first, one tile at a time: a slider,
+// a render asked for in between or another photo stops the pass. GPU only (the CPU path is not interactive).
+const LOUPE_MAX_TILES = 6;
+const loupe = initLoupe({ layer: $('loupeLayer'), view, stage });
+let loupeTimer = 0, loupeBusy = false;
+/** What a tile's pixels depend on: the render's inputs (cacheScope's, without the drag), the scanner's measurements of the
+ * photo and the full frame's scale. */
+const loupeKey = (u) => JSON.stringify([frameGen, OUT_SPACE, u, film, scanner, viewCrop(), photo.rot, photo.auto, photo.inv?.key, exportScale()]);
+/** The tiles the loupe should show now (loupe.visible), null for none. */
+function loupeWanted() {
+  if (!gpu || !photo || showingBefore || PREVIEW_REDUCED) return null;
+  const { fw, fh } = fullSize(), c = viewCrop(), k = exportScale();
+  return loupe.visible(Math.round(fw * k * c.w), Math.round(fh * k * c.h), EXPORT_TILE, LOUPE_MAX_TILES);
+}
+function scheduleLoupe() { clearTimeout(loupeTimer); loupeTimer = setTimeout(runLoupe, SLIDER_REST_MS); }
+const loupeBlocked = () => rendering || exporting || loadingPhoto || engineBusy || rotBusy || renderHold || dirty || sliding() || photo?.reduced;
+async function runLoupe() {
+  if (loupeBusy || !photo) return;
+  if (loupeBlocked()) { scheduleLoupe(); return; }   // render() and an export's end ask again
+  const want = loupeWanted(), u = ui(), key = loupeKey(u);
+  if (!want?.some((t) => !loupe.has(t)) || loupe.key() !== key) return;   // nothing new, or the preview on screen is not this render yet
+  loupeBusy = true;
+  const p = photo, t0 = performance.now();
+  let buf = null, n = 0;
+  try {
+    if (!p.full) status('Lente 1:1: decodifica a piena risoluzione…');
+    const frame = await fullFrame(exportScale()), { w, h } = outFrame(frame.w, frame.h);
+    for (const t of loupe.visible(w, h, EXPORT_TILE, LOUPE_MAX_TILES) ?? []) {
+      if (loupe.has(t)) continue;
+      while (rendering && !exporting) await sleep(20);   // a preview render in flight: the engine is shared
+      if (photo !== p || loupeBlocked() || loupeKey(ui()) !== key || loupe.key() !== key) break;
+      rendering = true;
+      let r;
+      try { r = await renderTile(frame, u, t.tx, t.ty, buf); } finally { rendering = false; }
+      buf = r.buf;
+      const img = new ImageData(t.cw, t.ch, { colorSpace: OUT_SPACE }), src = new Uint32Array(r.tile.buffer, r.tile.byteOffset, r.tw * r.th);
+      const dst = new Uint32Array(img.data.buffer);
+      for (let y = 0; y < t.ch; y++) dst.set(src.subarray((t.ty - r.y0 + y) * r.tw + t.tx - r.x0, (t.ty - r.y0 + y) * r.tw + t.tx - r.x0 + t.cw), y * t.cw);
+      if (loupe.key() === key) { loupe.put(t, img, w, h); n++; }
+      if (dirty) break;
+    }
+    if (n) { status(`Lente 1:1: ${n} tasselli ${w}×${h} in ${Math.round(performance.now() - t0)} ms`); log(`loupe ${n} tiles in ${Math.round(performance.now() - t0)} ms`); }
+  } catch (e) {
+    log('loupe error: ' + (e?.stack || e));
+  } finally {
+    loupeBusy = false;
+    if (dirty) render(); else scheduleLoupe();   // a render asked for during the pass; or the view moved meanwhile
+  }
+}
+
 async function render() {
   if (!photo || renderHold) return;
   if (rendering || exporting) { dirty = true; return; }   // export: re-rendered when it ends
@@ -496,6 +561,7 @@ async function render() {
       dirty = false;
       const u = ui(), look = UI2 ? { key: defaultKey(), atDefault: atDefault(u) } : null;   // the mascot's, as this frame is rendered
       if (!loadingPhoto) prepareScanner();   // the scanner re-reads the negative when Esposizione moved (cached)
+      loupe.sync(loupeKey(u));   // the loupe's tiles are of the render on screen: new settings drop them
       const pv = photo.preview, { w, h } = outFrame(pv.w, pv.h), t0 = performance.now(), n = ++renderCount;
       // the reduced preview (LOW_SCALE): the same frame texture read as a smaller frame (gpuInput); GPU only (the CPU path reads pixels)
       const low = gpu && sliding(), scale = low ? lowScale(sliderMoved) : 1;
@@ -538,6 +604,7 @@ async function render() {
   } finally {
     rendering = false;
     setBusy(exporting ? 'export' : loadingPhoto ? loadMark : null);   // a decode in flight gets its marker back
+    scheduleLoupe();
   }
 }
 
@@ -656,6 +723,7 @@ function showBefore(on) {
   if (!photo?.after) return;
   if (on === showingBefore) return;
   showingBefore = on;
+  loupe.show(!on);   // the tiles are the render's
   drawOverlays();
   const img = on ? beforeImage() : photo.after;
   ctx.putImageData(img, 0, 0);
@@ -674,8 +742,8 @@ function floatersRoom() {
   const top = stage.getBoundingClientRect().bottom - u2Cover();
   return Math.max(0, ...[$('tools'), $('u2mascot')].filter((e) => e?.getClientRects().length).map((e) => top - e.getBoundingClientRect().top));
 }
-const viewport = initViewport({ stage, view, layers: [view, dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
-  margins: () => frameM, active: () => !!photo, onChange: () => cropUI.place(),
+const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
+  margins: () => frameM, active: () => !!photo, onChange: () => { cropUI.place(); scheduleLoupe(); },
   cover: u2Cover,
   // crop edited: the box's handles above UI 2's panel and, on the phone (the panel over the stage), above what floats on the
   // stage's bottom over it (the A/B / Adatta chips, the mascot)
@@ -779,7 +847,7 @@ async function loadPhoto(file) {
       log(`raw ${raw.fullW}x${raw.fullH}, preview ${raw.w}x${raw.h}, orientation ${raw.orientation}, baseline ${raw.baseline} EV, ${Math.round(performance.now() - t)} ms (${ahead ? 'decoded ahead' : raw.decodedIn})`);
       rotPending = 0; resetTransform();
       photo = { file, size: null, preview, auto: NO_AUTO, dustSeed: newDustSeed(), grainSeed: fileSeed(file), rot: 0 };
-      uploadRaw(sf, raw);
+      uploadRaw(previewSlot, raw);
     } else {
       const bitmap = await decodeFull(file);
       // A render or export in flight still uses the current photo, engine and GPU frame.
@@ -833,7 +901,7 @@ async function adoptPhoto(p) {
     while (rendering || exporting || engineBusy || rotBusy) await sleep(20);   // the engine and the GPU frame are shared
     if (my !== loadSeq) return false;
     photo = p;
-    if (gpu) { if (p.preview.raw) uploadRaw(sf, p.preview.raw); else uploadFrame(p.preview.data, p.preview.w, p.preview.h); }
+    if (gpu) { if (p.preview.raw) uploadRaw(previewSlot, p.preview.raw); else uploadFrame(p.preview.data, p.preview.w, p.preview.h); }
     engine?.free(); engine = null;
     rotPending = 0;   // the turn is the photo's (photo.rot)
     showPreview();
@@ -850,11 +918,13 @@ function sizeView() {
   const { w, h } = outFrame(photo.preview.w, photo.preview.h);
   view.width = w; view.height = h;
   view.style.width = w + 'px'; view.style.height = h + 'px';
+  loupe.size();
   drawOverlays();
   fitToScreen();
 }
 function showPreview() {
   frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
+  loupe.sync(null); dropFullFrame();   // and its full-resolution frame and tiles
   view.style.display = 'block'; $('empty').style.display = 'none'; $('tools').hidden = false;
   sizeView();
   const before = beforeImage();
@@ -886,7 +956,7 @@ async function rotate(quarters) {
       preview.before = new ImageData(preview.data, preview.w, preview.h, preview.p3 ? { colorSpace: 'display-p3' } : undefined);
       if (pv.raw) {
         preview.raw = withRotation(pv.raw, rot);
-        uploadRaw(sf, preview.raw);
+        uploadRaw(previewSlot, preview.raw);
       } else if (gpu) uploadFrame(preview.data, preview.w, preview.h);
       Object.assign(photo, { rot, preview, hyper: null, hyperBase: null });   // Hyper Tone map: rebuilt from the turned thumb
       for (let i = 0; i < Math.abs(q); i++) cropUI.turn((c) => turnCrop(c, Math.sign(q)));   // the same part of the photo stays cropped
@@ -1039,6 +1109,79 @@ const matColour = () => {
 // `ig`: Instagram export (v3.27, any orientation): an IG_W × IG_H (3:4) sRGB canvas, the whole photo fitted inside it (mat colour
 // around, so Instagram never crops it), rendered at IG_SUPER × the posted size, then Lanczos-downscaled in linear light and
 // output-sharpened for screen (lib/igout.js), like Lightroom's Resize to fit + Sharpen for Screen.
+/** The photo's full size as turned (the export's and the loupe's frame before the crop), px. */
+function fullSize() {
+  const rawPv = photo.preview.raw, size = photo.size, turned = (photo.rot || 0) & 1;
+  return { fw: rawPv ? rawPv.fullW : turned ? size.h : size.w, fh: rawPv ? rawPv.fullH : turned ? size.w : size.h };
+}
+/** The export's scale of the full frame (and the loupe's: its tiles are the export's): native up to MAX_EXPORT_PIXELS of the
+ * cropped frame. */
+function exportScale() {
+  const { fw, fh } = fullSize(), c = viewCrop();
+  return Math.min(1, Math.sqrt(MAX_EXPORT_PIXELS / (fw * c.w * fh * c.h)));
+}
+
+// The full-resolution frame (5.5): the photo decoded again at `scale` of its full size, in the GPU's FULL_SLOT (the CPU path:
+// its pixels in JS). Kept (photo.full) while the photo, its turn and the scale stay, so the loupe's tiles and an export share
+// one decode (a 12 MP raw: seconds, 97 MB of half floats on the GPU); dropFullFrame gives it up (a new photo or turn, an export
+// the loupe does not need). One decode at a time (fullQueue): two would write the same slot.
+let fullQueue = Promise.resolve(), fullGen = 0;
+function fullFrame(scale) {
+  const run = fullQueue.then(() => loadFullFrame(scale));
+  fullQueue = run.catch(() => {});
+  return run;
+}
+async function loadFullFrame(scale) {
+  const p = photo, rot = p.rot || 0;
+  if (gpu && p.full?.scale === scale && p.full.rot === rot) return p.full.frame;
+  dropFullFrame();
+  const gen = fullGen, live = () => gen === fullGen, { fw, fh } = fullSize(), longCap = Math.round(Math.max(fw, fh) * scale);
+  let frame;
+  if (p.preview.raw) {
+    // decoded at full size, uploaded as it decodes (half-float strips from the worker: raw.js loadRaw `sink`)
+    const raw = await loadRaw(p.file, scale < 1 ? longCap : undefined, rot, { sink: frameSlot(FULL_SLOT, live) });
+    log(`full frame raw ${raw.w}x${raw.h} (${raw.decodedIn})`);
+    frame = { data: null, w: raw.w, h: raw.h, p3: true, raw: true, slot: FULL_SLOT };
+  } else {
+    const bitmap = await decodeFull(p.file);
+    try {
+      if (!live()) throw new Error('frame superseded');
+      if (gpu && scale === 1) {
+        // Native size: decoded and uploaded a strip at a time, so the full
+        // frame (~50 MB at 12 MP, plus its canvas) is never in memory.
+        frame = { data: null, w: fw, h: fh, p3: false, slot: FULL_SLOT };
+        sf.alloc_frame(FULL_SLOT, frame.w, frame.h);
+        forEachStrip(bitmap, (data, y0, rows, p3) => { sf.set_frame_rows(FULL_SLOT, data, y0); frame.p3 = p3; }, rot);
+      } else {
+        frame = { ...decodeRGBA(bitmap, longCap, rot), slot: FULL_SLOT };
+        // GPU: the pixels live in the frame texture; drop them for the tile loop.
+        if (gpu) { uploadFrame(frame.data, frame.w, frame.h, FULL_SLOT); frame.data = null; }
+      }
+    } finally { bitmap.close(); }
+  }
+  if (gpu && live() && photo === p && (p.rot || 0) === rot) p.full = { frame, scale, rot };
+  return frame;
+}
+/** Give the full frame up: its GPU slot freed, a decode still streaming into it stopped (frameSlot `live`). */
+function dropFullFrame() {
+  fullGen++;
+  if (photo) photo.full = null;
+  if (gpu) sf.free_frame(FULL_SLOT);
+}
+
+/** Render the export tile at (tx, ty) of `frame`'s output frame (outFrame): its EXPORT_TILE core with EXPORT_PAD around (the
+ * engine's halation and DIR reach across the seam), into `buf` (reused when big enough). The export's and the loupe's tiles. */
+async function renderTile(frame, u, tx, ty, buf) {
+  const { w, h } = outFrame(frame.w, frame.h);
+  const x0 = Math.max(0, tx - EXPORT_PAD), y0 = Math.max(0, ty - EXPORT_PAD);
+  const tw = Math.min(w, tx + EXPORT_TILE + EXPORT_PAD) - x0, th = Math.min(h, ty + EXPORT_TILE + EXPORT_PAD) - y0;
+  syncEngine(u, { tileMm: FILM_FORMAT_MM * Math.max(tw, th) / Math.max(w, h), region: { x0, y0, fw: tw, fh: th, W: w, H: h } });   // frame_px = the tile's dims: film_format_mm is already scaled to the tile, the engine's grain pitch is film_format_mm / max(frame_px)
+  if (!(buf?.length >= tw * th * 4)) buf = new Uint8Array(tw * th * 4);
+  const tile = buf.subarray(0, tw * th * 4);
+  await renderRegion(frame, x0, y0, tw, th, tile, u);
+  return { tile, buf, x0, y0, tw, th };
+}
+
 async function exportFull(ig = false, deliver = download) {
   // not during a photo load: its decode and the export's would be in memory together
   if (!photo || exporting || loadingPhoto) return;
@@ -1053,41 +1196,15 @@ async function exportFull(ig = false, deliver = download) {
     while (rendering) await sleep(20);
     const u = ui(), dust = dustAmount(), dustD = dustMarks(), style = frameStyle(), filed = filedWidth(), fseed = photo.grainSeed;   // fixed for every strip
     const t0 = performance.now();
-    const rawPv = photo.preview.raw, size = photo.size;
-    const rot = photo.rot || 0, turned = rot & 1;
-    const fw = rawPv ? rawPv.fullW : turned ? size.h : size.w, fh = rawPv ? rawPv.fullH : turned ? size.w : size.h;
-    const c = viewCrop(), cw = fw * c.w, chh = fh * c.h;   // the output frame (Ritaglia) at full resolution
+    const { fw, fh } = fullSize(), c = viewCrop(), cw = fw * c.w, chh = fh * c.h;   // the output frame (Ritaglia) at full resolution
     const bFrac = borderFrac(), mat = matColour();
     // IG: the posted image (iw × ih) fits inside the canvas with a bFrac mat; the film renders at IG_SUPER × that.
     const fm = frameMargins(style, cw, chh, filed), ecw = cw + 2 * fm.mx, ech = chh + 2 * fm.my;   // with the film frame (Cornice)
     const igFit = ig ? fitInside(ecw, ech, IG_W, IG_H, Math.round(bFrac * IG_H)) : null;
-    const scale = ig ? Math.min(1, IG_SUPER * Math.max(igFit.iw, igFit.ih) / Math.max(ecw, ech))
-      : Math.min(1, Math.sqrt(MAX_EXPORT_PIXELS / (cw * chh)));
-    const longCap = Math.round(Math.max(fw, fh) * scale);
+    const scale = ig ? Math.min(1, IG_SUPER * Math.max(igFit.iw, igFit.ih) / Math.max(ecw, ech)) : exportScale();
     enc = await openEncoder();   // before the decode: a dead encoder fails the export at once
     status('Esporto: decodifica…');
-    let frame;   // { data (CPU path only), w, h, p3, raw }
-    if (rawPv) {
-      // Full-resolution raw decode, uploaded as it decodes (half-float strips from the worker: raw.js loadRaw `sf`)
-      const raw = await loadRaw(photo.file, scale < 1 ? Math.round(longCap) : undefined, rot, { sf });
-      log(`export raw ${raw.w}x${raw.h} (${raw.decodedIn})`);
-      frame = { data: null, w: raw.w, h: raw.h, p3: true, raw: true };
-    } else {
-      const bitmap = await decodeFull(photo.file);
-      try {
-        if (gpu && scale === 1) {
-          // Native size: decoded and uploaded a strip at a time, so the full
-          // frame (~50 MB at 12 MP, plus its canvas) is never in memory.
-          frame = { data: null, w: fw, h: fh, p3: false };
-          sf.alloc_frame(frame.w, frame.h);
-          forEachStrip(bitmap, (data, y0, rows, p3) => { sf.set_frame_rows(data, y0); frame.p3 = p3; }, rot);
-        } else {
-          frame = decodeRGBA(bitmap, longCap, rot);
-          // GPU: the pixels live in the frame texture; drop them for the tile loop.
-          if (gpu) { uploadFrame(frame.data, frame.w, frame.h); frame.data = null; }
-        }
-      } finally { bitmap.close(); }
-    }
+    const frame = await fullFrame(scale);   // { data (CPU path only), w, h, p3, raw, slot }
     const { w, h } = outFrame(frame.w, frame.h), { p3 } = frame;   // the output frame: the crop of the decoded source
     const progressive = w * h > PROGRESSIVE_PIXEL_LIMIT ? 0 : 2;
     // v3.36: the mat keeps the photo's aspect (a 3:4 photo exports at exactly 3:4): bFrac of the long side on the long edges,
@@ -1098,7 +1215,6 @@ async function exportFull(ig = false, deliver = download) {
     const { x: borderX, y: borderY } = ig ? { x: 0, y: 0 } : matMargins(W, H, bFrac), border = borderX;
     log(`export start ${w}x${h} p3=${p3} progressive=${progressive} frame=${style} ${mx}x${my} border=${borderX}x${borderY}`);
 
-    const longSide = Math.max(w, h);
     const strips = Math.ceil(h / EXPORT_TILE), cols = Math.ceil(w / EXPORT_TILE);
 
     let tileBuf = null;   // reused across tiles
@@ -1128,11 +1244,8 @@ async function exportFull(ig = false, deliver = download) {
         if (enc.failed()) throw new Error(enc.failed());
         const tx = c * EXPORT_TILE;
         status(`Esporto ${w}×${h}: tile ${s * cols + c + 1}/${strips * cols}…`);
-        const x0 = Math.max(0, tx - EXPORT_PAD), y0 = Math.max(0, ty - EXPORT_PAD);
-        const tw = Math.min(w, tx + EXPORT_TILE + EXPORT_PAD) - x0, th = Math.min(h, ty + EXPORT_TILE + EXPORT_PAD) - y0;
-        syncEngine(u, { tileMm: FILM_FORMAT_MM * Math.max(tw, th) / longSide, region: { x0, y0, fw: tw, fh: th, W: w, H: h } });   // frame_px = the tile's dims: film_format_mm is already scaled to the tile, the engine's grain pitch is film_format_mm / max(frame_px)
-        const tile = (tileBuf = tileBuf?.length >= tw * th * 4 ? tileBuf : new Uint8Array(tw * th * 4)).subarray(0, tw * th * 4);
-        await renderRegion(frame, x0, y0, tw, th, tile, u);
+        const { tile, buf, x0, y0, tw, th } = await renderTile(frame, u, tx, ty, tileBuf);
+        tileBuf = buf;
         const cw = Math.min(EXPORT_TILE, w - tx);
         const t32 = new Uint32Array(tile.buffer, tile.byteOffset, tw * th);
         for (let y = 0; y < ch; y++) {   // RGBA tile → RGB strip (one 32-bit read per pixel; little-endian, as the CPU path)
@@ -1176,14 +1289,10 @@ async function exportFull(ig = false, deliver = download) {
     exporting = false;
     releaseDustStrip();
     $('export').disabled = $('exportIG').disabled = $('auto').disabled = $('newPhoto').disabled = $('pick').disabled = $('rotL').disabled = $('rotR').disabled = false;
-    try {
-      if (gpu) {   // back to the preview frame
-        if (photo.preview.raw) uploadRaw(sf, photo.preview.raw);
-        else uploadFrame(photo.preview.data, photo.preview.w, photo.preview.h);
-      }
-    } catch (e) { log('preview re-upload failed: ' + (e?.stack || e)); }
+    if (!loupeWanted()) dropFullFrame();   // its memory back, unless the loupe shows it (the preview kept its own slot)
     if (engine) syncEngine(ui());   // back to preview params
     if (dirty) render();   // sliders moved during the export
+    else scheduleLoupe();
   }
 }
 
