@@ -14,6 +14,8 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.7**: **Lente che segue la vista.** Spostando o zoomando mentre la lente sta rendendo, il tassello successivo è sempre
+  quello al centro della vista attuale, non della vista di partenza.
 - **v5.6**: **Cornice Perforata e colore dei buchi.** Nuova cornice *Perforata*: fori, numeri ambra e alone arancio sui bordi
   disegnati sopra la foto (la foto occupa tutta la larghezza della pellicola), senza aggiungere bordo. *Pellicola intera* ora
   mantiene il formato della foto (prima 1.51 → 1.14): la striscia prosegue oltre il fotogramma; le scritte solo sul fotogramma o
