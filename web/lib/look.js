@@ -92,9 +92,14 @@ export const V4_NEUTRAL_SIGMA = 0.06;
 // a normal frame (a real -1/-2/-3 EV bracket prints 2.0 / 3.7 / 7.9 L* darker; ours 0.6 / 3.6 / 6.6). ref_d_per_ev (5.1): the
 // key in EV, the density constants read at Gold's slope (FrontierBase::d_per_ev of Gold in the Frontier's bands, the app's
 // params: Halation 1, Rec.2020 input), so a steeper stock is not keyed darker; re-measure it if the bands or the development
-// change. History: eval/V4.md, "Look constants", V4_AUTO.
+// change. Low-key frames (5.8, a lit subject on a dark field): half of a lifting key (lowkey_lift 0.5) once the highlights sit
+// 3.6 EV or more over the trimmed mean (none taken off below 2.6). The real Frontier prints the CP Studio (chart on black) and
+// Night frames at -1 EV 3.9 / 3.8 L* darker than at 0 EV, the Charts / Daylight / Landscape ones at the same level; ours lifted
+// all five in full (recon_model.py exposure check, the engine's spread 3.8-5.3 EV vs 1.4-2.4; the thresholds sit in the gap
+// between them, a choice): Studio / Night at -1 EV 31.8 / 32.7 -> 29.0 / 27.1 L* (real 28.4 / 27.8), normal frames unchanged.
+// History: eval/V4.md, "Look constants", V4_AUTO.
 export const V4_AUTO = { strength: 1.0, k_col: 0.68, highlight_weight: 0.6, target_offset: -0.07, highlight_max_channel: true, clamp_density_dense: 1.0,
-  thin_lift: 0.85, thin_k_col: 0.68, ref_d_per_ev: 0.14059 };
+  thin_lift: 0.85, thin_k_col: 0.68, ref_d_per_ev: 0.14059, lowkey_lift: 0.5, lowkey_spread_lo: 2.6, lowkey_spread_hi: 3.6 };
 // Film-type setup's toe beyond the neutralised range (both scanners): blue slope 0.75, red 1.0. Real Frontier / Noritsu chart scans at
 // -3 EV have milky blue-grey blacks (b* -13; ours were +5): chromatic dE00 at -3 EV 8.55 -> 7.21; blue 0.5-0.6 matched the
 // blacks but cost 0.3-0.4 at 0 EV, 0.75 a compromise. Left: the real lab prints a thin frame with ~1.5x the 0 EV contrast (a

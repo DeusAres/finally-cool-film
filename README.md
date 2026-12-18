@@ -14,6 +14,11 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.8**: **Frontier più fedele al Frontier vero** (stesse negative Color Precision). *Colori pieni*: la compressione del
+  gamut in uscita ora vale solo per Nessuno; su Frontier / Noritsu toglieva croma ai colori vivi (sul grafico reale dE00 4.81
+  → 4.02). *Scene scure con soggetto illuminato* (palco, notte, sagome su tramonto): il Frontier vero le schiarisce solo a metà
+  quando sono sottoesposte (−3.9 L* a −1 EV), noi le schiarivamo del tutto; ora come lui (neri più neri, niente grigio
+  slavato). Le foto di giorno non cambiano.
 - **v5.7**: **Lente che segue la vista.** Spostando o zoomando mentre la lente sta rendendo, il tassello successivo è sempre
   quello al centro della vista attuale, non della vista di partenza.
 - **v5.6**: **Cornice Perforata e colore dei buchi.** Nuova cornice *Perforata*: fori, numeri ambra e alone arancio sui bordi

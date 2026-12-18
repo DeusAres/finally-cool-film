@@ -1417,6 +1417,11 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     if d_ev > lo {
         d_ev = lo + p.thin_lift * (d_ev - lo);
     }
+    // low-key frames: a lit subject on a dark field (highlights far over the mean) is lifted in part
+    let spread = ev(hi) - ev(mean[1]);
+    if d_ev > 0.0 {
+        d_ev *= 1.0 - (1.0 - p.lowkey_lift) * smooth(p.lowkey_spread_lo, p.lowkey_spread_hi.max(p.lowkey_spread_lo + 1e-6), spread);
+    }
     let dense = if p.clamp_density_dense > 0.0 { p.clamp_density_dense } else { p.clamp_density };
     let d_ev = d_ev.clamp(-dense / rf, p.clamp_density / rf);
     let k_col = thin_k_col(p, d_ev, k_col0);
@@ -2105,6 +2110,34 @@ mod tests {
         let step = |q: &Pipeline| key(q, 0.18, 2.0) - key(q, 0.18, 1.0);
         assert!((step(&p6) - step(&p0)).abs() < 0.1, "exposure response {} vs {}", step(&p6), step(&p0));
         assert!(step(&p0) < -0.3, "a stop brighter should darken the key: {}", step(&p0));
+    }
+
+    /// lowkey_lift: a thin frame with its highlights far over its mean (a lit subject on black) is lifted by that share; a
+    /// flat frame (no spread) is keyed as before.
+    #[test]
+    fn lowkey_lift_lifts_only_low_key_frames_less() {
+        let Some(p) = pipeline() else { return };
+        let n = 40usize;
+        let frame = |lowkey: bool| {
+            let data = (0..n * n)
+                .flat_map(|i| {
+                    let v = if lowkey && i % n < 28 { 0.18 * 2f64.powf(-5.0) } else { 0.72 };
+                    [from_f64(v * 0.5); 3]   // one stop thin
+                })
+                .collect();
+            ImageBuf::from_data(n as u32, n as u32, data)
+        };
+        let with = |share: f64| {
+            let mut params = p.params.clone();
+            let a = &mut params.scanner.frontier.model.auto;
+            (a.highlight_weight, a.lowkey_lift, a.lowkey_spread_lo, a.lowkey_spread_hi) = (0.6, share, 2.6, 3.6);
+            p.clone().with_params(params)
+        };
+        let key = |q: &Pipeline, lowkey: bool| q.frontier_auto_setup(frame(lowkey)).unwrap()[0] as f64;
+        let (full, half) = (with(1.0), with(0.5));
+        assert!(key(&full, true) > 0.2, "the low-key frame should be lifted: {}", key(&full, true));
+        assert!((key(&half, true) - 0.5 * key(&full, true)).abs() < 0.02, "{} vs {}", key(&half, true), key(&full, true));
+        assert!((key(&half, false) - key(&full, false)).abs() < 1e-6, "flat frame moved: {} vs {}", key(&half, false), key(&full, false));
     }
 
     /// A 2.5 EV thin, warm-lit grey frame: the density key reaches past the old 0.30 logD clamp and the

@@ -447,6 +447,15 @@ pub struct FrontierAutoParams {
     /// 7.9 L* darker than its 0 EV frame, where a full lift (up to `clamp_density`) printed them at the same level.
     #[serde(default = "default_one_f64")]
     pub thin_lift: f64,
+    /// Low-key frames (a lit subject on a dark field): the share of a lifting density key that is applied, reached when
+    /// the frame's highlights sit `lowkey_spread_hi` EV or more over its trimmed mean, none of it taken off below
+    /// `lowkey_spread_lo` EV (smoothstep between). 1 = off (as before 5.8). See frontier.rs `auto_setup`.
+    #[serde(default = "default_one_f64")]
+    pub lowkey_lift: f64,
+    #[serde(default)]
+    pub lowkey_spread_lo: f64,
+    #[serde(default)]
+    pub lowkey_spread_hi: f64,
     /// Colour reading robust to one-colour subjects (the Frontier's "subject failure": a lawn, the sea, a red wall pulled
     /// towards grey): each thumb pixel's weight in the colour mean is 1 / (1 + (chroma / neutral_sigma)^2), chroma = the
     /// largest |D_c - D_G| in setup density (0 on a neutral). Large saturated areas then barely count; a real cast moves
@@ -485,6 +494,9 @@ impl Default for FrontierAutoParams {
             thin_ev_lo: 0.8,
             thin_ev_hi: 1.6,
             thin_lift: 1.0,
+            lowkey_lift: 1.0,
+            lowkey_spread_lo: 0.0,
+            lowkey_spread_hi: 0.0,
             neutral_sigma: 0.0,
             ref_d_per_ev: 0.0,
         }
