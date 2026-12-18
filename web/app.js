@@ -302,15 +302,18 @@ const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
 // ran at (and the stock, the scanner): cached per photo, never touches the sliders.
 
 // The camera's limit (5.4): a film camera can always give the film less light than its meter asks (faster shutter, smaller
-// aperture), but not more than the photo's own shot got: its aperture (the lens) and its shutter time, if not faster than
-// HANDHELD_T. On film at the stock's box speed that light is the raw's x film ISO / phone ISO (same time, same aperture);
-// RAW_GREY_EV turns the raw's level into the film's: Auto's gain over the raw (exposure + baseline) when the phone's own meter is
-// right, the median over the daylight DNGs of the check set (EV100 >= 9.5, 18 frames: -1.9..+2.9, median +0.6; the spread is
-// where the iPhone's meter and the engine's centre-weighted one disagree). Daylight: the limit is 1.5-4 EV over Auto (ISO 32-64
-// vs 200), Auto wins. Night: under it (IDG_20261217_175000_839, ISO 640 1/59 s: 5.4 EV under Auto's +2.8, which lifted a black
-// sky to mid grey). HANDHELD_T: a phone raises ISO before it slows the shutter past ~1/100 s; a film shooter holds 1/60 (the
-// 1/focal-length rule for a 50 mm, a choice, unverified for the user's own habits). JPEGs and raws without EXIF: Auto alone.
-const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 60;
+// aperture), but not more than the photo's own shot got: its aperture (the lens) and its shutter time, or HANDHELD_T if that is
+// slower. On film at the stock's box speed that light is the raw's x film ISO / phone ISO x the longer time; RAW_GREY_EV turns
+// the raw's level into the film's: Auto's gain over the raw (exposure + baseline) when the phone's own meter is right, the median
+// over the daylight DNGs of the check set (EV100 >= 9.5, 18 frames: -1.9..+2.9, median +0.6; the spread is where the iPhone's
+// meter and the engine's centre-weighted one disagree). Daylight: the limit is 1.5-4 EV over Auto (ISO 32-64 vs 200), Auto wins.
+// Night: Auto metered a black sky to grey (IDG_20261217_175000_839, ISO 640 1/59 s: Auto +2.8, the sky blue-grey, where real Gold
+// at night has it black and its lit subjects bright, eval/frontier_cp Night). An Esposizione sweep of that frame on Frontier:
+// -1.3 best (dark sky, full spire), -2 / -2.6 a dim facade, -0.7 and up the sky turns blue. HANDHELD_T 1/30 s, the usual slowest
+// hand-held speed of a 35 mm compact (a choice), gives it -1.6; at the phone's own 1/59 s -2.6 (its ProRAW merges several frames,
+// so its EXIF time understates the light: unverified). The frame's own statistics cannot tell this night from day (its top 2 %
+// would sit at grey; on daylight DNGs +1..+4 EV over it): the light level the EXIF gives can. JPEGs, no EXIF: Auto alone.
+const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 30;
 /** The Esposizione the photo's shot allows the stock's film (see above), or Infinity without its EXIF. */
 function cameraEv() {
   const s = photo.preview.raw?.shot;
