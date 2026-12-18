@@ -502,7 +502,8 @@ async function quietly(fn) {
 // ---------- loupe (lib/loupe.js) ----------
 // Zoomed in past the preview's own pixels, the export's tiles on screen are rendered (renderTile on fullFrame at the export's
 // scale: pixel for pixel the export) and laid over the preview; at most LOUPE_MAX_TILES of them (user's choice, 6), more and
-// the preview stands in. After SLIDER_REST_MS of rest (a pan, a zoom, a render), centre first, one tile at a time: a slider,
+// the preview stands in. After SLIDER_REST_MS of rest (a pan, a zoom, a render), centre first, one tile at a time, the next
+// always from the view as it is then (a pan mid-pass re-aims it): a slider,
 // a render asked for in between or another photo stops the pass. GPU only (the CPU path is not interactive).
 const LOUPE_MAX_TILES = 6;
 const loupe = initLoupe({ layer: $('loupeLayer'), view, stage });
@@ -529,10 +530,12 @@ async function runLoupe() {
   try {
     if (!p.full) status('Lente 1:1: decodifica a piena risoluzione…');
     const frame = await fullFrame(exportScale()), { w, h } = outFrame(frame.w, frame.h);
-    for (const t of loupe.visible(w, h, EXPORT_TILE, LOUPE_MAX_TILES) ?? []) {
-      if (loupe.has(t)) continue;
+    // the next tile from what the screen shows NOW (5.6): a pan or a zoom during the pass moves on to the tiles in view, centre first
+    for (;;) {
       while (rendering && !exporting) await sleep(20);   // a preview render in flight: the engine is shared
       if (photo !== p || loupeBlocked() || loupeKey(ui()) !== key || loupe.key() !== key) break;
+      const t = loupe.visible(w, h, EXPORT_TILE, LOUPE_MAX_TILES)?.find((v) => !loupe.has(v));
+      if (!t) break;
       rendering = true;
       let r;
       try { r = await renderTile(frame, u, t.tx, t.ty, buf); } finally { rendering = false; }
