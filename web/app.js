@@ -301,20 +301,39 @@ const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
 // Auto exposure = engine meter on the thumb, clamped to the Esposizione slider range. AutoSetup is a function of the exposure it
 // ran at (and the stock, the scanner): cached per photo, never touches the sliders.
 
+// The camera's limit (5.4): a film camera can always give the film less light than its meter asks (faster shutter, smaller
+// aperture), but not more than the photo's own shot got: its aperture (the lens) and its shutter time, if not faster than
+// HANDHELD_T. On film at the stock's box speed that light is the raw's x film ISO / phone ISO (same time, same aperture);
+// RAW_GREY_EV turns the raw's level into the film's: Auto's gain over the raw (exposure + baseline) when the phone's own meter is
+// right, the median over the daylight DNGs of the check set (EV100 >= 9.5, 18 frames: -1.9..+2.9, median +0.6; the spread is
+// where the iPhone's meter and the engine's centre-weighted one disagree). Daylight: the limit is 1.5-4 EV over Auto (ISO 32-64
+// vs 200), Auto wins. Night: under it (IDG_20261217_175000_839, ISO 640 1/59 s: 5.4 EV under Auto's +2.8, which lifted a black
+// sky to mid grey). HANDHELD_T: a phone raises ISO before it slows the shutter past ~1/100 s; a film shooter holds 1/60 (the
+// 1/focal-length rule for a 50 mm, a choice, unverified for the user's own habits). JPEGs and raws without EXIF: Auto alone.
+const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 60;
+/** The Esposizione the photo's shot allows the stock's film (see above), or Infinity without its EXIF. */
+function cameraEv() {
+  const s = photo.preview.raw?.shot;
+  if (!s) return Infinity;
+  return Math.log2(filmOf(film).iso / s.iso * Math.max(s.t, HANDHELD_T) / s.t) + RAW_GREY_EV - baselineEv();
+}
+
 function autoSetup(evIn = null) {
   const eng = syncEngine(ui());   // a fresh engine has the library defaults (camera auto-exposure on, no scanner model)
   const { rgb, w, h } = thumbOf(photo.preview);
   const scale = (k) => { for (let i = 0; i < rgb.length; i++) rgb[i] *= k; };
   scale(2 ** baselineEv());
   // Auto keeps its own -2..+2.5 range (the slider's before v3.33, when it became -3..+3): a wider slider must not change what Auto picks.
-  const ev = evIn !== null ? evIn : Math.max(AUTO_EV_MIN, Math.min(AUTO_EV_MAX, Math.round(eng.auto_exposure_ev(rgb.slice(), w, h) * 10) / 10));
-  if (neutralScan()) return { ev, auto: null };   // no scanner AutoSetup: the neutral inversion has its own anchors (v4Anchors)
+  // meterEv: what the meter asks; ev: what the camera gives (cameraEv), down to the slider's end.
+  const meterEv = evIn !== null ? evIn : Math.max(AUTO_EV_MIN, Math.min(AUTO_EV_MAX, Math.round(eng.auto_exposure_ev(rgb.slice(), w, h) * 10) / 10));
+  const ev = evIn !== null ? evIn : Math.max(+$('ev').min, Math.min(meterEv, Math.round(cameraEv() * 10) / 10));
+  if (neutralScan()) return { ev, meterEv, auto: null };   // no scanner AutoSetup: the neutral inversion has its own anchors (v4Anchors)
   scale(2 ** ev);
   // Engine.frontier_auto_setup takes linear RGBA f32 (w*h*4), not RGB.
   const rgba = new Float32Array(w * h * 4);
   for (let i = 0, j = 0; i < w * h * 3; i += 3, j += 4) { rgba[j] = rgb[i]; rgba[j + 1] = rgb[i + 1]; rgba[j + 2] = rgb[i + 2]; rgba[j + 3] = 1; }
   const auto = Array.from(eng.frontier_auto_setup(rgba, w, h));
-  return { ev, auto };
+  return { ev, meterEv, auto };
 }
 
 function hyperSharp(u, region) {
@@ -367,6 +386,8 @@ function hyperPassArray(u) {
 // above -3.4): -1 keeps the old median anchor's brightness on average (the look the user approved), each frame now within its
 // own +-0.6 EV of it. Tried: the meter's grey itself (check cases 6-12 L* darker) and the DNG's grey (18 % after its
 // BaselineExposure; 10-17 L* darker: the phone exposes for the highlights and its renderer lifts the mids).
+// Moved from the meter's exposure (photo.meterEv), not Auto's: a night shot the camera could not expose (cameraEv) prints as thin
+// as its negative, as on the Frontier (5.4).
 const SCENE_GREY = 0.18, MEDIAN_EV = -1.0, GREY_PX = 8;
 /** v4: the inversion anchors of this frame (lib/invert.js), from the engine's negative scan of the metered thumb (no grain,
  * lens, dodge or Temperatura: the frame's own range, the sliders act on top) and of a mid-grey patch at the same exposure. */
@@ -375,7 +396,7 @@ function v4Anchors(ev) {
   const g = 2 ** (ev + baselineEv());
   for (let i = 0; i < rgb.length; i++) rgb[i] *= g;
   const eng = syncEngine(ui(), { noGrain: true }), scan = eng.process(rgb, w, h);
-  const grey = eng.process(new Float32Array(GREY_PX * GREY_PX * 3).fill(SCENE_GREY * 2 ** (ev - (photo.autoEv ?? ev) + MEDIAN_EV)), GREY_PX, GREY_PX).slice(0, 3);
+  const grey = eng.process(new Float32Array(GREY_PX * GREY_PX * 3).fill(SCENE_GREY * 2 ** (ev - (photo.meterEv ?? ev) + MEDIAN_EV)), GREY_PX, GREY_PX).slice(0, 3);
   return invertAnchors(scan, { shared: true, grey });   // the scan is on the stock's grey axis (NARROWBAND)
 }
 const invUniform = (u) => (neutralScan() ? invertUniform(photo.inv, { mshift: u.mshift, yshift: u.yshift, ev: u.nbBright * LAB_D_EV }) : null);
@@ -898,10 +919,10 @@ async function runAuto() {
   // render() returns early while another render / export is in flight: wait first (the engine is shared).
   while (rendering || exporting) await sleep(20);
   const a = autoSetup();
-  photo.autoEv = a.ev; photo.autoCache = a.auto ? { [autoKey(a.ev)]: a.auto } : {}; photo.inv = null;
+  photo.autoEv = a.ev; photo.meterEv = a.meterEv; photo.autoCache = a.auto ? { [autoKey(a.ev)]: a.auto } : {}; photo.inv = null;
   $('ev').value = a.ev;
   syncOutputs();
-  log(`auto: ev ${a.ev}`);
+  log(`auto: ev ${a.ev} (meter ${a.meterEv})`);
   prepareScanner();
   await render();
 }
