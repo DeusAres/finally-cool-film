@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v5.9**: **X-Tra 400 con le sue ombre verdi.** Misurate su scansioni vere di laboratorio (Superia X-Tra 400 contro
+  Ultramax 400, stesse scene, Ikigai Film Lab): le ombre di Superia sono più verdi (a* −3.5), le luci come quelle di Ultramax
+  (niente giallo in più: le luci gialle non risultano dalle scansioni). Da noi X-Tra usciva neutra nelle ombre; ora le ombre
+  profonde virano al verde-oliva su Frontier e Noritsu. Le altre pellicole non cambiano.
 - **v5.8**: **Frontier più fedele al Frontier vero** (stesse negative Color Precision). *Colori pieni*: la compressione del
   gamut in uscita ora vale solo per Nessuno; su Frontier / Noritsu toglieva croma ai colori vivi (sul grafico reale dE00 4.81
   → 4.02). *Scene scure con soggetto illuminato* (palco, notte, sagome su tramonto): il Frontier vero le schiarisce solo a metà

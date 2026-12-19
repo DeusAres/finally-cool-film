@@ -294,6 +294,10 @@ pub struct FrontierModelParams {
     pub setup_lut: bool,
     /// dD'/dDn of R and B beyond the neutralised range.
     pub setup_toe_slope: [f64; 2],
+    /// dD'/dDn of G below the neutralised range (the thin end only; G is the LUT's reference, R / B follow it inside the
+    /// range). 1 = G's native toe (as before 5.9).
+    #[serde(default = "default_one_f64")]
+    pub setup_toe_g: f64,
     /// Film-type LUT neutralises only ramp points within +-this many EV of mid-grey (the density
     /// range of a normal exposure); beyond it the end slopes extrapolate and the toe/shoulder keep
     /// their native layer imbalance.
@@ -373,6 +377,7 @@ impl Default for FrontierModelParams {
             tmin_floor: 0.0005,
             setup_lut: true,
             setup_toe_slope: [1.5, 0.8],
+            setup_toe_g: 1.0,
             setup_neutral_ev: 2.0,
             setup_fit_ev: 4.5,
             setup_fit_steps: 19,

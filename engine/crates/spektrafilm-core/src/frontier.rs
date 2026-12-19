@@ -341,7 +341,10 @@ impl FrontierBase {
                 self.slope[2] * dn[2] + self.offset[2],
             ];
         }
-        [self.lut(0, dn[0]), dn[1], self.lut(2, dn[2])]
+        // G is the reference: below the neutralised range (the thin end, the print's shadows) its slope is setup_toe_g
+        let g0 = self.lut_y[0];
+        let g = if dn[1] < g0 { g0 + self.model.setup_toe_g * (dn[1] - g0) } else { dn[1] };
+        [self.lut(0, dn[0]), g, self.lut(2, dn[2])]
     }
 
     /// Piecewise-linear `Dn_c -> Dn_G` through the ramp points (ends extrapolated with the end slopes).
@@ -1749,6 +1752,26 @@ mod tests {
                 assert!(b >= a - 1e-6, "channel {c} not monotonic at ev {}: {a} -> {b}", evs[i]);
             }
         }
+    }
+
+    /// setup_toe_g: G's setup density moves only below the neutralised range (thin negative), mid grey stays.
+    #[test]
+    fn setup_toe_g_moves_only_the_thin_end_of_g() {
+        let Some(p) = pipeline() else { return };
+        let base = |g: f64| {
+            let mut params = p.params.clone();
+            let m = &mut params.scanner.frontier.model;
+            (m.setup_lut, m.setup_neutral_ev, m.setup_toe_g) = (true, 1.0, g);
+            p.clone().with_params(params).frontier().unwrap().base.clone()
+        };
+        let (b1, b5) = (base(1.0), base(0.5));
+        let mid = [b1.dmin[0] + 0.6, b1.dmin[1] + b1.d_ref, b1.dmin[2] + 0.6];
+        let thin = [b1.dmin[0] + 0.02, b1.dmin[1] + 0.02, b1.dmin[2] + 0.02];
+        let (m1, m5) = (b1.setup_density_of_raw(mid), b5.setup_density_of_raw(mid));
+        assert!((m1[1] - m5[1]).abs() < 1e-12, "mid grey G moved: {m1:?} vs {m5:?}");
+        let (t1, t5) = (b1.setup_density_of_raw(thin), b5.setup_density_of_raw(thin));
+        assert!(t5[1] > t1[1] + 1e-3, "a softer G toe should lift the thin end's G: {t1:?} vs {t5:?}");
+        assert!((t1[0] - t5[0]).abs() < 1e-12 && (t1[2] - t5[2]).abs() < 1e-12, "R / B moved: {t1:?} vs {t5:?}");
     }
 
     #[test]
