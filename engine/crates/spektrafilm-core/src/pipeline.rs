@@ -271,7 +271,7 @@ impl Pipeline {
             return;
         }
         let nb = &p.scanner.narrowband;
-        let development = nb.setup.then(|| (&p.film_render.dir_couplers, p.film_render.density_curve_gamma, &p.io.input_color_space, &p.film_render.halation));
+        let development = nb.setup.then(|| (&p.film_render.dir_couplers, p.film_render.density_curve_gamma, &p.io.input_color_space, &p.film_render.halation, &p.film_render.character));
         let key = serde_json::to_string(&(nb, p.film_render.grain.density_min, p.settings.lut_resolution, development)).unwrap_or_default();
         if self.narrowband.as_ref().is_some_and(|n| n.1 == key) {
             return;
@@ -280,7 +280,7 @@ impl Pipeline {
         let steps = p.settings.lut_resolution as usize;
         let lut = if nb.setup {
             let model = crate::narrowband::setup_model(nb);
-            let base = crate::frontier::FrontierBase::new(&self.film, &model, &self.grey_ramp_cmy(p, &crate::frontier::ramp_evs(&model)));
+            let base = crate::frontier::FrontierBase::new(&self.film, &model, &p.film_render.character, &self.grey_ramp_cmy(p, &crate::frontier::ramp_evs(&model)));
             crate::narrowband::setup_scan_lut(base, dmin, dmax, steps)
         } else {
             crate::narrowband::scan_lut(&self.film, nb, dmin, dmax, steps)
@@ -329,7 +329,7 @@ impl Pipeline {
     /// Film-type setup: fit the sensor/setup on the stock's grey ramp.
     fn build_frontier_base(&self, params: &RuntimeParams) -> crate::frontier::FrontierBase {
         let model = &params.scanner.frontier.model;
-        crate::frontier::FrontierBase::new(&self.film, model, &self.grey_ramp_cmy(params, &crate::frontier::ramp_evs(model)))
+        crate::frontier::FrontierBase::new(&self.film, model, &params.film_render.character, &self.grey_ramp_cmy(params, &crate::frontier::ramp_evs(model)))
     }
 
     /// (Re)build the Frontier state for `self.params`, reusing what the changed
@@ -350,6 +350,7 @@ impl Pipeline {
             p.film_render.density_curve_gamma,
             &p.io.input_color_space,
             &p.film_render.halation,
+            &p.film_render.character,
         ));
         let lut_key = key(&(
             &p.scanner.frontier,

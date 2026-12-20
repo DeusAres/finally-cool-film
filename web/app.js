@@ -28,7 +28,7 @@ import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
-import { FILMS, FILM_DEFAULT, filmOf, labToe, stockParams } from './lib/films.js';
+import { FILMS, FILM_DEFAULT, filmCharacter, filmOf, stockParams } from './lib/films.js';
 import { GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_DIR, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 // Engine default; sets the physical pixel size of the engine's own effects (grain, halation, DIR diffusion) as the frame's
@@ -150,7 +150,7 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
         // debug_contrast_mode 3: the key's contrast is toe-locked below mid grey and free above it (frontier.rs; the look was
         // fitted with it).
         auto: photo.auto, debug_contrast_mode: 3,
-        model: { ...labModel(u, scanner === 'noritsu' ? V4_NORITSU : V4_FRONTIER), ...labToe(film, scanner),
+        model: { ...labModel(u, scanner === 'noritsu' ? V4_NORITSU : V4_FRONTIER),
                  auto: { neutral_sigma: V4_NEUTRAL_SIGMA, ...(scanner === 'noritsu' ? V4_NORITSU_AUTO : V4_AUTO) } },
       },
     },
@@ -167,6 +167,7 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
       // everywhere, visible in the highlights where the shoulder leaves no contrast to hide it (sunlit walls).
       halation: { active: u.halation > 0, halation_amount: u.halation, scatter_spatial_scale: SCATTER_SCALE },
       dir_couplers: V4_DIR,
+      character: filmCharacter(film),   // the stock's own rendering, kept by every scanner (lib/films.js)
     },
   };
 }

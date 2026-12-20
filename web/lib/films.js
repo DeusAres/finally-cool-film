@@ -8,9 +8,12 @@
 // What follows each stock from its profile alone (the engine reads it): spectral sensitivities, density curves, dyes, mask,
 // halation (the profile's antihalation, engine pipeline.rs antihalation_scale), the DIR couplers (spektrafilm's negative set),
 // the grain's density range, and the scanners' film-type setup (Frontier / Noritsu / Nessuno fit their grey axis on the
-// stock's own grey ramp). What does not: the v4 look's measured fits (look.js) were all made on Gold 200 (no reference
-// scans of the others); the scanners and the lab apply to every stock as they are, only the fits of Gold's own profile
-// (V4_STOCK) stay Gold's, and the grain is brought to Gold's (`grain`, below).
+// stock's own grey ramp). That setup also took out each stock's own tint, and the profiles alone (datasheet curves) do not
+// carry the stocks' look as real lab scans show it: until 6.0 the stocks came out near copies of Gold (user 2026-12-20:
+// "nessuna prende mai la sua caratteristica"). Since 6.0 each stock's measured character (`character`, below) is put back
+// after the setup, so every scanner adds its own look on top of the stock's, as a real lab does. The scanners' and the lab's
+// fits (look.js) are Gold's (its character is the reference, none); the fits of Gold's own profile (V4_STOCK) stay Gold's,
+// and the grain is brought to Gold's (`grain`, below).
 import { V4_STOCK } from './look.js';
 
 export const FILM_DEFAULT = 'kodak_gold_200';
@@ -25,14 +28,13 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // 1.24; grain = 1 / that. Per-stock graininess is not modelled: Kodak's Print Grain Index (Portra 400 37, Ultramax 400 46 on
 // their datasheets; the others only from secondary sources, in conflict; Fuji publishes another measure) is not enough for it.
 // iso: the box speed (ISO, as each stock is named), what a film camera's meter is set to: app.js cameraEv.
-// toe (5.9, X-Tra 400 only): the lab scanner's film-type setup below its neutralised range for this stock, [G, R, B] slopes per
-// machine (engine setup_toe_g, setup_toe_slope; every other stock keeps look.js V4_TOE_SLOPE and G's native toe). Measured on
-// real lab scans of the same scenes on Superia X-Tra 400 and Ultramax 400 (Ikigai Film Lab, Noritsu HS-1800, 7 pairs, no
-// correction, eval/V4.md 5.9): Superia's near-neutral shadows are greener, a* -3.5 / -1.4 at L* 5-20 / 20-35 (b* -0.7 / -1.0),
-// highlights as Ultramax's (no yellow there); ours had X-Tra = Ultramax (-0.4 / -0.3). Fitted on 4 test DNGs, X-Tra minus
-// Ultramax: Noritsu 0.75 / 0.9 / 0.8 -> a* -2.7 / -1.4, b* -0.2 / -1.2. The Frontier (no real pair: the same relation
-// assumed) needs a softer G toe for the deep band and cannot reach L* 20-35 (its neutralised range ends lower):
-// 0.55 / 0.9 / 0.8, between the measured 0.5 / 0.9 / 0.85 (a* -3.2, b* +0.9) and 0.6 / 0.9 / 0.8 (-2.2 / -0.3) at L* 5-20.
+// character: the stock's own rendering as real lab scans show it, relative to Gold 200 (engine FilmCharacter: contrast and
+// shadow contrast about mid grey, an interimage matrix on the colour, the grey tint by level), applied where the scanners'
+// film-type channel is, so no scanner (Frontier, Noritsu, Nessuno) neutralises it; Gold's is none (the scanners' fits are on
+// it). Fitted (6.0, eval/V4.md "Stock character") through the app's chain on real scans of the same scenes on both stocks:
+// the Kodaks on the Color Precision chart frames (the same negatives on a Frontier and a Noritsu, -1 / 0 / +1 EV), C200 on
+// Emulsive's 16 Gold 200 / C200 pairs (Noritsu HS-1800), X-Tra on Ikigai's 7 Superia / Ultramax pairs (Noritsu HS-1800), Pro
+// 400H on Richard Photo Lab's Pro 400H / Portra 400 exposure series. Values: FILM_CHARACTER below.
 export const FILMS = [
   { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: 1, iso: 200 },
   { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: 0.82, iso: 400 },
@@ -41,20 +43,35 @@ export const FILMS = [
   { id: 'kodak_portra_800', name: 'Kodak Portra 800', short: 'Portra 800', tag: 'portra800', grain: 0.8, iso: 800 },
   { id: 'kodak_ektar_100', name: 'Kodak Ektar 100', short: 'Ektar 100', tag: 'ektar100', grain: 0.78, iso: 100 },
   { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: 0.7, iso: 200 },
-  { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: 0.65, iso: 400,
-    toe: { frontier: [0.55, 0.9, 0.8], noritsu: [0.75, 0.9, 0.8] } },
+  { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: 0.65, iso: 400 },
   { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: 0.8, iso: 400 },
 ];
 const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
+// The fitted characters (engine FilmCharacter fields; density units). Written from eval/character
+// fit_cp.py (Kodaks) / fit_pairs.py (Fuji), see eval/V4.md.
+const FILM_CHARACTER = {
+  kodak_ultramax_400: { contrast: 0.329, shadow_contrast: 0.115, matrix: [[-0.036, 0.025, 0.011], [0.017, -0.03, 0.013], [-0.029, 0.164, -0.135]],
+    tint_r: [-0.068, -0.068, -0.115, -0.144, -0.144], tint_b: [0.129, 0.129, 0.096, 0.044, 0.044] },
+  kodak_portra_160: { contrast: 0.022, shadow_contrast: -0.039, matrix: [[0.125, -0.256, 0.131], [-0.116, 0.105, 0.011], [-0.066, 0.173, -0.106]],
+    tint_r: [-0.161, -0.161, -0.102, -0.087, -0.087], tint_b: [0.078, 0.078, 0.056, 0.009, 0.009] },
+  kodak_portra_400: { contrast: -0.005, shadow_contrast: -0.134, matrix: [[0.11, -0.186, 0.075], [-0.074, 0.068, 0.006], [-0.059, 0.135, -0.076]],
+    tint_r: [-0.109, -0.109, -0.058, -0.055, -0.055], tint_b: [0.042, 0.042, 0.044, 0.016, 0.016] },
+  kodak_portra_800: { contrast: -0.003, shadow_contrast: -0.057, matrix: [[0.154, -0.185, 0.032], [-0.134, 0.147, -0.012], [-0.096, 0.204, -0.108]],
+    tint_r: [-0.114, -0.114, -0.108, -0.055, -0.055], tint_b: [0.094, 0.094, 0.026, 0.03, 0.03] },
+  kodak_ektar_100: { contrast: 0.039, shadow_contrast: 0.131, matrix: [[0.181, -0.273, 0.092], [-0.046, 0.054, -0.008], [-0.06, 0.239, -0.178]],
+    tint_r: [-0.138, -0.138, -0.075, -0.053, -0.053], tint_b: [0.095, 0.095, 0.025, -0.008, -0.008] },
+  fujifilm_c200: { contrast: -0.13, shadow_contrast: -0.248, matrix: [[0.129, -0.239, 0.11], [-0.088, 0.028, 0.06], [0.019, -0.128, 0.11]],
+    tint_r: [0.006, 0.006, 0.043, 0.081, 0.081], tint_b: [-0.088, -0.088, -0.044, 0, 0] },
+  fujifilm_xtra_400: { contrast: -0.031, shadow_contrast: -0.182, matrix: [[-0.047, -0.286, 0.332], [-0.027, -0.178, 0.206], [-0.035, 0.066, -0.031]],
+    tint_r: [0.021, 0.021, 0.01, 0, 0], tint_b: [0.104, 0.104, 0.06, 0.016, 0.016] },
+  fujifilm_pro_400h: { contrast: -0.03, shadow_contrast: -0.228, matrix: [[0.084, -0.194, 0.111], [-0.1, 0.043, 0.057], [-0.073, 0.093, -0.02]],
+    tint_r: [-0.119, -0.119, -0.09, -0.062, -0.062], tint_b: [0.045, 0.045, 0.051, 0.056, 0.056] },
+};
 
 /** The stock `id` names, or the default one for an unknown / missing id (an old setting, a removed stock). */
 export const filmOf = (id) => BY_ID.get(id) ?? BY_ID.get(FILM_DEFAULT);
-/** The lab scanner's film-type setup toe for stock `id` on `scanner` ('frontier' | 'noritsu'), as engine model keys ({} = the
- * shared V4_TOE_SLOPE, G native). */
-export function labToe(id, scanner) {
-  const t = filmOf(id).toe?.[scanner];
-  return t ? { setup_toe_g: t[0], setup_toe_slope: [t[1], t[2]] } : {};
-}
+/** The stock's character (engine film_render.character; {} = none, Gold 200). */
+export const filmCharacter = (id) => FILM_CHARACTER[filmOf(id).id] ?? {};
 /** The profile's data file, as the engine looks it up (spektrafilm-wasm register_file). */
 export const profilePath = (id) => `profiles/${id}.json`;
 /** Engine overrides set when the engine is built for stock `id` (v4): V4_STOCK is fitted on Gold 200's own profile (look.js:

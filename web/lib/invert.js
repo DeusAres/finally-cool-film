@@ -6,7 +6,7 @@
 //   - shared (the app, `narrowband.setup`): the engine has already put each channel on the stock's grey axis (film-type setup,
 //     engine narrowband.rs: a grey the film recorded is equal in the three channels, base and mask removed), so one black and
 //     one white for the three channels: the frame's thinnest / densest channel (percentiles), nothing clips and the film's
-//     colours stay as it recorded them, less the overall cast read on near-neutral pixels (NEUTRAL_SIGMA);
+//     colours stay as it recorded them, less the overall cast read on near-neutral pixels (look.js V4_NEUTRAL_SIGMA);
 //   - per channel (raw scans of a real negative, eval/gold200: their stock's grey axis is not known): each channel's own black /
 //     white from the frame, so the orange mask and any overall cast go. On a frame with a strong cast this stretches the channel
 //     with the least range: a sunset (IDG_20261022_182651_466) came out with a cyan sky the DNG does not have (v4 until 3.48);
@@ -26,6 +26,7 @@
 // No DOM: shared by the GPU output pass (output.js) and the CPU path (app.js).
 
 import { srgbToLinear as srgbDec, linearToSrgb as srgbEnc } from './color.js';
+import { V4_AUTO, V4_NEUTRAL_SIGMA } from './look.js';
 
 // Choices, not measurements (v4 prototype): black / white percentiles (a few extreme pixels, specular glints, do not set the
 // range; the soft ends below take them), display black (linear, ~L* 3.6: not 0, so the deepest film shadows keep their shape),
@@ -50,11 +51,16 @@ const T_MIN = 1e-6;
 // [XM_MIN, XM_MAX] of the range, or a frame half black / half white puts it on an end and the curve divides by zero.
 const MIN_RANGE = 0.05, XM_MIN = 0.1, XM_MAX = 0.9;
 // Shared scans: the overall cast (light, white balance) is read from near-neutral pixels and taken out, as a lab's colour
-// setup does: each pixel's weight is 1 / (1 + (chroma / NEUTRAL_SIGMA)^2), chroma = its largest |D_c - D_G| (density), so a
-// sunset's saturated sky and clouds barely count while a rock in blue shade, near grey, does. 0.06: the v4 Frontier AutoSetup's
-// (app.js V4_NEUTRAL_SIGMA, same role). Measured: the rock (IDG_20261011_134131_210) read B-G +0.076 / R-G -0.022 and came out
-// blue-violet without it, grey with it as in the DNG; the sunset's cast 0.034 / 0.016 (its sky stays grey-blue, clouds red).
-const NEUTRAL_SIGMA = 0.06;
+// setup does: each pixel's weight is 1 / (1 + (chroma / V4_NEUTRAL_SIGMA)^2), chroma = its largest |D_c - D_G| (density), so a
+// sunset's saturated sky and clouds barely count while a rock in blue shade, near grey, does. The scale is the v4 Frontier
+// AutoSetup's (look.js V4_NEUTRAL_SIGMA, 0.06, same role). Measured: the rock (IDG_20261011_134131_210) read B-G +0.076 /
+// R-G -0.022 and came out blue-violet without it, grey with it as in the DNG; the sunset's cast 0.034 / 0.016 (its sky stays
+// grey-blue, clouds red).
+// 6.0, the stock's own tint (engine FilmCharacter: the scan of a grey is not neutral on a stock other than Gold): the cast read
+// on the frame holds it with the light's. The light's goes in full, as before; of the stock's tint (the `grey` patch's, read at
+// the frame's exposure) only the share a lab's AutoSetup takes out (V4_AUTO.k_col, the real Frontier's colour strength): what is
+// left is the character as the real lab scans show it (the FilmCharacter fits include their AutoSetup), not a neutral grey.
+const STOCK_TINT_KEPT = 1 - V4_AUTO.k_col;
 
 const pct = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))];
 
@@ -75,10 +81,14 @@ export function invertAnchors(scan, { shared = false, grey = null } = {}) {
     const cast = [0, 0, 0];
     let wsum = 0;
     for (let i = 0; i < n; i++) {
-      const r = d[0][i] - d[1][i], b = d[2][i] - d[1][i], w = 1 / (1 + (Math.max(Math.abs(r), Math.abs(b)) / NEUTRAL_SIGMA) ** 2);
+      const r = d[0][i] - d[1][i], b = d[2][i] - d[1][i], w = 1 / (1 + (Math.max(Math.abs(r), Math.abs(b)) / V4_NEUTRAL_SIGMA) ** 2);
       cast[0] += w * r; cast[2] += w * b; wsum += w;
     }
     cast[0] /= wsum; cast[2] /= wsum;
+    if (grey) {
+      const gd = grey.map((v) => -Math.log10(Math.max(T_MIN, srgbDec(v))));
+      cast[0] -= STOCK_TINT_KEPT * (gd[0] - gd[1]); cast[2] -= STOCK_TINT_KEPT * (gd[2] - gd[1]);
+    }
     const dmin = new Float32Array(n), dmax = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const r = d[0][i] - cast[0], g = d[1][i], bl = d[2][i] - cast[2];

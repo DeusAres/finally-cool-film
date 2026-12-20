@@ -46,7 +46,7 @@ use rayon::prelude::*;
 use spektrafilm_math::pchip3d::{PreparedPchip3d, pchip_interp, prepare_pchip_3d};
 use spektrafilm_math::spectral::N_WAVELENGTHS;
 
-use crate::params::{FrontierAutoParams, FrontierModelParams, FrontierParams};
+use crate::params::{CHARACTER_TINT_EV, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams};
 use crate::profile::Profile;
 
 /// Highlights key, as functions of the output level above mid grey (u: 0 = mid grey, 1 = white).
@@ -194,6 +194,21 @@ pub fn band_transmittance(cd: &[[f64; 3]], base: &[f64], weights: &[[f64; 3]], c
     t
 }
 
+/// A `FilmCharacter` tint at `ev` (linear between the `CHARACTER_TINT_EV` knots, held beyond).
+fn tint_at(t: &[f64; 5], ev: f64) -> f64 {
+    let x = &CHARACTER_TINT_EV;
+    if ev <= x[0] {
+        return t[0];
+    }
+    for i in 1..5 {
+        if ev <= x[i] {
+            let f = (ev - x[i - 1]) / (x[i] - x[i - 1]);
+            return t[i - 1] + f * (t[i] - t[i - 1]);
+        }
+    }
+    t[4]
+}
+
 /// Everything that depends on the film and the model constants but not on the
 /// operator keys: sensor, D-min, film-type setup.
 #[derive(Clone, Debug)]
@@ -213,12 +228,14 @@ pub struct FrontierBase {
     /// (film-type LUT); empty = the linear `slope`/`offset` fit.
     lut_x: [Vec<f64>; 3],
     lut_y: Vec<f64>,
+    /// The stock's character, put back on the setup densities (`params::FilmCharacter`).
+    character: FilmCharacter,
 }
 
 impl FrontierBase {
     /// `ramp_cmy[i]` is the developed film density of the grey ramp at
     /// `ramp_evs(model)[i]`.
-    pub fn new(film: &Profile, model: &FrontierModelParams, ramp_cmy: &[[f64; 3]]) -> Self {
+    pub fn new(film: &Profile, model: &FrontierModelParams, character: &FilmCharacter, ramp_cmy: &[[f64; 3]]) -> Self {
         let (cd, base) = film_spectra(film);
         let weights = band_weights(&cd, &base, model.sensor_peak_nm, model.sensor_fwhm_nm);
         let mut b = Self {
@@ -233,9 +250,12 @@ impl FrontierBase {
             d_per_ev: 1.0,
             lut_x: [Vec::new(), Vec::new(), Vec::new()],
             lut_y: Vec::new(),
+            character: character.clone(),
         };
         b.dmin = b.raw_density([0.0; 3]);
         b.fit_setup(ramp_cmy);
+        // the keys' density per EV follows the stock's contrast (an EV of exposure key moves the print as an EV of light)
+        b.d_per_ev *= 1.0 + character.contrast;
         b
     }
 
@@ -332,8 +352,34 @@ impl FrontierBase {
         t
     }
 
-    /// Film-type setup map of normalised densities `Dn` (linear fit or LUT).
+    /// Film-type setup map of normalised densities `Dn` (linear fit or LUT), then the stock's character.
     fn map_setup(&self, dn: [f64; 3]) -> [f64; 3] {
+        let d = self.map_channel(dn);
+        if self.character.is_identity() { d } else { self.apply_character(d) }
+    }
+
+    /// `params::FilmCharacter` on setup densities: contrast about mid grey, interimage on the deviations from neutral, the tint
+    /// by level. `d_per_ev` already carries the contrast (`new`): the level is read on the stock's own ramp.
+    fn apply_character(&self, d: [f64; 3]) -> [f64; 3] {
+        let ch = &self.character;
+        let d = d.map(|v| {
+            let k = 1.0 + ch.contrast + if v < self.d_ref { ch.shadow_contrast } else { 0.0 };
+            self.d_ref + k * (v - self.d_ref)
+        });
+        let mean = (d[0] + d[1] + d[2]) / 3.0;
+        let dev = d.map(|v| v - mean);
+        let mut out = d;
+        for c in 0..3 {
+            out[c] += (0..3).map(|j| ch.matrix[c][j] * dev[j]).sum::<f64>();
+        }
+        let ev = (out[1] - self.d_ref) / self.d_per_ev;
+        out[0] += tint_at(&ch.tint_r, ev);
+        out[2] += tint_at(&ch.tint_b, ev);
+        out
+    }
+
+    /// The setup's per-channel map (linear fit or LUT).
+    fn map_channel(&self, dn: [f64; 3]) -> [f64; 3] {
         if self.lut_y.is_empty() {
             return [
                 self.slope[0] * dn[0] + self.offset[0],
@@ -341,10 +387,8 @@ impl FrontierBase {
                 self.slope[2] * dn[2] + self.offset[2],
             ];
         }
-        // G is the reference: below the neutralised range (the thin end, the print's shadows) its slope is setup_toe_g
-        let g0 = self.lut_y[0];
-        let g = if dn[1] < g0 { g0 + self.model.setup_toe_g * (dn[1] - g0) } else { dn[1] };
-        [self.lut(0, dn[0]), g, self.lut(2, dn[2])]
+        // G is the reference (identity), R and B are mapped onto it
+        [self.lut(0, dn[0]), dn[1], self.lut(2, dn[2])]
     }
 
     /// Piecewise-linear `Dn_c -> Dn_G` through the ramp points (ends extrapolated with the end slopes).
@@ -1502,7 +1546,7 @@ mod tests {
         };
         let key = |m: &crate::params::FrontierModelParams, k: f64| {
             let r = ramp(k);
-            let b = super::FrontierBase::new(&film, m, &r);
+            let b = super::FrontierBase::new(&film, m, &Default::default(), &r);
             (super::auto_setup(&b, &frame(&r), 12, 12)[0] as f64, b.d_per_ev)
         };
         let (gold, slope) = key(&m, 1.0);
@@ -1513,6 +1557,39 @@ mod tests {
         assert!((gold_ref - gold).abs() < 1e-6, "reference = own slope must not move the key: {gold_ref} vs {gold}");
         assert!(steep_own < gold - 0.2, "without a reference the steeper stock should be keyed darker: {steep_own} vs {gold}");
         assert!((steep_ref - gold).abs() < 0.1, "with the reference the keys should agree in EV: {steep_ref} vs {gold}");
+    }
+
+    /// `FilmCharacter`: the interimage matrix leaves a grey alone (zero deviations), the tint moves R / B only and by its level,
+    /// contrast pivots on mid grey; the identity character is the bare setup.
+    #[test]
+    fn character_matrix_spares_greys_tint_follows_level() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/data");
+        let Ok(film) = crate::profile::load_profile_by_name(&dir, "kodak_gold_200") else { return };
+        let m = crate::params::FrontierModelParams::default();
+        let mk = |ch: &crate::params::FilmCharacter| super::FrontierBase::new(&film, &m, ch, &[]);
+        let bare = mk(&Default::default());
+        let grey = |b: &super::FrontierBase, ev: f64| [b.d_ref + ev * b.d_per_ev; 3];
+        let mut ch = crate::params::FilmCharacter::default();
+        ch.matrix = [[0.2, -0.1, -0.1], [-0.1, 0.2, -0.1], [-0.1, -0.1, 0.2]];
+        let b = mk(&ch);
+        let g = grey(&b, 1.0);
+        assert_eq!(b.apply_character(g), g, "the matrix must not move a grey");
+        let c = b.apply_character([g[0] + 0.1, g[1], g[2] - 0.1]);
+        assert!(c[0] > g[0] + 0.1 && c[2] < g[2] - 0.1, "the matrix should push a colour's deviation: {c:?}");
+        ch = Default::default();
+        ch.tint_r = [0.0, 0.0, 0.0, 0.0, 0.1];
+        let b = mk(&ch);
+        let (lo, hi) = (b.apply_character(grey(&b, -1.0)), b.apply_character(grey(&b, 3.0)));
+        assert_eq!(lo, grey(&b, -1.0), "no tint below the knot that carries it");
+        assert!((hi[0] - grey(&b, 3.0)[0] - 0.1).abs() < 1e-12 && hi[1] == grey(&b, 3.0)[1] && hi[2] == grey(&b, 3.0)[2]);
+        ch = Default::default();
+        ch.contrast = 0.2;
+        let b = mk(&ch);
+        assert!((b.d_per_ev - 1.2 * bare.d_per_ev).abs() < 1e-12, "the level is read on the stock's steeper ramp");
+        let mid = [b.d_ref; 3];
+        assert_eq!(b.apply_character(mid), mid, "contrast pivots on mid grey");
+        let up = b.apply_character([b.d_ref + 0.5; 3]);
+        assert!((up[1] - b.d_ref - 0.6).abs() < 1e-12, "contrast 0.2 scales a density step by 1.2: {up:?}");
     }
 
     fn grey_row(evs: &[f64]) -> ImageBuf {
@@ -1754,26 +1831,6 @@ mod tests {
         }
     }
 
-    /// setup_toe_g: G's setup density moves only below the neutralised range (thin negative), mid grey stays.
-    #[test]
-    fn setup_toe_g_moves_only_the_thin_end_of_g() {
-        let Some(p) = pipeline() else { return };
-        let base = |g: f64| {
-            let mut params = p.params.clone();
-            let m = &mut params.scanner.frontier.model;
-            (m.setup_lut, m.setup_neutral_ev, m.setup_toe_g) = (true, 1.0, g);
-            p.clone().with_params(params).frontier().unwrap().base.clone()
-        };
-        let (b1, b5) = (base(1.0), base(0.5));
-        let mid = [b1.dmin[0] + 0.6, b1.dmin[1] + b1.d_ref, b1.dmin[2] + 0.6];
-        let thin = [b1.dmin[0] + 0.02, b1.dmin[1] + 0.02, b1.dmin[2] + 0.02];
-        let (m1, m5) = (b1.setup_density_of_raw(mid), b5.setup_density_of_raw(mid));
-        assert!((m1[1] - m5[1]).abs() < 1e-12, "mid grey G moved: {m1:?} vs {m5:?}");
-        let (t1, t5) = (b1.setup_density_of_raw(thin), b5.setup_density_of_raw(thin));
-        assert!(t5[1] > t1[1] + 1e-3, "a softer G toe should lift the thin end's G: {t1:?} vs {t5:?}");
-        assert!((t1[0] - t5[0]).abs() < 1e-12 && (t1[2] - t5[2]).abs() < 1e-12, "R / B moved: {t1:?} vs {t5:?}");
-    }
-
     #[test]
     fn auto_setup_is_identity_on_neutral_mid_dense_frame() {
         let Some(p) = pipeline() else { return };
@@ -1926,7 +1983,7 @@ mod tests {
         }
         // the narrowband setup scan reads the same cached densities: `raw_density` (a powf per wavelength) to rounding, with its
         // bands and with the Frontier's
-        let nb = super::FrontierBase::new(&p.film, &crate::narrowband::setup_model(&Default::default()), &[]);
+        let nb = super::FrontierBase::new(&p.film, &crate::narrowband::setup_model(&Default::default()), &Default::default(), &[]);
         for b in [&nb, &*p.frontier().unwrap().base] {
             let raw = b.raw_density_nodes(dmin, dmax, steps);
             let err = raw.iter().enumerate().fold(0f64, |m, (idx, r)| {

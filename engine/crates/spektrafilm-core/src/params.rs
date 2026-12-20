@@ -294,10 +294,6 @@ pub struct FrontierModelParams {
     pub setup_lut: bool,
     /// dD'/dDn of R and B beyond the neutralised range.
     pub setup_toe_slope: [f64; 2],
-    /// dD'/dDn of G below the neutralised range (the thin end only; G is the LUT's reference, R / B follow it inside the
-    /// range). 1 = G's native toe (as before 5.9).
-    #[serde(default = "default_one_f64")]
-    pub setup_toe_g: f64,
     /// Film-type LUT neutralises only ramp points within +-this many EV of mid-grey (the density
     /// range of a normal exposure); beyond it the end slopes extrapolate and the toe/shoulder keep
     /// their native layer imbalance.
@@ -377,7 +373,6 @@ impl Default for FrontierModelParams {
             tmin_floor: 0.0005,
             setup_lut: true,
             setup_toe_slope: [1.5, 0.8],
-            setup_toe_g: 1.0,
             setup_neutral_ev: 2.0,
             setup_fit_ev: 4.5,
             setup_fit_steps: 19,
@@ -922,6 +917,38 @@ pub struct FilmRenderingParams {
     pub dir_couplers: DirCouplersParams,
     #[serde(default)]
     pub glare: GlareParams,
+    /// The stock's character as a lab's film-type channel reads it (see [`FilmCharacter`]). Default: none (the reference stock).
+    #[serde(default)]
+    pub character: FilmCharacter,
+}
+
+/// EV about mid grey (along the stock's own grey ramp) of the [`FilmCharacter`] tint knots.
+pub const CHARACTER_TINT_EV: [f64; 5] = [-3.0, -1.5, 0.0, 1.5, 3.0];
+
+/// A stock's character relative to the reference stock (Gold 200), measured on real lab scans of the same scenes on both
+/// stocks. The film-type setup puts every stock's grey ramp on G's axis (it takes out what the datasheet curves and the mask
+/// make of a grey, eval/V4.md); this puts back what the real stock shows there and in colour, so a scanner does not erase it:
+/// applied to the setup densities `D'` (every scanner: Frontier, Noritsu, the narrowband scan), before the keys.
+/// 1. `contrast`: `D' = d_ref + (1 + contrast) (D' - d_ref)` on the three channels (and the density per EV with it), plus
+///    `shadow_contrast` below mid grey (`D' < d_ref`, the print's darker half): a stock steeper in its lower mids.
+/// 2. `matrix`: interimage, `D'_c += sum_j matrix[c][j] (D'_j - mean(D'))`: a grey (equal channels) is untouched.
+/// 3. `tint_r` / `tint_b`: density added to R / B at [`CHARACTER_TINT_EV`] (linear between, held beyond), the position read
+///    on G (`(D'_G - d_ref) / d_per_ev`): + = denser R (cyan) / B (yellow) in the positive's terms: less red / less blue.
+/// All zero = the setup alone (the reference stock, pixel-identical to before).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilmCharacter {
+    pub contrast: f64,
+    pub shadow_contrast: f64,
+    pub matrix: [[f64; 3]; 3],
+    pub tint_r: [f64; 5],
+    pub tint_b: [f64; 5],
+}
+
+impl FilmCharacter {
+    pub fn is_identity(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Default for FilmRenderingParams {
@@ -936,6 +963,7 @@ impl Default for FilmRenderingParams {
             halation: HalationParams::default(),
             dir_couplers: DirCouplersParams::default(),
             glare: GlareParams::default(),
+            character: FilmCharacter::default(),
         }
     }
 }
