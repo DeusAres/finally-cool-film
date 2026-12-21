@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v6.0**: **Ogni pellicola con il suo carattere.** Prima lo scanner (Frontier, Noritsu e Nessuno) riportava ogni pellicola
+  sullo stesso grigio: dominante, contrasto e resa erano quasi uguali per tutte. Ora ognuna ha la sua dominante in ombre,
+  mezzitoni e luci, il suo contrasto e la sua resa dei colori, misurati su scansioni vere di laboratorio (Kodak: stesse
+  negative su Frontier e Noritsu; Fuji: coppie di foto della stessa scena). Lo scanner aggiunge il suo occhio sopra, non lo
+  cancella. Le Portra ed Ektar più fredde e ciano nelle ombre, Ultramax più contrastata e satura, X-Tra con ombre verdi e
+  cieli lavanda, C200 con luci rosate. Su Nessuno la dominante si vede piena. Gold 200 non cambia.
 - **v5.9**: **X-Tra 400 con le sue ombre verdi.** Misurate su scansioni vere di laboratorio (Superia X-Tra 400 contro
   Ultramax 400, stesse scene, Ikigai Film Lab): le ombre di Superia sono più verdi (a* −3.5), le luci come quelle di Ultramax
   (niente giallo in più: le luci gialle non risultano dalle scansioni). Da noi X-Tra usciva neutra nelle ombre; ora le ombre
