@@ -391,16 +391,6 @@ pub fn morph_density_curves(
 #[cfg(test)]
 mod parity_tests {
     use super::*;
-    use std::path::{Path, PathBuf};
-
-    fn data_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("data")
-    }
 
     /// s023 print-curve morph regression guard. Morphed density curves for the
     /// kodak_portra_endura fitted model are cross-checked against a faithful
@@ -409,7 +399,7 @@ mod parity_tests {
     /// developer-exhaustion offset solve.
     #[test]
     fn morph_matches_python_reference() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
         let model = print.data.density_curves_model.as_ref().unwrap();
         let log_exposure = print.log_exposure_f64();
@@ -495,7 +485,7 @@ mod parity_tests {
     /// defaults except `active`).
     #[test]
     fn morph_identity_reproduces_model() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
         let model = print.data.density_curves_model.as_ref().unwrap();
         let log_exposure = print.log_exposure_f64();

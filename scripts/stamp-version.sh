@@ -19,7 +19,6 @@ case "$v" in dbg-*) label="$label debug" ;; esac
 sed -i "s#'__BUILD__'#'$label · $when'#" "$dir/app.js"
 sed -i "s#'__BUILD_ID__'#'$v'#" "$dir/app.js"
 printf '%s\n' "$v" > "$dir/version.txt"   # read by app.js checkUpdate (no-store) to reload on a new deploy
-sed -i "s#new Worker('export-worker.js')#new Worker('export-worker.js?v=$v')#" "$dir/app.js"
 sed -i "s#importScripts('vendor/jpegli_wasm2.js')#importScripts('vendor/jpegli_wasm2.js?v=$v')#" "$dir/export-worker.js"
 sed -i "s#new URL('spektrafilm_wasm_bg.wasm', import.meta.url)#new URL('spektrafilm_wasm_bg.wasm?v=$v', import.meta.url)#" "$dir/pkg/spektrafilm_wasm.js"
 # Offline (web/sw.js): its version and precache list, the deployed app as the pages request it: every script but the bench /
@@ -37,4 +36,6 @@ for f in "$dir/app.js" "$dir/export-worker.js" "$dir/pkg/spektrafilm_wasm.js" "$
 done
 grep -q "__BUILD__\|__BUILD_ID__" "$dir/app.js" && { echo "stamp-version: build label not stamped" >&2; exit 1; }
 grep -q "__BUILD_ID__\|__PRECACHE__" "$dir/sw.js" && { echo "stamp-version: sw.js not stamped" >&2; exit 1; }
+# Workers take their query from the module that starts them (new URL(import.meta.url).search): a bare name would go unstamped.
+grep -rnE "new Worker\('" "$dir" --include='*.js' --exclude-dir=vendor && { echo "stamp-version: worker started without the version query" >&2; exit 1; }
 echo "stamped $v ($when)"

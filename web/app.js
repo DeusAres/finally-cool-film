@@ -186,9 +186,15 @@ function renderParamsJson(u, noGrain = false, tileMm = 0, region = null, filmCac
 // The engine's output gamut compression stays off (renderParams). Also at construction: the engine would otherwise build its
 // default compressor's table first (~0.55 s of desktop wasm, once per session), which the first update then drops.
 const NO_GAMUT = { algorithm: 'off' };
+/** Give the engine up (another photo, stock or scanner builds a new one). After a panic it is still borrowed and free() throws:
+ * it is left where it is, a reload clears it. */
+function dropEngine() {
+  if (!enginePanicked) engine?.free();
+  engine = null;
+}
 function syncEngine(u, { noGrain = false, tileMm = 0, region = null, filmCache = !tileMm } = {}) {
   // another stock chosen while a photo loaded (setFilm leaves the loading photo's engine to it): its own engine
-  if (engine && engineFilm !== film) { if (!enginePanicked) engine.free(); engine = null; }
+  if (engine && engineFilm !== film) dropEngine();
   if (!engine) {
     engine = new sf.Engine(film, PAPER, JSON.stringify(deepMerge(BASE_PARAMS, inputParams(photo.preview.p3), stockParams(film),
       { io: { output_gamut_compress: NO_GAMUT } })));
@@ -872,7 +878,7 @@ async function loadPhoto(file) {
         uploadFrame(preview.data, preview.w, preview.h);
       }
     }
-    engine?.free(); engine = null;   // the input colour space is fixed at construction
+    dropEngine();   // the input colour space is fixed at construction
     showPreview();
     await runAuto();
     if (my !== loadSeq) return;   // a newer pick is decoding: its load enables the buttons
@@ -908,7 +914,7 @@ async function adoptPhoto(p) {
     if (my !== loadSeq) return false;
     photo = p;
     if (gpu) { if (p.preview.raw) uploadRaw(previewSlot, p.preview.raw); else uploadFrame(p.preview.data, p.preview.w, p.preview.h); }
-    engine?.free(); engine = null;
+    dropEngine();
     rotPending = 0;   // the turn is the photo's (photo.rot)
     showPreview();
     photoUsable();
@@ -918,7 +924,6 @@ async function adoptPhoto(p) {
   }
 }
 
-/** Canvas, dust layer, 'before' image and fit for the current photo.preview (new photo or a turn). */
 /** The canvas at the output frame's size (the preview cropped as rendered now), fitted to the screen. */
 function sizeView() {
   const { w, h } = outFrame(photo.preview.w, photo.preview.h);
@@ -928,6 +933,7 @@ function sizeView() {
   drawOverlays();
   fitToScreen();
 }
+/** Canvas, dust layer, 'before' image and fit for the current photo.preview (new photo or a turn). */
 function showPreview() {
   frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
   loupe.sync(null); dropFullFrame();   // and its full-resolution frame and tiles
@@ -1052,14 +1058,17 @@ async function switchEngine(change) {
     while (rendering || exporting) await sleep(20);   // the engine is shared
     change();
     if (!photo || loadingPhoto) return;   // a photo still loading measures for them in its own runAuto (syncEngine: the stock)
-    if (!enginePanicked) engine?.free();   // after a panic the engine is still borrowed: free() throws (leave it, a reload clears it)
-    engine = null;
+    dropEngine();
     prepareScanner();
   } finally { engineBusy--; }
   render();
 }
 const setScanner = (s) => switchEngine(() => showScanner(s));
-for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener('click', () => { if (b.dataset.scanner !== scanner) setScanner(b.dataset.scanner); });
+for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener('click', async () => {
+  if (b.dataset.scanner === scanner) return;
+  await setScanner(b.dataset.scanner);   // waits for a render in flight: UI 2's undo step only once it is applied
+  ui2?.edited?.();
+});
 showScanner(scanner);
 
 // ---------- film stock (Base > Pellicola; lib/films.js) ----------
@@ -1374,7 +1383,8 @@ DESK.addEventListener('change', desk);
   });
 }
 $('newPhoto').addEventListener('click', () => $('pick').click());
-$('auto').addEventListener('click', () => runAuto().catch((e) => { log('auto error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e)); }));
+// UI 2's undo step once measured (it waits for a render in flight), and its Esposizione slider at the new value
+$('auto').addEventListener('click', () => runAuto().then(() => { ui2?.redraw(); ui2?.edited(); }).catch((e) => { log('auto error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e)); }));
 let engineBusy = 0;   // a stock / scanner switch in progress (switchEngine): an export or a turn waits for it
 // Azzera impostazioni (File): every slider to its zero / off position, whatever its default (Qualità JPEG, the switches, rotation
 // and the photo's Auto stay as they are).

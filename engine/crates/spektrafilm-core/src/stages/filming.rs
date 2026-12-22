@@ -840,7 +840,7 @@ mod tests {
             eprintln!("no GPU adapter available; skipping");
             return;
         };
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().join("data");
+        let dir = crate::test_data_dir();
         let pipeline = |layer_blur_fast: [f32; 3]| {
             let film = crate::profile::load_profile_by_name(&dir, "kodak_gold_200").unwrap();
             let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
@@ -883,7 +883,7 @@ mod tests {
             eprintln!("no GPU adapter available; skipping");
             return;
         };
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().join("data");
+        let dir = crate::test_data_dir();
         let pipeline = |fast_k: f32, fast_od_share: f32, grain_gain_dense: f32| {
             let film = crate::profile::load_profile_by_name(&dir, "kodak_gold_200").unwrap();
             let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();

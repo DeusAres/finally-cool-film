@@ -4,20 +4,10 @@ mod tests {
     use crate::profile;
     use crate::spectral_service;
     use spektrafilm_math::spectral;
-    use std::path::Path;
-
-    fn data_dir() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("data")
-    }
 
     #[test]
     fn compare_with_python_gray_card() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
 
         // 18% gray in linear sRGB
@@ -131,7 +121,7 @@ mod tests {
         eprintln!("Python raw: [1.000358, 0.999962, 1.000368]");
 
         // Step 5: Full midgray chain for exposure factor comparison
-        let spectra_lut = crate::spectral_service::load_spectra_lut(&data_dir()).unwrap();
+        let spectra_lut = crate::spectral_service::load_spectra_lut(&crate::test_data_dir()).unwrap();
         let tc_lut_unnorm = crate::spectral_service::compute_tc_lut(&spectra_lut, &sensitivity);
         // Normalize by green at gray tc
         let lut_x_g = tc.0 * (tc_lut_unnorm.size - 1) as f64;
@@ -187,7 +177,7 @@ mod tests {
         }
 
         // Exposure factor (f64 sensitivity + illuminant, nan_to_num semantics)
-        let print = profile::load_profile_by_name(&data_dir(), "kodak_portra_endura").unwrap();
+        let print = profile::load_profile_by_name(&crate::test_data_dir(), "kodak_portra_endura").unwrap();
         let print_sens: Vec<[f64; 3]> = print
             .log_sensitivity_f64()
             .iter()
@@ -216,7 +206,7 @@ mod tests {
         use spektrafilm_math::precision::from_f64;
         use spektrafilm_math::spectral::{ILLUMINANT_D55, build_rgb_to_adapted_xyz};
 
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let log_sens = film.log_sensitivity_f64();
         let sensitivity: Vec<[f64; 3]> = log_sens
@@ -313,7 +303,7 @@ mod tests {
         use spektrafilm_math::image::ImageBuf;
         use spektrafilm_math::precision::from_f64;
 
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
 

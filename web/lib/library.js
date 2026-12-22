@@ -277,7 +277,7 @@ export function initLibrary(api) {
     if (!ok || my !== openSeq) return false;
     e.state = api.snapshot();
     api.setHistory(e.hist || null);
-    shown = e;
+    shown = e; e.unreadable = false;
     paint(e); save(e);
     if (view === 'dev') aheadOf(e);
     return true;
@@ -327,12 +327,15 @@ export function initLibrary(api) {
   function bgSoon() { clearTimeout(bgTimer); bgTimer = setTimeout(bg, 400); }
   async function bg() {
     if (bgRunning || busyBatch || view !== 'lib') return;
-    const e = entries.find((x) => x.inView && !offline(x) && (x.patch || x.stale));
+    const e = entries.find((x) => x.inView && !offline(x) && (x.patch || x.stale) && !x.unreadable);
     if (!e) return;
     bgRunning = true;
     try {
       e.stale = false;
-      if (await open(e)) await waitLook(e);
+      // a photo that cannot be decoded keeps its patch: without the mark it was the first one in view again, decoded for ever.
+      // `seq`: this open's own number; a later one means a newer open replaced it, not a failure.
+      const seq = openSeq + (opening?.e === e ? 0 : 1);
+      if (await open(e)) await waitLook(e); else if (openSeq === seq) e.unreadable = true;
     } finally { bgRunning = false; bgSoon(); }
   }
   // the look thumbnail lands ~300 ms after the render (rendered): wait for it, at most a few seconds
@@ -389,7 +392,7 @@ export function initLibrary(api) {
     let ok = 0, n = 0, zip = null, part = 0, single = null;
     // split: this ZIP is full and more may follow, so it and the next are numbered parts
     const flush = (split) => {
-      if (zip?.count()) api.download(zip.blob(), `gold200_${stamp}${split || part > 1 ? `_parte${part}` : ''}.zip`);
+      if (zip?.count()) api.download(zip.blob(), `finally-cool-film_${stamp}${split || part > 1 ? `_parte${part}` : ''}.zip`);
       zip = null;
     };
     try {
@@ -549,7 +552,7 @@ export function initLibrary(api) {
     for (const f of [...files].filter((_, i) => ok[i])) {
       const key = keyOf(f), e = byKey.get(key);
       if (!e) fresh.push({ f, key });
-      else if (!e.file) { e.file = f; if (dir !== null) e.dir = dir; back++; paint(e); if (!e.look) { queue.add(e); pump(); } }
+      else if (!e.file) { e.file = f; e.unreadable = false; if (dir !== null) e.dir = dir; back++; paint(e); if (!e.look) { queue.add(e); pump(); } }
     }
     if (back) toast(`${back} foto ricollegate all'indice`);
     if (!fresh.length) { if (!back && files.length) toast('Nessuna foto nuova'); if (back && view === 'lib') drawGrid(); return; }

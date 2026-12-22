@@ -6,6 +6,23 @@
 
 ## Risolti
 
+- **Encoder JPEG vecchio dopo un aggiornamento** (v6.1; dalla 4.45). `stamp-version.sh` cercava `new Worker('export-worker.js')`
+  in `app.js`, ma il worker era passato in `lib/encoder.js`: online partiva senza `?v=`, quindi il browser poteva usare quello in
+  cache della versione prima. Ora prende il `?v=` del modulo che lo avvia, come gli altri worker; un worker senza `?v=` ferma il
+  deploy.
+
+- **Annulla toglieva due modifiche insieme** (v6.1). Il cambio di scanner e Auto aspettano il render in corso, ma il passo di
+  annulla si salvava dopo un tempo fisso (60 / 400 ms): con un render lento finiva nella modifica dopo o si univa a quella prima.
+  Ora si salva quando la modifica è applicata.
+
+- **Libreria: una foto illeggibile decodificata all'infinito** (v6.1). Con un preset in attesa, il look in background la riprovava
+  senza sosta (44 volte in 23 s) e le altre foto restavano senza anteprima. Ora si prova una volta; aprirla a mano riprova.
+
+- **Dopo un errore grave del motore la foto successiva non si esportava** (v6.1). Aprire un'altra foto chiamava `free()` sul motore
+  bloccato, che dava errore. Un solo punto lascia ora il motore (`dropEngine`, `app.js`).
+
+- **Zip della Libreria sempre `gold200_…`** (v6.1), anche con altre pellicole. Ora `finally-cool-film_…`.
+
 - **Striscia in alto sulle foto raw orizzontali** (v3.18). Più `writeTexture` in coda sulla stessa texture: a volte la
   prima striscia riceveva i dati della seconda (5 casi su 6 con l'ORF orizzontale in Chromium/SwiftShader). Ora
   `set_frame_rows` / `set_frame_rows_f16` fanno `queue.submit` dopo ogni striscia: 6/6 corretti, DNG, rotazione ed

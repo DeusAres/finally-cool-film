@@ -10,20 +10,10 @@ mod integration_tests {
     use crate::profile;
     use spektrafilm_math::image::ImageBuf;
     use spektrafilm_math::precision::{Scalar, from_f64};
-    use std::path::Path;
-
-    fn data_dir() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("data")
-    }
 
     #[test]
     fn test_full_pipeline_portra_400_to_endura() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
 
@@ -57,7 +47,7 @@ mod integration_tests {
 
     #[test]
     fn test_full_pipeline_with_spectral_lut() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
 
@@ -102,7 +92,7 @@ mod integration_tests {
     /// spatial effects off and linear sRGB in/out.
     #[test]
     fn full_chain_matches_python_0_3_4_defaults() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
 
@@ -191,7 +181,7 @@ mod integration_tests {
 
     #[test]
     fn test_film_scan_pipeline() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = film.clone();
 
@@ -215,8 +205,12 @@ mod integration_tests {
 
     #[test]
     fn positive_slide_film_scan_stays_photographic() {
-        let dir = data_dir();
-        let film = profile::load_profile_by_name(&dir, "kodak_ektachrome_100").unwrap();
+        let dir = crate::test_data_dir();
+        // the slides' profiles are not in web/data (films.js: a positive is not inverted, the scanners read negatives)
+        let Ok(film) = profile::load_profile_by_name(&dir, "kodak_ektachrome_100") else {
+            eprintln!("Skipping test: no kodak_ektachrome_100 profile in {}", dir.display());
+            return;
+        };
         let print = film.clone();
 
         let mut params = RuntimeParams::default();
@@ -290,16 +284,10 @@ mod debug_tests {
     use crate::stages;
     use spektrafilm_math::image::ImageBuf;
     use spektrafilm_math::precision::from_f64;
-    use std::path::Path;
 
     #[test]
     fn debug_pipeline_values() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("data");
+        let dir = crate::test_data_dir();
         let film = profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
 

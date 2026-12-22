@@ -542,16 +542,6 @@ pub fn apply(m: &[[f64; 3]; 3], rgb: [f64; 3]) -> [f64; 3] {
 #[cfg(test)]
 mod parity_tests {
     use super::*;
-    use std::path::{Path, PathBuf};
-
-    fn data_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("data")
-    }
 
     fn sensitivity(film: &crate::profile::Profile) -> Vec<[f64; 3]> {
         film.log_sensitivity_f64()
@@ -575,7 +565,7 @@ mod parity_tests {
     /// sRGB case must also go through `film_matrix`, not the bare `core`.
     #[test]
     fn mallett_rgb_to_raw_matches_python() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let sens = sensitivity(&film);
         let illu = &spektrafilm_math::spectral::ILLUMINANT_D55_F64;
@@ -651,7 +641,7 @@ mod parity_tests {
         use spektrafilm_math::image::ImageBuf;
         use spektrafilm_math::precision::from_f64;
 
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
         let mut params = crate::params::RuntimeParams::default();
@@ -688,7 +678,7 @@ mod parity_tests {
             return;
         };
 
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
         let mut params = crate::params::RuntimeParams::default();
@@ -743,7 +733,7 @@ mod parity_tests {
     /// An unknown upsampler method is rejected at calibration (mirrors upstream).
     #[test]
     fn unknown_rgb_to_raw_method_errors() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
         let mut params = crate::params::RuntimeParams::default();

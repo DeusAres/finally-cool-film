@@ -17,7 +17,8 @@ let encoder = null, encoderReady = null, encoderError = null, encoderDone = null
 /** A fresh worker (the old one terminated). */
 export function startEncoder() {
   encoder?.terminate();
-  const w = encoder = new Worker('export-worker.js');
+  // the worker URL carries the page's cache-busting query (scripts/stamp-version.sh stamps this module's import)
+  const w = encoder = new Worker(new URL('../export-worker.js' + new URL(import.meta.url).search, import.meta.url));
   let ready;
   encoderReady = new Promise((r) => { ready = r; });
   w.onmessage = ({ data }) => {

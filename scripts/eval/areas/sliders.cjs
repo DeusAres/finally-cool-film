@@ -86,7 +86,9 @@ const METRICS = () => {
     let m = await page.evaluate(METRICS);
     for (;;) { await page.waitForTimeout(2000); const n = await page.evaluate(METRICS); if (JSON.stringify(n) === JSON.stringify(m)) return n; m = n; }
   };
-  const scan = async (s) => { await page.evaluate((b) => document.getElementById(b).click(), s === 'none' ? 'scanNone' : 'scanFrontier'); await page.waitForTimeout(500); await settle(); };
+  // the switch's own render awaited, as in `set`: on a loaded machine it came after a fixed wait, and the first slider's 'before' was
+  // the last scanner's image (nbBright 6.8 -> 15.2 L*)
+  const scan = async (s) => { await page.evaluate((b) => document.getElementById(b).click(), s === 'none' ? 'scanNone' : 'scanFrontier'); await page.waitForFunction((n) => window.__n > n, seen, { timeout: 900000 }); await settle(); };
   const got = {}; let cur = null;
   for (const [id, v, s, m] of DIRECTION) {
     if (s !== cur) { await scan(s); cur = s; }

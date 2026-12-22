@@ -521,16 +521,6 @@ fn erf(x: f64) -> f64 {
 #[cfg(test)]
 mod parity_tests {
     use crate::pipeline::Pipeline;
-    use std::path::{Path, PathBuf};
-
-    fn data_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("data")
-    }
 
     /// Enlarger preflash regression guard. The constant preflash raw vector is
     /// the film base density lit by the preflash-filtered illuminant, integrated
@@ -543,7 +533,7 @@ mod parity_tests {
     /// not part of the comparison).
     #[test]
     fn preflash_raw_matches_python_reference() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
 
@@ -571,7 +561,7 @@ mod parity_tests {
     /// Preflash is inert by default — `preflash_exposure == 0` yields no exposure.
     #[test]
     fn preflash_off_is_zero() {
-        let dir = data_dir();
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_portra_400").unwrap();
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
 

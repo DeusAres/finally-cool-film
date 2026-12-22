@@ -348,7 +348,7 @@ export function initUI2(api) {
   function wireOne(t, id, chip) {
     if (!t) return;
     const q = (s) => t.querySelector(s);
-    t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { $(b.dataset.scan).click(); haptic(); setTimeout(() => { draw(false); commit(); }, 60); });
+    t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { $(b.dataset.scan).click(); haptic(); });   // the app applies it and commits the undo step (app.js), as for a stock
     // a stock: the app applies it (its profile may need a fetch) and commits the undo step itself (app.js setFilm)
     t.querySelectorAll('[data-film]').forEach((b) => b.onclick = () => {
       const sel = $('stock');
@@ -383,7 +383,7 @@ export function initUI2(api) {
     onThumbDoubleTap(r, reset);
     t.classList.toggle('mod', modified(id));
     const a = q('.u2auto');
-    if (a) a.onclick = async () => { $('auto').click(); haptic(); setTimeout(() => { draw(false); commit(); }, 400); };
+    if (a) a.onclick = () => { $('auto').click(); haptic(); };   // the app redraws and commits once it has measured
   }
 
   // draw the current group; `dir` -1 / +1 slides that way, 0 fades
@@ -646,7 +646,7 @@ export function initUI2(api) {
     rendered(img, look) { mascot.update(img, look); },
     // an edit made outside UI 2's own controls (the 90° turns, app.js): the strip follows, undo / redo gets it
     edited() { commit(); refreshTransformChips(); },
-    // a control changed back by the app without an edit (a stock whose profile could not be fetched)
+    // a control the app changed itself (Auto's exposure, a stock whose profile could not be fetched)
     redraw() { draw(false); },
   };
 }

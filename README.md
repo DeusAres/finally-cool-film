@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v6.1**: **Correzioni.** Nessun cambio d'immagine. Annulla non toglie più due modifiche insieme quando cambi scanner o tocchi
+  Auto durante un render; in Libreria una foto illeggibile non blocca più le anteprime delle altre; dopo un errore del motore la
+  foto successiva si apre e si esporta; l'encoder JPEG segue la versione pubblicata; lo zip della Libreria si chiama
+  `finally-cool-film_…`. Dettagli in `BUGS.md`.
 - **v6.0**: **Ogni pellicola con il suo carattere.** Prima lo scanner (Frontier, Noritsu e Nessuno) riportava ogni pellicola
   sullo stesso grigio: dominante, contrasto e resa erano quasi uguali per tutte. Ora ognuna ha la sua dominante in ombre,
   mezzitoni e luci, il suo contrasto e la sua resa dei colori, misurati su scansioni vere di laboratorio (Kodak: stesse

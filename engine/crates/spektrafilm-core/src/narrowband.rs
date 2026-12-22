@@ -71,7 +71,7 @@ mod tests {
     use crate::pipeline::Pipeline;
 
     fn pipeline(setup: bool) -> Option<Pipeline> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/data");
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_gold_200").ok()?;
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").ok()?;
         let mut p = RuntimeParams::default();

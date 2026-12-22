@@ -1503,7 +1503,7 @@ mod tests {
 
     /// Gold 200, frontier scan of the negative; `None` if the web data is absent.
     fn pipeline() -> Option<Pipeline> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/data");
+        let dir = crate::test_data_dir();
         let film = crate::profile::load_profile_by_name(&dir, "kodak_gold_200").ok()?;
         let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").ok()?;
         let mut p = RuntimeParams::default();
@@ -1533,7 +1533,7 @@ mod tests {
     /// key is the unset one.
     #[test]
     fn auto_key_in_ev_is_slope_invariant_with_a_reference() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/data");
+        let dir = crate::test_data_dir();
         let Ok(film) = crate::profile::load_profile_by_name(&dir, "kodak_gold_200") else { return };
         let mut m = crate::params::FrontierModelParams::default();
         (m.auto.highlight_weight, m.auto.strength, m.auto.k_den) = (0.6, 1.0, 1.0);
@@ -1563,7 +1563,7 @@ mod tests {
     /// contrast pivots on mid grey; the identity character is the bare setup.
     #[test]
     fn character_matrix_spares_greys_tint_follows_level() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/data");
+        let dir = crate::test_data_dir();
         let Ok(film) = crate::profile::load_profile_by_name(&dir, "kodak_gold_200") else { return };
         let m = crate::params::FrontierModelParams::default();
         let mk = |ch: &crate::params::FilmCharacter| super::FrontierBase::new(&film, &m, ch, &[]);
@@ -1998,7 +1998,7 @@ mod tests {
     #[test]
     fn frontier_update_matches_fresh_engine_with_halation() {
         let Some(p) = pipeline() else { return };
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/data");
+        let dir = crate::test_data_dir();
         let mut params = p.params.clone();
         params.film_render.halation.active = true;
         params.film_render.halation.boost_ev = 1.0;
