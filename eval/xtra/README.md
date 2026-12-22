@@ -17,4 +17,7 @@ Do not deploy before the characters and the scanners are refitted on them. Scrip
 - Second round (char_none.json now holds this one; the lines above are the first round's): fitted on six scenes (+ dusk, alley, statue):
   -3.2/+5.1 -3.2/+3.5 -1.5/+0.7 +0.3/+0.7 +1.4/+1.0; held out (three other photos): -1.9/+0.3 -2.6/+0.1 -1.0/+0.2 +0.5/+1.6 +1.0/+1.9.
   Open: the deep shadows' warmth is still short on the held-out photos.
-- Lead, not read yet: a Superia 400 camera-scan NEF in the public repo TriX93/Rodinal-Studio.
+- Not usable: the "DSC_4823_Superia400.NEF" of TriX93/Rodinal-Studio is a generated JPEG (Google C2PA signature; its lights are bright
+  on the "negative"), no film in it.
+- Real camera raw of a sibling stock (Superia Premium 400, one autumn scene, white light, CC BY-NC-SA: measured only, not in the repo):
+  discuss.pixls.us/t/38713. Inverted plainly its shadows are neutral to cool.
