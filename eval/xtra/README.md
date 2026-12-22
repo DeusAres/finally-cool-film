@@ -1,7 +1,7 @@
 # X-Tra 400 rebuilt from its data sheet (work in progress, NOT released)
 
 State: X-Tra has new density curves and character (films.js: one tint for Frontier and Noritsu, one for Nessuno); C200 is back to its
-6.2 profile (its new curves were only the fits' reference: build.py). Not deployed: look to be judged, check.py to be run. Scripts: as run in a scratch folder (paths to adapt).
+6.2 profile (its new curves were only the fits' reference: build.py). Not deployed: look to be judged; check.py --auto passes. Scripts: as run in a scratch folder (paths to adapt).
 - Sources: Fujifilm AF3-0217E (X-Tra 400, 2006), AF3-151E (its earlier version), AF3-0249E (C200): not in the repo.
 - Defect: the upstream curves did not give the sheet's Status M densities: X-Tra 1.8 log H below 0 reads blue 0.37 over base, sheet
   0.69; blue gamma 0.78 vs 0.70. The dye and mask spectra match. Status M weights (sm.py) are from memory of ISO 5-3: to verify.
@@ -24,3 +24,7 @@ State: X-Tra has new density curves and character (films.js: one tint for Fronti
 - Scanners (scanfit.py -> char_scan.json): one tint for both, fitted on X-Tra - Gold per scanner (chart X-Tra - C200 + pairs C200 - Gold);
   contrast and matrix from fit_cp.py against the new C200. Nessuno's tint there loses the stock (shadows a* 0..+1.7, real ~-3): the
   same density tint shows ~3x as strongly on Nessuno.
+- That chart fit was too green on photos (Frontier L* 35-50 a* -6.5, real -3.6; Noritsu 50-65 -4.3, real +1.5), so the scanners' tint is
+  fitted on photos too (tune3.py: rock, sea, alley, statue; char_scan.json now holds it). Held out (three other photos), Frontier
+  -2.1/+3.1 -3.5/+3.9 -1.7/+3.7 +1.5/+1.6 +2.7/+0.3 (real -3.6/+6.6 -5.2/+4.1 -3.6/+1.8 -0.6/+1.5 +1.2/+1.9), Noritsu -1.6/+6.7 -4.4/+5.2
+  -3.0/+2.8 +1.8/-3.1 +3.0/-2.8 (real -3.0/+9.9 -3.0/+2.9 -1.4/-0.9 +1.5/-2.7 +3.1/-2.4).
