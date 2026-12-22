@@ -63,16 +63,22 @@ const FILM_CHARACTER = {
     tint_r: [-0.099, -0.099, -0.018, -0.015, -0.015], tint_b: [0.07, 0.07, 0.026, -0.013, -0.013] },
   fujifilm_c200: { contrast: -0.146, shadow_contrast: -0.061, matrix: [[0.124, -0.227, 0.103], [-0.036, -0.026, 0.062], [0.057, -0.115, 0.058]],
     tint_r: [-0.022, -0.022, -0.009, 0.006, 0.006], tint_b: [-0.055, -0.055, -0.02, 0.014, 0.014] },
-  fujifilm_xtra_400: { contrast: -0.185, shadow_contrast: -0.091, matrix: [[0.143, -0.269, 0.126], [-0.072, -0.03, 0.102], [0.029, -0.098, 0.069]],
-    tint_r: [-0.026, -0.026, -0.014, 0.007, 0.007], tint_b: [-0.095, -0.095, 0.004, -0.013, -0.013] },
+  fujifilm_xtra_400: { contrast: -0.192, shadow_contrast: -0.031, matrix: [[0.179, -0.263, 0.084], [-0.047, -0.02, 0.067], [0.031, -0.102, 0.071]],
+    tint_r: [-0.073, -0.04, -0.017, 0.02, 0.02], tint_b: [-0.101, -0.071, -0.022, 0.025, 0.025],
+    nessuno: { tint_r: [-0.005, -0.009, 0.008, 0.014, 0.014], tint_b: [-0.043, -0.005, -0.005, -0.01, -0.01] } },
   fujifilm_pro_400h: { contrast: -0.106, shadow_contrast: -0.109, matrix: [[0.205, -0.301, 0.097], [-0.094, 0.071, 0.023], [0.007, -0.061, 0.054]],
     tint_r: [-0.023, -0.023, -0.025, -0.003, -0.003], tint_b: [-0.036, -0.036, -0.014, 0.019, 0.019] },
 };
 
 /** The stock `id` names, or the default one for an unknown / missing id (an old setting, a removed stock). */
 export const filmOf = (id) => BY_ID.get(id) ?? BY_ID.get(FILM_DEFAULT);
-/** The stock's character (engine film_render.character; {} = none, Gold 200). */
-export const filmCharacter = (id) => FILM_CHARACTER[filmOf(id).id] ?? {};
+/** The stock's character (engine film_render.character; {} = none, Gold 200). `neutral`: on Nessuno, whose inversion stretches the
+ * frame to black and shows a density tint ~3x as strongly as the scanners' curves in the shadows: a stock with a `nessuno` tint
+ * takes it there, so that the picture differs from Gold's as much as the real scans do (eval/xtra/README.md). */
+export const filmCharacter = (id, neutral = false) => {
+  const { nessuno, ...character } = FILM_CHARACTER[filmOf(id).id] ?? {};
+  return neutral ? { ...character, ...nessuno } : character;
+};
 /** The profile's data file, as the engine looks it up (spektrafilm-wasm register_file). */
 export const profilePath = (id) => `profiles/${id}.json`;
 /** Engine overrides set when the engine is built for stock `id` (v4): V4_STOCK is fitted on Gold 200's own profile (look.js:
