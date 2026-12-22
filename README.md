@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v6.3**: **Superia X-Tra 400 rifatta dal negativo.** Le curve ora seguono la scheda tecnica Fuji (il blu nelle ombre aveva circa
+  metà della densità dovuta). La tinta su Nessuno era da 3 a oltre 10 volte troppo forte (rocce e asfalto verdi): ora i grigi restano grigi e
+  i neri neutri, come in un negativo Superia vero fotografato in raw. Frontier e Noritsu leggono lo stesso negativo e ci
+  aggiungono la loro parte (ombre verdi e calde), tarata sulle scansioni reali. Le altre pellicole non cambiano.
 - **v6.2**: **Il carattere delle pellicole non si perde più nello scanner.** L'AutoSetup di Frontier e Noritsu scambiava la
   dominante della pellicola per quella della luce e la toglieva: quasi tutta sul Noritsu (la 400H diventava rosa), e i valori
   gonfiati per compensare rendevano ciano tutte le Kodak su Nessuno (pelle grigia, arancio marrone). Ora viene tolta solo la luce:

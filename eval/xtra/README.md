@@ -1,7 +1,7 @@
-# X-Tra 400 rebuilt from its data sheet (work in progress, NOT released)
+# X-Tra 400 rebuilt from its data sheet (6.3)
 
 State: X-Tra has new density curves and character (films.js: the negative's tint, plus `lab`, what Frontier and Noritsu add); C200 is back to its
-6.2 profile (its new curves were only the fits' reference: build.py). Not deployed: look to be judged; check.py --auto passes. Scripts: as run in a scratch folder (paths to adapt).
+6.2 profile (its new curves were only the fits' reference: build.py). Released in 6.3. Scripts: as run in a scratch folder (paths to adapt).
 - Sources: Fujifilm AF3-0217E (X-Tra 400, 2006), AF3-151E (its earlier version), AF3-0249E (C200): not in the repo.
 - Defect: the upstream curves did not give the sheet's Status M densities: X-Tra 1.8 log H below 0 reads blue 0.37 over base, sheet
   0.69; blue gamma 0.78 vs 0.70. The dye and mask spectra match. Status M weights (sm.py) are from memory of ISO 5-3: to verify.
