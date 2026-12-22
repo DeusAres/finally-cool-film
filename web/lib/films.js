@@ -34,8 +34,9 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // it). The lab's AutoSetup and Nessuno's inversion take out the light's cast only, never this tint (6.2: frontier.rs auto_setup,
 // invert.js), so the same values hold on every scanner. Fitted (6.2, eval/V4.md "Stock character") through the app's chain on real
 // scans: the Kodaks against Gold on the Color Precision chart frames (the same negatives on a Frontier and a Noritsu, -1 / 0 / +1
-// EV), C200 against Gold on Emulsive's 16 pairs (Noritsu HS-1800), X-Tra and Pro 400H against C200 on Color Precision's Fujifilm
-// chart session (same two scanners and exposures). Values: FILM_CHARACTER below.
+// EV), C200 against Gold on Emulsive's 16 pairs (Noritsu HS-1800), Pro 400H against C200 on Color Precision's Fujifilm chart
+// session (same two scanners and exposures); X-Tra the same way for contrast and matrix, its tints on photos and split between the
+// negative and the labs (eval/xtra/README.md). Values: FILM_CHARACTER below.
 export const FILMS = [
   { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: 1, iso: 200 },
   { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: 0.82, iso: 400 },
@@ -64,20 +65,23 @@ const FILM_CHARACTER = {
   fujifilm_c200: { contrast: -0.146, shadow_contrast: -0.061, matrix: [[0.124, -0.227, 0.103], [-0.036, -0.026, 0.062], [0.057, -0.115, 0.058]],
     tint_r: [-0.022, -0.022, -0.009, 0.006, 0.006], tint_b: [-0.055, -0.055, -0.02, 0.014, 0.014] },
   fujifilm_xtra_400: { contrast: -0.192, shadow_contrast: -0.031, matrix: [[0.179, -0.263, 0.084], [-0.047, -0.02, 0.067], [0.031, -0.102, 0.071]],
-    tint_r: [-0.04, -0.022, 0.015, 0.031, 0.031], tint_b: [-0.154, -0.039, 0.013, 0.008, 0.008],
-    nessuno: { tint_r: [-0.005, -0.009, 0.008, 0.014, 0.014], tint_b: [-0.043, -0.005, -0.005, -0.01, -0.01] } },
+    tint_r: [-0.005, -0.009, 0.008, 0.014, 0.014], tint_b: [-0.005, -0.005, -0.005, -0.01, -0.01],
+    lab: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] } },
   fujifilm_pro_400h: { contrast: -0.106, shadow_contrast: -0.109, matrix: [[0.205, -0.301, 0.097], [-0.094, 0.071, 0.023], [0.007, -0.061, 0.054]],
     tint_r: [-0.023, -0.023, -0.025, -0.003, -0.003], tint_b: [-0.036, -0.036, -0.014, 0.019, 0.019] },
 };
 
 /** The stock `id` names, or the default one for an unknown / missing id (an old setting, a removed stock). */
 export const filmOf = (id) => BY_ID.get(id) ?? BY_ID.get(FILM_DEFAULT);
-/** The stock's character (engine film_render.character; {} = none, Gold 200). `neutral`: on Nessuno, whose inversion stretches the
- * frame to black and shows a density tint ~3x as strongly as the scanners' curves in the shadows: a stock with a `nessuno` tint
- * takes it there, so that the picture differs from Gold's as much as the real scans do (eval/xtra/README.md). */
-export const filmCharacter = (id, neutral = false) => {
-  const { nessuno, ...character } = FILM_CHARACTER[filmOf(id).id] ?? {};
-  return neutral ? { ...character, ...nessuno } : character;
+/** The stock's character (engine film_render.character; {} = none, Gold 200). `lab`: read by a lab scanner (Frontier, Noritsu), which
+ * adds a tint of its own on that stock (`lab`, density, same knots) to the one the negative has. Only X-Tra has the two apart: a real
+ * camera-scanned Superia negative is neutral within ~0.02 density in the shadows once its base is taken out, the labs' scans of
+ * the stock are not (eval/xtra/README.md). The other stocks' tints were fitted through the labs and still hold both. */
+export const filmCharacter = (id, lab = true) => {
+  const { lab: add, ...character } = FILM_CHARACTER[filmOf(id).id] ?? {};
+  if (!lab || !add) return character;
+  const sum = (k) => character[k].map((v, i) => v + add[k][i]);
+  return { ...character, tint_r: sum('tint_r'), tint_b: sum('tint_b') };
 };
 /** The profile's data file, as the engine looks it up (spektrafilm-wasm register_file). */
 export const profilePath = (id) => `profiles/${id}.json`;

@@ -1,6 +1,6 @@
 # X-Tra 400 rebuilt from its data sheet (work in progress, NOT released)
 
-State: X-Tra has new density curves and character (films.js: one tint for Frontier and Noritsu, one for Nessuno); C200 is back to its
+State: X-Tra has new density curves and character (films.js: the negative's tint, plus `lab`, what Frontier and Noritsu add); C200 is back to its
 6.2 profile (its new curves were only the fits' reference: build.py). Not deployed: look to be judged; check.py --auto passes. Scripts: as run in a scratch folder (paths to adapt).
 - Sources: Fujifilm AF3-0217E (X-Tra 400, 2006), AF3-151E (its earlier version), AF3-0249E (C200): not in the repo.
 - Defect: the upstream curves did not give the sheet's Status M densities: X-Tra 1.8 log H below 0 reads blue 0.37 over base, sheet
@@ -28,3 +28,12 @@ State: X-Tra has new density curves and character (films.js: one tint for Fronti
   fitted on photos too (tune3.py: rock, sea, alley, statue; char_scan.json now holds it). Held out (three other photos), Frontier
   -2.1/+3.1 -3.5/+3.9 -1.7/+3.7 +1.5/+1.6 +2.7/+0.3 (real -3.6/+6.6 -5.2/+4.1 -3.6/+1.8 -0.6/+1.5 +1.2/+1.9), Noritsu -1.6/+6.7 -4.4/+5.2
   -3.0/+2.8 +1.8/-3.1 +3.0/-2.8 (real -3.0/+9.9 -3.0/+2.9 -1.4/-0.9 +1.5/-2.7 +3.1/-2.4).
+- The real negative (Superia Premium 400, 38713 above; the user supplied the same file), real.py: density over its clear rebate, camera
+  R / G / B. Median R - G within -0.018..+0.018 and B - G +0.002..+0.031 from 0 to 0.5 over base (the shadows and mids; above it, sky). So once
+  the base is out the film's shadows are neutral, as Nessuno's small tint, not the labs' (B down to -0.15). Limits: a sibling
+  stock, one scene, white light (its cross-talk shrinks the channel differences), no digital reference.
+- Our inversion on it (realinv.mjs, shared anchors) and one anchored on the base give nearly the same picture, shadows within
+  a* / b* 2: Nessuno's stretch to black is not a fault. Kept, so Gold does not change.
+- Therefore the tint is split: the negative's (char_none.json, its -3 EV B knot -0.043 -> -0.005, neutral blacks) and `lab` = the scanners'
+  fit minus it (Frontier / Noritsu render as before the split). Six photos, X-Tra - Gold: Nessuno -1.5/-0.2 -2.5/-0.1 -1.8/+0.8 +0.1/+1.1
+  +1.1/+1.3; Frontier -1.9/+4.1 -3.8/+4.4 -2.6/+2.9 +0.5/+0.7 +2.0/+0.1; Noritsu -1.8/+5.7 -4.4/+4.1 -2.4/+1.5 +0.6/-1.1 +2.3/-0.6.

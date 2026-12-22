@@ -167,7 +167,7 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
       // everywhere, visible in the highlights where the shoulder leaves no contrast to hide it (sunlit walls).
       halation: { active: u.halation > 0, halation_amount: u.halation, scatter_spatial_scale: SCATTER_SCALE },
       dir_couplers: V4_DIR,
-      character: filmCharacter(film, neutralScan()),   // the stock's own rendering, kept by every scanner (lib/films.js)
+      character: filmCharacter(film, !neutralScan()),   // the negative's own rendering, plus the lab scanners' part (lib/films.js)
     },
   };
 }
