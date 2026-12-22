@@ -14,3 +14,7 @@ Do not deploy before the characters and the scanners are refitted on them. Scrip
   held out (dusk, cat, bridge): 6.2 -9.5/+7.3 -11.3/+12.2 -8.6/+14.1 -2.4/+3.5 -0.1/+1.2; char_none.json -2.9/-0.1 -2.2/-1.9 +0.1/-1.1
   +1.3/+0.9 +1.4/+1.4 (a* holds, the shadows' warmth does not).
 - Cause: the tint was fitted through the scanners' curves, which compress the shadows, so it came out too large for Nessuno.
+- Second round (char_none.json now holds this one; the lines above are the first round's): fitted on six scenes (+ dusk, alley, statue):
+  -3.2/+5.1 -3.2/+3.5 -1.5/+0.7 +0.3/+0.7 +1.4/+1.0; held out (three other photos): -1.9/+0.3 -2.6/+0.1 -1.0/+0.2 +0.5/+1.6 +1.0/+1.9.
+  Open: the deep shadows' warmth is still short on the held-out photos.
+- Lead, not read yet: a Superia 400 camera-scan NEF in the public repo TriX93/Rodinal-Studio.
