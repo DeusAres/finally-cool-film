@@ -37,3 +37,22 @@ State: X-Tra has new density curves and character (films.js: the negative's tint
 - Therefore the tint is split: the negative's (char_none.json, its -3 EV B knot -0.043 -> -0.005, neutral blacks) and `lab` = the scanners'
   fit minus it (Frontier / Noritsu render as before the split). Six photos, X-Tra - Gold: Nessuno -1.5/-0.2 -2.5/-0.1 -1.8/+0.8 +0.1/+1.1
   +1.1/+1.3; Frontier -1.9/+4.1 -3.8/+4.4 -2.6/+2.9 +0.5/+0.7 +2.0/+0.1; Noritsu -1.8/+5.7 -4.4/+4.1 -2.4/+1.5 +0.6/-1.1 +2.3/-0.6.
+
+## The other stocks (6.4)
+
+- Curves against the makers' sheets (sheets.py: vector plots, Status M over D-min, green matched by exposure). Kodak E-4051 (Portra 160),
+  E-4050 (Portra 400), E-4040 (Portra 800), E-4046 (Ektar), E-7023 (Ultramax), E-7022 (Gold): within 0.10 (rms 0.02-0.07), kept.
+  Pro 400H (AF3-176E): red -0.23, blue +0.21 in the dense end (rms 0.11 / 0.10): re-derived (mk.py), as C200's (AF3-0249E, build.py).
+- C200 is not Gold: Fujicolor C200 has its own sheet, and on Color Precision's charts (same session) the 2022 "Fujifilm 200" differs
+  from it by 3.5 / 5.6 dE (Frontier / Noritsu). The Gold-in-a-Fuji-box reports are about the latter (not confirmed by Fujifilm).
+- Characters on the new curves: C200 fit_pairs.py, Pro 400H fit_cp.py against it (greys / colours 1.71 / 3.54).
+- Tints on photos (meas.py, tintfit.py, hifit.py): stock - Gold on near-neutral pixels per L* band, target the real one (CP charts; Fuji
+  chained through C200 - Gold's pairs; Nessuno: the mean of the two machines, there is no reference of its own). Five photos fitted,
+  three held out. Nessuno's rms, online -> new, fitted / held out: Ultramax 3.1 -> 1.4 / 2.6 -> 1.8, Portra 160 2.8 -> 1.3 / 3.3 -> 1.3,
+  Portra 400 2.2 -> 0.8 / 2.0 -> 1.0, Portra 800 2.8 -> 0.8 / 3.1 -> 1.3, Ektar 3.0 -> 1.0 / 3.5 -> 2.4 (bands to L* 99); C200
+  6.2 -> 0.9 / 5.1 -> 2.4, Pro 400H 3.9 -> 1.7 / 3.3 -> 2.1 (bands to L* 80).
+- Whites: with the +3 EV knot tied to +1.5's, the Kodaks' whites went cyan (Ektar L* 90+ a* -6.4 / b* -6.2, real -1.3 / 0.0); freed and fitted on
+  L* 80-99 too (hifit.py), they are neutral as the real ones.
+- Labs: C200 held out 4.3 -> 2.0 (Frontier), 3.3 -> 1.8 (Noritsu); Pro 400H 2.1 -> 2.1, 4.2 -> 3.6. The Kodaks' keep the chart's fit (a refit
+  on photos would gain at most 0.6 rms). Open: Ektar is ~5 rms off on the Noritsu and ~3 on the Frontier: the real machines differ by
+  up to 12 b* on it, one tint for both cannot follow.

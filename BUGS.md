@@ -6,9 +6,11 @@
 
 ## Risolti
 
+- **Tinta delle pellicole troppo forte su Nessuno; curve di C200 e Pro 400H diverse dalle schede Fuji** (v6.4). Stessa causa della
+  X-Tra (v6.3). Misure in `eval/xtra/README.md`.
+
 - **X-Tra 400 troppo verde su Nessuno, curve diverse dalla scheda Fuji** (v6.3). Tinta tarata attraverso gli scanner, che comprimono
-  le ombre; curve del profilo di partenza sbagliate nelle ombre del blu. Misure in `eval/xtra/README.md`. La C200 ha lo stesso
-  errore nelle curve (aperto).
+  le ombre; curve del profilo di partenza sbagliate nelle ombre del blu. Misure in `eval/xtra/README.md`. C200 e Pro 400H: v6.4.
 
 - **La dominante della pellicola tolta come fosse luce** (v6.2; dalla 6.0). AutoSetup (Frontier, Noritsu) e l'inversione di
   Nessuno leggevano la dominante del fotogramma dopo il carattere della pellicola. Ora la leggono rispetto al grigio della

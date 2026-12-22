@@ -14,6 +14,10 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v6.4**: **Tutte le altre pellicole sistemate come la X-Tra.** Su Nessuno la tinta di ogni pellicola era troppo forte nelle ombre:
+  ora è tarata sulle foto contro le scansioni reali, coi bianchi neutri. C200 e Pro 400H hanno le curve delle loro schede tecniche
+  Fuji (quelle di partenza erano sbagliate) e una tinta rifatta anche su Frontier e Noritsu. Le Kodak su Frontier e Noritsu, e
+  Gold ovunque, non cambiano: i loro profili sono stati confrontati con le schede Kodak e tornano.
 - **v6.3**: **Superia X-Tra 400 rifatta dal negativo.** Le curve ora seguono la scheda tecnica Fuji (il blu nelle ombre aveva circa
   metà della densità dovuta). La tinta su Nessuno era da 3 a oltre 10 volte troppo forte (rocce e asfalto verdi): ora i grigi restano grigi e
   i neri neutri, come in un negativo Superia vero fotografato in raw. Frontier e Noritsu leggono lo stesso negativo e ci
