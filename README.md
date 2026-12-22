@@ -14,6 +14,12 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v6.2**: **Il carattere delle pellicole non si perde più nello scanner.** L'AutoSetup di Frontier e Noritsu scambiava la
+  dominante della pellicola per quella della luce e la toglieva: quasi tutta sul Noritsu (la 400H diventava rosa), e i valori
+  gonfiati per compensare rendevano ciano tutte le Kodak su Nessuno (pelle grigia, arancio marrone). Ora viene tolta solo la luce:
+  ogni pellicola ha la stessa identità sui tre scanner, come nelle scansioni vere. Caratteri rimisurati; X-Tra e 400H ora su
+  chart Fuji scansionati su Frontier e Noritsu: X-Tra senza più ombre viola, verdi pieni; Portra di nuovo calde sulla pelle.
+  Gold 200 non cambia su Frontier e Noritsu (Nessuno: al massimo 3/255).
 - **v6.1**: **Correzioni.** Nessun cambio d'immagine. Annulla non toglie più due modifiche insieme quando cambi scanner o tocchi
   Auto durante un render; in Libreria una foto illeggibile non blocca più le anteprime delle altre; dopo un errore del motore la
   foto successiva si apre e si esporta; l'encoder JPEG segue la versione pubblicata; lo zip della Libreria si chiama

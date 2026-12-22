@@ -26,7 +26,7 @@
 // No DOM: shared by the GPU output pass (output.js) and the CPU path (app.js).
 
 import { srgbToLinear as srgbDec, linearToSrgb as srgbEnc } from './color.js';
-import { V4_AUTO, V4_NEUTRAL_SIGMA } from './look.js';
+import { V4_NEUTRAL_SIGMA } from './look.js';
 
 // Choices, not measurements (v4 prototype): black / white percentiles (a few extreme pixels, specular glints, do not set the
 // range; the soft ends below take them), display black (linear, ~L* 3.6: not 0, so the deepest film shadows keep their shape),
@@ -56,21 +56,35 @@ const MIN_RANGE = 0.05, XM_MIN = 0.1, XM_MAX = 0.9;
 // AutoSetup's (look.js V4_NEUTRAL_SIGMA, 0.06, same role). Measured: the rock (IDG_20261011_134131_210) read B-G +0.076 /
 // R-G -0.022 and came out blue-violet without it, grey with it as in the DNG; the sunset's cast 0.034 / 0.016 (its sky stays
 // grey-blue, clouds red).
-// 6.0, the stock's own tint (engine FilmCharacter: the scan of a grey is not neutral on a stock other than Gold): the cast read
-// on the frame holds it with the light's. The light's goes in full, as before; of the stock's tint (the `grey` patch's, read at
-// the frame's exposure) only the share a lab's AutoSetup takes out (V4_AUTO.k_col, the real Frontier's colour strength): what is
-// left is the character as the real lab scans show it (the FilmCharacter fits include their AutoSetup), not a neutral grey.
-const STOCK_TINT_KEPT = 1 - V4_AUTO.k_col;
+// The stock's own tint (engine FilmCharacter: the scan of a grey is not neutral on a stock other than Gold) is not the light's:
+// the near-neutral pixels are weighed and read against the stock's grey of their level (`ramp`), so only the light's cast goes
+// and the whole tint stays, as on the scanners (frontier.rs auto_setup) and on the real ones (eval/V4.md 6.2). In 6.0 the cast
+// was read about a plain grey: a stock tinted past V4_NEUTRAL_SIGMA had its own greys weighed as colours, and its pixels whose
+// colour cancelled the tint as greys (every Kodak but Gold came out cyan).
 
 const pct = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))];
 
+/** The stock's grey tint at G density g, [R - G, B - G], from the densities of its grey ramp (linear between, held beyond). */
+function stockTint(ramp) {
+  const t = ramp.map(([r, g, b]) => [g, r - g, b - g]), last = t.length - 1;
+  return (g) => {
+    if (last < 0) return [0, 0];
+    let i = 1;
+    while (i < last && t[i][0] < g) i++;
+    const [p, q] = [t[i - 1], t[i]], f = Math.min(1, Math.max(0, (g - p[0]) / Math.max(1e-6, q[0] - p[0])));
+    return [p[1] + f * (q[1] - p[1]), p[2] + f * (q[2] - p[2])];
+  };
+}
+
 /** Inversion anchors from the engine's negative scan of a thumb (RGB, display-encoded): { lo[3], hi[3], xm }; `shared`: one
  * black / white for the three channels (a scan on the stock's grey axis, see above); `grey`: the scan of the scene's mid grey
- * (one RGB pixel, display-encoded), else the frame's median stands in for it. */
-export function invertAnchors(scan, { shared = false, grey = null } = {}) {
+ * (one RGB pixel, display-encoded), else the frame's median stands in for it; `ramp`: the scans of a grey ramp (RGB pixels like
+ * `grey`, thinnest first), the stock's tint by level; none: the stock's greys are neutral. */
+export function invertAnchors(scan, { shared = false, grey = null, ramp = null } = {}) {
+  const density = (v) => -Math.log10(Math.max(T_MIN, srgbDec(v)));
   const n = scan.length / 3, d = [0, 1, 2].map(() => new Float32Array(n));
   for (let i = 0; i < n; i++) {
-    for (let c = 0; c < 3; c++) d[c][i] = -Math.log10(Math.max(T_MIN, srgbDec(scan[3 * i + c])));
+    for (let c = 0; c < 3; c++) d[c][i] = density(scan[3 * i + c]);
   }
   const range = (sLo, sHi) => {
     const l = pct(sLo, LO_PCT), h = pct(sHi, HI_PCT), pad = Math.max(0, MIN_RANGE - (h - l)) / 2;
@@ -78,17 +92,13 @@ export function invertAnchors(scan, { shared = false, grey = null } = {}) {
   };
   const lo = [], hi = [];
   if (shared) {
-    const cast = [0, 0, 0];
+    const cast = [0, 0, 0], tint = stockTint((ramp ?? []).map((px) => Array.from(px, density)));
     let wsum = 0;
     for (let i = 0; i < n; i++) {
-      const r = d[0][i] - d[1][i], b = d[2][i] - d[1][i], w = 1 / (1 + (Math.max(Math.abs(r), Math.abs(b)) / V4_NEUTRAL_SIGMA) ** 2);
+      const [tr, tb] = tint(d[1][i]), r = d[0][i] - d[1][i] - tr, b = d[2][i] - d[1][i] - tb, w = 1 / (1 + (Math.max(Math.abs(r), Math.abs(b)) / V4_NEUTRAL_SIGMA) ** 2);
       cast[0] += w * r; cast[2] += w * b; wsum += w;
     }
     cast[0] /= wsum; cast[2] /= wsum;
-    if (grey) {
-      const gd = grey.map((v) => -Math.log10(Math.max(T_MIN, srgbDec(v))));
-      cast[0] -= STOCK_TINT_KEPT * (gd[0] - gd[1]); cast[2] -= STOCK_TINT_KEPT * (gd[2] - gd[1]);
-    }
     const dmin = new Float32Array(n), dmax = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const r = d[0][i] - cast[0], g = d[1][i], bl = d[2][i] - cast[2];
@@ -104,7 +114,7 @@ export function invertAnchors(scan, { shared = false, grey = null } = {}) {
   }
   const x = (px, i) => [0, 1, 2].reduce((m, c) => m + (px[c][i] - lo[c]) / (hi[c] - lo[c]), 0) / 3;   // mean normalised density
   let xm;
-  if (grey) xm = x([0, 1, 2].map((c) => [-Math.log10(Math.max(T_MIN, srgbDec(grey[c])))]), 0);
+  if (grey) xm = x([0, 1, 2].map((c) => [density(grey[c])]), 0);
   else {
     const mean = new Float32Array(n);
     for (let i = 0; i < n; i++) mean[i] = x(d, i);

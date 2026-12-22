@@ -9,6 +9,8 @@ adjustments". The lab is not named. The Charts set has Gold 200 at -1 / 0 / +1 /
 - a Kodak Q-13 grey scale.
 
 Files: `colorprecision-cdn.s3.us-east-1.amazonaws.com/Pictures-for-Slider-Comparison/Charts/Gold-0EV-Frontier.png` etc.
+Fujifilm (another session: its own light and wall): `.../Exterior-Film-Scans-Tool/Charts/C200-plus0EV-Frontier.jpg` etc. (C200,
+Superia-400, Pro-400H, ...; `minus1EV` / `plus0EV` / `plus1EV` / `plus2EV`), 2841×1937, `SET=Fuji` in measure_real.py.
 SG reference: X-Rite Lab D50, November 2014 edition, from [zenodo.org/records/3245895](https://zenodo.org/records/3245895)
 (`ColorCheckerSG_After_Nov2014.txt`, put it in WORK or set `SG_REF`).
 

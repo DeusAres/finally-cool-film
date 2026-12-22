@@ -31,10 +31,11 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // character: the stock's own rendering as real lab scans show it, relative to Gold 200 (engine FilmCharacter: contrast and
 // shadow contrast about mid grey, an interimage matrix on the colour, the grey tint by level), applied where the scanners'
 // film-type channel is, so no scanner (Frontier, Noritsu, Nessuno) neutralises it; Gold's is none (the scanners' fits are on
-// it). Fitted (6.0, eval/V4.md "Stock character") through the app's chain on real scans of the same scenes on both stocks:
-// the Kodaks on the Color Precision chart frames (the same negatives on a Frontier and a Noritsu, -1 / 0 / +1 EV), C200 on
-// Emulsive's 16 Gold 200 / C200 pairs (Noritsu HS-1800), X-Tra on Ikigai's 7 Superia / Ultramax pairs (Noritsu HS-1800), Pro
-// 400H on Richard Photo Lab's Pro 400H / Portra 400 exposure series. Values: FILM_CHARACTER below.
+// it). The lab's AutoSetup and Nessuno's inversion take out the light's cast only, never this tint (6.2: frontier.rs auto_setup,
+// invert.js), so the same values hold on every scanner. Fitted (6.2, eval/V4.md "Stock character") through the app's chain on real
+// scans: the Kodaks against Gold on the Color Precision chart frames (the same negatives on a Frontier and a Noritsu, -1 / 0 / +1
+// EV), C200 against Gold on Emulsive's 16 pairs (Noritsu HS-1800), X-Tra and Pro 400H against C200 on Color Precision's Fujifilm
+// chart session (same two scanners and exposures). Values: FILM_CHARACTER below.
 export const FILMS = [
   { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: 1, iso: 200 },
   { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: 0.82, iso: 400 },
@@ -48,24 +49,24 @@ export const FILMS = [
 ];
 const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
 // The fitted characters (engine FilmCharacter fields; density units). Written from eval/character
-// fit_cp.py (Kodaks) / fit_pairs.py (Fuji), see eval/V4.md.
+// fit_cp.py (Kodaks, X-Tra, Pro 400H) / fit_pairs.py (C200), see eval/V4.md.
 const FILM_CHARACTER = {
-  kodak_ultramax_400: { contrast: 0.329, shadow_contrast: 0.115, matrix: [[-0.036, 0.025, 0.011], [0.017, -0.03, 0.013], [-0.029, 0.164, -0.135]],
-    tint_r: [-0.068, -0.068, -0.115, -0.144, -0.144], tint_b: [0.129, 0.129, 0.096, 0.044, 0.044] },
-  kodak_portra_160: { contrast: 0.022, shadow_contrast: -0.039, matrix: [[0.125, -0.256, 0.131], [-0.116, 0.105, 0.011], [-0.066, 0.173, -0.106]],
-    tint_r: [-0.161, -0.161, -0.102, -0.087, -0.087], tint_b: [0.078, 0.078, 0.056, 0.009, 0.009] },
-  kodak_portra_400: { contrast: -0.005, shadow_contrast: -0.134, matrix: [[0.11, -0.186, 0.075], [-0.074, 0.068, 0.006], [-0.059, 0.135, -0.076]],
-    tint_r: [-0.109, -0.109, -0.058, -0.055, -0.055], tint_b: [0.042, 0.042, 0.044, 0.016, 0.016] },
-  kodak_portra_800: { contrast: -0.003, shadow_contrast: -0.057, matrix: [[0.154, -0.185, 0.032], [-0.134, 0.147, -0.012], [-0.096, 0.204, -0.108]],
-    tint_r: [-0.114, -0.114, -0.108, -0.055, -0.055], tint_b: [0.094, 0.094, 0.026, 0.03, 0.03] },
-  kodak_ektar_100: { contrast: 0.039, shadow_contrast: 0.131, matrix: [[0.181, -0.273, 0.092], [-0.046, 0.054, -0.008], [-0.06, 0.239, -0.178]],
-    tint_r: [-0.138, -0.138, -0.075, -0.053, -0.053], tint_b: [0.095, 0.095, 0.025, -0.008, -0.008] },
-  fujifilm_c200: { contrast: -0.13, shadow_contrast: -0.248, matrix: [[0.129, -0.239, 0.11], [-0.088, 0.028, 0.06], [0.019, -0.128, 0.11]],
-    tint_r: [0.006, 0.006, 0.043, 0.081, 0.081], tint_b: [-0.088, -0.088, -0.044, 0, 0] },
-  fujifilm_xtra_400: { contrast: -0.031, shadow_contrast: -0.182, matrix: [[-0.047, -0.286, 0.332], [-0.027, -0.178, 0.206], [-0.035, 0.066, -0.031]],
-    tint_r: [0.021, 0.021, 0.01, 0, 0], tint_b: [0.104, 0.104, 0.06, 0.016, 0.016] },
-  fujifilm_pro_400h: { contrast: -0.03, shadow_contrast: -0.228, matrix: [[0.084, -0.194, 0.111], [-0.1, 0.043, 0.057], [-0.073, 0.093, -0.02]],
-    tint_r: [-0.119, -0.119, -0.09, -0.062, -0.062], tint_b: [0.045, 0.045, 0.051, 0.056, 0.056] },
+  kodak_ultramax_400: { contrast: 0.278, shadow_contrast: 0.248, matrix: [[-0.021, 0.002, 0.019], [0.011, -0.031, 0.02], [-0.031, 0.156, -0.125]],
+    tint_r: [0.034, 0.034, -0.013, -0.033, -0.033], tint_b: [0.068, 0.068, 0.039, -0.006, -0.006] },
+  kodak_portra_160: { contrast: -0.005, shadow_contrast: -0.039, matrix: [[0.152, -0.276, 0.124], [-0.133, 0.124, 0.009], [-0.063, 0.108, -0.046]],
+    tint_r: [-0.071, -0.071, -0.019, -0.007, -0.007], tint_b: [0.039, 0.039, 0.038, 0.008, 0.008] },
+  kodak_portra_400: { contrast: -0.06, shadow_contrast: 0.032, matrix: [[0.09, -0.15, 0.06], [-0.089, 0.079, 0.01], [-0.064, 0.156, -0.092]],
+    tint_r: [-0.049, -0.049, -0.01, -0.011, -0.011], tint_b: [0.025, 0.025, 0.022, 0.004, 0.004] },
+  kodak_portra_800: { contrast: -0.012, shadow_contrast: 0.008, matrix: [[0.152, -0.168, 0.016], [-0.116, 0.11, 0.006], [-0.091, 0.206, -0.115]],
+    tint_r: [-0.051, -0.051, -0.047, -0.005, -0.005], tint_b: [0.067, 0.067, -0.008, -0.008, -0.008] },
+  kodak_ektar_100: { contrast: 0.041, shadow_contrast: 0.051, matrix: [[0.221, -0.294, 0.073], [-0.049, 0.061, -0.012], [-0.064, 0.222, -0.158]],
+    tint_r: [-0.099, -0.099, -0.018, -0.015, -0.015], tint_b: [0.07, 0.07, 0.026, -0.013, -0.013] },
+  fujifilm_c200: { contrast: -0.146, shadow_contrast: -0.061, matrix: [[0.124, -0.227, 0.103], [-0.036, -0.026, 0.062], [0.057, -0.115, 0.058]],
+    tint_r: [-0.022, -0.022, -0.009, 0.006, 0.006], tint_b: [-0.055, -0.055, -0.02, 0.014, 0.014] },
+  fujifilm_xtra_400: { contrast: -0.185, shadow_contrast: -0.091, matrix: [[0.143, -0.269, 0.126], [-0.072, -0.03, 0.102], [0.029, -0.098, 0.069]],
+    tint_r: [-0.026, -0.026, -0.014, 0.007, 0.007], tint_b: [-0.095, -0.095, 0.004, -0.013, -0.013] },
+  fujifilm_pro_400h: { contrast: -0.106, shadow_contrast: -0.109, matrix: [[0.205, -0.301, 0.097], [-0.094, 0.071, 0.023], [0.007, -0.061, 0.054]],
+    tint_r: [-0.023, -0.023, -0.025, -0.003, -0.003], tint_b: [-0.036, -0.036, -0.014, 0.019, 0.019] },
 };
 
 /** The stock `id` names, or the default one for an unknown / missing id (an old setting, a removed stock). */

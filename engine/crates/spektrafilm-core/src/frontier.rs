@@ -354,7 +354,11 @@ impl FrontierBase {
 
     /// Film-type setup map of normalised densities `Dn` (linear fit or LUT), then the stock's character.
     fn map_setup(&self, dn: [f64; 3]) -> [f64; 3] {
-        let d = self.map_channel(dn);
+        self.with_character(self.map_channel(dn))
+    }
+
+    /// The stock's character on densities of the bare setup (`map_channel`).
+    fn with_character(&self, d: [f64; 3]) -> [f64; 3] {
         if self.character.is_identity() { d } else { self.apply_character(d) }
     }
 
@@ -1373,6 +1377,8 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     let bx = ((sw as f64 * p.border_mask_frac).round() as usize).min(sw.saturating_sub(1) / 2);
     let by = ((sh as f64 * p.border_mask_frac).round() as usize).min(sh.saturating_sub(1) / 2);
     let mut px: Vec<[f64; 3]> = Vec::with_capacity(sw * sh);
+    // The same pixels before the stock's character: the colour is read there (below).
+    let mut bare: Vec<[f64; 3]> = Vec::with_capacity(sw * sh);
     for oy in by..sh - by {
         let y0 = oy * height / sh;
         let y1 = ((oy + 1) * height / sh).max(y0 + 1);
@@ -1389,7 +1395,9 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
                 }
             }
             let n = ((y1 - y0) * (x1 - x0)) as f64;
-            px.push(base.setup_density([acc[0] / n, acc[1] / n, acc[2] / n]));
+            let d = base.map_channel(base.normalised_density([acc[0] / n, acc[1] / n, acc[2] / n]));
+            px.push(base.with_character(d));
+            bare.push(d);
         }
     }
     if px.is_empty() {
@@ -1400,21 +1408,28 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     g.sort_by(|a, b| a.total_cmp(b));
     let lo = percentile(&g, p.exclude_pct);
     let hi = percentile(&g, 100.0 - p.exclude_pct);
-    let kept: Vec<&[f64; 3]> = px.iter().filter(|d| d[1] >= lo && d[1] <= hi).collect();
-    let mut mean = [0.0f64; 3];
-    for c in 0..3 {
-        let mut v: Vec<f64> = kept.iter().map(|d| d[c]).collect();
-        v.sort_by(|a, b| a.total_cmp(b));
-        let n = v.len();
-        let i0 = (p.trim_lo_pct / 100.0 * (n - 1) as f64).floor() as usize;
-        let i1 = ((p.trim_hi_pct / 100.0 * (n - 1) as f64).ceil() as usize).min(n - 1);
-        let s = &v[i0.min(i1)..=i1];
-        mean[c] = s.iter().sum::<f64>() / s.len() as f64;
-    }
-    // Colour: the trimmed mean, or (neutral_sigma > 0) a mean weighted towards near-neutral pixels.
+    let inside = |d: &[f64; 3]| d[1] >= lo && d[1] <= hi;
+    let kept: Vec<&[f64; 3]> = px.iter().filter(|d| inside(d)).collect();
+    let kept_bare: Vec<&[f64; 3]> = px.iter().zip(&bare).filter(|(d, _)| inside(d)).map(|(_, b)| b).collect();
+    let trimmed_mean = |px: &[&[f64; 3]]| -> [f64; 3] {
+        std::array::from_fn(|c| {
+            let mut v: Vec<f64> = px.iter().map(|d| d[c]).collect();
+            v.sort_by(|a, b| a.total_cmp(b));
+            let n = v.len();
+            let i0 = (p.trim_lo_pct / 100.0 * (n - 1) as f64).floor() as usize;
+            let i1 = ((p.trim_hi_pct / 100.0 * (n - 1) as f64).ceil() as usize).min(n - 1);
+            let s = &v[i0.min(i1)..=i1];
+            s.iter().sum::<f64>() / s.len() as f64
+        })
+    };
+    let mean = trimmed_mean(&kept);
+    // Colour: the trimmed mean, or (neutral_sigma > 0) a mean weighted towards near-neutral pixels, before the stock's character:
+    // a grey is neutral there on every stock, so what is read (and taken out) is the light's cast, not the stock's grey tint.
+    // Real Frontier and Noritsu scans show the stock's tint alike (eval/V4.md 6.2); read after the character (6.0), k_col took
+    // 68 % of it out on the Frontier and 115 % on the Noritsu.
     let colour = if p.neutral_sigma > 0.0 {
         let (mut acc, mut wsum) = ([0.0f64; 3], 0.0);
-        for d in &kept {
+        for d in &kept_bare {
             let chroma = (d[0] - d[1]).abs().max((d[2] - d[1]).abs());
             let w = 1.0 / (1.0 + (chroma / p.neutral_sigma).powi(2));
             for c in 0..3 {
@@ -1424,8 +1439,10 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
         }
         acc.map(|a| a / wsum)
     } else {
-        mean
+        trimmed_mean(&kept_bare)
     };
+    // the cast as the character prints it: its colour against a grey of the same level
+    let (cast, grey) = (base.with_character(colour), base.with_character([colour[1]; 3]));
     // The density key in EV: the frame's densities at the stock's own slope, the constants (fitted in one stock's density)
     // at `ref_d_per_ev` (equal when it is 0 or the stock is the fitted one).
     let own = base.d_per_ev;
@@ -1474,7 +1491,7 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     let k_col = thin_k_col(p, d_ev, k_col0);
     let mut out = [d_ev as f32, 0.0, 0.0, 0.0];
     for c in 0..3 {
-        let dd = (k_col * (colour[1] - colour[c])).clamp(-p.clamp_colour, p.clamp_colour);
+        let dd = (k_col * ((cast[1] - cast[c]) - (grey[1] - grey[c]))).clamp(-p.clamp_colour, p.clamp_colour);
         out[1 + c] = (-dd) as f32; // a density gain is the opposite colour key
     }
     out
@@ -1843,6 +1860,31 @@ mod tests {
         let a = p.frontier_auto_setup(bright).unwrap();
         assert!(a[0] < -0.3, "bright frame should darken: {a:?}");
         assert!(a[1].abs() < 0.02 && a[2].abs() < 1e-3 && a[3].abs() < 0.02, "cast on neutral frame: {a:?}");
+    }
+
+    /// AutoSetup takes out the light's cast, not the stock's own grey tint (`FilmCharacter`): the colour keys of a grey frame and
+    /// of the same frame in a warm light are the ones of the stock without its tint, at every level.
+    #[test]
+    fn auto_setup_leaves_the_stock_tint() {
+        let Some(p) = pipeline() else { return };
+        let (mut bare, mut tinted) = (p.params.clone(), p.params.clone());
+        tinted.film_render.character.tint_r = [-0.16, -0.16, -0.1, -0.08, -0.08];
+        tinted.film_render.character.tint_b = [0.08, 0.08, 0.05, 0.01, 0.01];
+        for m in [&mut bare, &mut tinted] {
+            m.scanner.frontier.model.auto.neutral_sigma = 0.06;
+        }
+        let keys = |params: &RuntimeParams, rgb: [f64; 3]| {
+            let q = p.clone().with_params(params.clone());
+            let px: Vec<_> = (0..32 * 32).flat_map(|_| rgb.map(from_f64)).collect();
+            q.frontier_auto_setup(ImageBuf::from_data(32, 32, px)).unwrap()
+        };
+        for v in [0.04, 0.18, 0.7] {
+            for light in [[1.0, 1.0, 1.0], [1.15, 1.0, 0.85]] {
+                let rgb = light.map(|l| v * l);
+                let (a, b) = (keys(&bare, rgb), keys(&tinted, rgb));
+                assert!((1..4).all(|c| (a[c] - b[c]).abs() < 1e-3), "the tint moved the colour keys at {v} {light:?}: {a:?} -> {b:?}");
+            }
+        }
     }
 
     #[test]

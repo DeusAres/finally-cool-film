@@ -3,6 +3,7 @@ hue shift by Ref hue family, reproduced as ours(S) - ours(Ref) on the simulated 
   python3 -I fit_pairs.py STOCK REF_STOCK REF_CHAR.json|- TARGET.json SCAN   (TARGET: pairstats.py's output, or by hand)
 Runs on fit_cp.py's chart and engine chain (same env). Writes char_STOCK.json."""
 import sys, os, json, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python3 -I leaves the script's folder out
 import fit_cp as F
 from sgref import REF
 BANDS = [(5, 20), (20, 35), (35, 50), (50, 65), (65, 80), (80, 95)]

@@ -411,6 +411,9 @@ function hyperPassArray(u) {
 // Moved from the meter's exposure (photo.meterEv), not Auto's: a night shot the camera could not expose (cameraEv) prints as thin
 // as its negative, as on the Frontier (5.4).
 const SCENE_GREY = 0.18, MEDIAN_EV = -1.0, GREY_PX = 8;
+// The stock's grey ramp (invert.js `ramp`), EV about SCENE_GREY: the character's tint knots (engine CHARACTER_TINT_EV, -3 .. +3) with
+// room for the film's toe and shoulder, twice as fine (a knot of the tint may fall between two levels). A choice.
+const GREY_RAMP_EV = [-4.5, -3.75, -3, -2.25, -1.5, -0.75, 0, 0.75, 1.5, 2.25, 3, 3.75, 4.5];
 /** v4: the inversion anchors of this frame (lib/invert.js), from the engine's negative scan of the metered thumb (no grain,
  * lens, dodge or Temperatura: the frame's own range, the sliders act on top) and of a mid-grey patch at the same exposure. */
 function v4Anchors(ev) {
@@ -418,8 +421,10 @@ function v4Anchors(ev) {
   const g = 2 ** (ev + baselineEv());
   for (let i = 0; i < rgb.length; i++) rgb[i] *= g;
   const eng = syncEngine(ui(), { noGrain: true }), scan = eng.process(rgb, w, h);
-  const grey = eng.process(new Float32Array(GREY_PX * GREY_PX * 3).fill(SCENE_GREY * 2 ** (ev - (photo.meterEv ?? ev) + MEDIAN_EV)), GREY_PX, GREY_PX).slice(0, 3);
-  return invertAnchors(scan, { shared: true, grey });   // the scan is on the stock's grey axis (NARROWBAND)
+  const greyAt = (e) => eng.process(new Float32Array(GREY_PX * GREY_PX * 3).fill(SCENE_GREY * 2 ** e), GREY_PX, GREY_PX).slice(0, 3);
+  const grey = greyAt(ev - (photo.meterEv ?? ev) + MEDIAN_EV);
+  const ramp = 'tint_r' in filmCharacter(film) ? GREY_RAMP_EV.map(greyAt) : null;   // Gold's greys are the setup's neutral
+  return invertAnchors(scan, { shared: true, grey, ramp });   // the scan is on the stock's grey axis (NARROWBAND)
 }
 const invUniform = (u) => (neutralScan() ? invertUniform(photo.inv, { mshift: u.mshift, yshift: u.yshift, ev: u.nbBright * LAB_D_EV }) : null);
 

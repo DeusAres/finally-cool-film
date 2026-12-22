@@ -1,9 +1,12 @@
 """Fit a stock's FilmCharacter (engine params.rs) on the Color Precision chart frames: the mean over the frames (Frontier and
-Noritsu, -1 / 0 / +1 EV) of render(S) - render(Gold) against the same for the real scans. See eval/V4.md "Stock character".
-  CP_REAL=real_all.json SG_REF=ColorCheckerSG_After_Nov2014.txt python3 -I fit_cp.py STOCK_ID CP_NAME   (kodak_ultramax_400 Ultramax)
-CP_REAL: eval/frontier_cp/measure_real.py over the CP Charts frames of Gold and the stock (both scanners, -1 / 0 / +1 EV).
+Noritsu, -1 / 0 / +1 EV) of render(S) - render(Ref) against the same for the real scans. See eval/V4.md "Stock character".
+Ref: Gold 200, or another stock with its own character (REF_ID REF_NAME REF_CHAR.json): the Fuji charts were shot in another
+session (its light and wall), so X-Tra and Pro 400H are fitted against C200 of the same session.
+  CP_REAL=real_all.json SG_REF=ColorCheckerSG_After_Nov2014.txt python3 -I fit_cp.py STOCK_ID CP_NAME [REF_ID REF_NAME REF_CHAR.json]
+CP_REAL: eval/frontier_cp/measure_real.py over the CP Charts frames of Ref and the stock (both scanners, -1 / 0 / +1 EV; the Fuji
+ones with SET=Fuji), frames named NAME-EV-SCANNER.
 Env: CHAR_WORK (scratch dir, default ./work), ITERS (Gauss-Newton iterations per stage, 5), MU (initial damping, 0.01), INIT (a start
-FilmCharacter json). Writes char_STOCK_ID.json."""
+FilmCharacter json), SKIP (frames left out, EV-SCANNER,...; X-Tra: minus1EV-Noritsu, see BLACK_MAX). Writes char_STOCK_ID.json."""
 import sys, os, json, numpy as np, subprocess, cv2
 from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
@@ -58,6 +61,10 @@ def real_lab(name, scan, evn):
     f = REAL[f'{name}-{evn}-{scan}']
     sg = enc2lab(np.array(f['sg_rgb']))[keep]; k = enc2lab(np.array(f['kodak_rgb']))
     return np.vstack([sg, k])
+# A frame whose darkest patch prints above this L* is a failed negative (veiled shadows: their tint is the scan's noise and
+# lift, not the stock's): Superia 400 at -1 EV on the Noritsu reads 21, the other 53 chart frames 1-9. Left in, it alone made
+# X-Tra's shadows green-yellow (tint B -0.118: rocks in shade green on a photo), which the site's photo scenes do not show.
+BLACK_MAX = 12.0
 NP = 14   # contrast, shadow contrast, interimage matrix rows with zero sum (2 free per row: a row constant does nothing on
 # zero-sum deviations), tints R / B at the 3 inner levels (-1.5 / 0 / +1.5 EV): the chart's neutrals do not reach +-3 EV, so
 # the end knots take their neighbour's value (flat beyond the data). Free there, they extrapolated: X-Tra's -3 EV tint B +0.12
@@ -102,35 +109,41 @@ def start():
     return pack(json.load(open(os.environ['INIT']))) if os.environ.get('INIT') else np.zeros(NP)
 if __name__ == '__main__':
     stock, name = sys.argv[1], sys.argv[2]
-    data_dir(stock); data_dir('kodak_gold_200')
-    gold = {(sc, e): render('kodak_gold_200', sc, ev, {}, f'gold_{sc}_{e}') for sc in SCANS for e, ev in EVS.items()}
-    tgt = {k: gold[k] + real_lab(name, *k) - real_lab('Gold', *k) for k in gold}
+    refst, refname, refchar = sys.argv[3:6] if len(sys.argv) > 3 else ('kodak_gold_200', 'Gold', None)
+    rch = json.load(open(refchar)) if refchar else {}
+    data_dir(stock); data_dir(refst)
+    skip = set(filter(None, os.environ.get('SKIP', '').split(',')))
+    frames = [(sc, e) for sc in SCANS for e in EVS if f'{e}-{sc}' not in skip]
+    for sc, e in frames:
+        if (b := real_lab(name, sc, e)[:, 0].min()) > BLACK_MAX: sys.exit(f'{name} {e} {sc}: darkest patch L* {b:.0f}, a failed negative: SKIP it')
+    ref = {(sc, e): render(refst, sc, EVS[e], rch, f'{refst}_{sc}_{e}_{os.getpid()}') for sc, e in frames}
+    tgt = {k: ref[k] + real_lab(name, *k) - real_lab(refname, *k) for k in ref}
     stage = ['grey']
     def res(x, final=False):
-        ch = unpack(x); keys = list(gold)
+        ch = unpack(x); keys = list(ref)
         outs = list(pool.map(lambda k: render(stock, k[0], EVS[k[1]], ch, f'{stock}_{k[0]}_{k[1]}_{os.getpid()}_{abs(hash(k))}'), keys))
-        # the stock's common character: the mean over the frames (2 scanners x 3 EV) of S - Gold, ours against the real; the
+        # the stock's common character: the mean over the frames (2 scanners x 3 EV) of S - Ref, ours against the real; the
         # frame-to-frame part of the real difference is the lab's (exposure, AutoSetup on each frame), not the stock's
-        od = np.mean([o - gold[k] for o, k in zip(outs, keys)], 0); rd = np.mean([tgt[k] - gold[k] for k in keys], 0)
+        od = np.mean([o - ref[k] for o, k in zip(outs, keys)], 0); rd = np.mean([tgt[k] - ref[k] for k in keys], 0)
         d = od - rd; d[:, 0] -= d[NEUT, 0].mean()   # the operator's exposure: a mean L* offset (on the greys) is a nuisance
         r = d[NEUT if stage[0] == 'grey' else ~NEUT].ravel() * np.sqrt(len(keys))
         reg = LAM * 20 * regv(x)
         return np.concatenate([r, reg]) if not final else (outs, keys)
     def report(x, label):
         outs, keys = res(x, True)
-        od = np.mean([o - gold[k] for o, k in zip(outs, keys)], 0); rd = np.mean([tgt[k] - gold[k] for k in keys], 0)
-        gL = np.mean([gold[k] for k in keys], 0)[:, 0]; rows = []
+        od = np.mean([o - ref[k] for o, k in zip(outs, keys)], 0); rd = np.mean([tgt[k] - ref[k] for k in keys], 0)
+        gL = np.mean([ref[k] for k in keys], 0)[:, 0]; rows = []
         for lo, hi in [(5, 25), (25, 45), (45, 65), (65, 85), (85, 100)]:
             m = NEUT & (gL >= lo) & (gL < hi)
             if m.any(): rows.append(f'L{lo}-{hi} ours {od[m, 1].mean():+.1f}/{od[m, 2].mean():+.1f} real {rd[m, 1].mean():+.1f}/{rd[m, 2].mean():+.1f}')
-        print(label, 'greys a*/b* (S-Gold):', ' | '.join(rows))
+        print(label, 'greys a*/b* (S-Ref):', ' | '.join(rows))
         e = od - rd; e[:, 0] -= e[NEUT, 0].mean()
         print(label, f'common error: greys {np.linalg.norm(e[NEUT], axis=1).mean():.2f} colours {np.linalg.norm(e[~NEUT], axis=1).mean():.2f} | '
               f'real magnitude {np.linalg.norm(rd, axis=1).mean():.2f}', flush=True)
         for o, k in zip(outs, keys):
-            d = o - tgt[k]; d[:, 0] -= d[:, 0].mean(); g = o - gold[k]; t = tgt[k] - gold[k]
+            d = o - tgt[k]; d[:, 0] -= d[:, 0].mean(); g = o - ref[k]; t = tgt[k] - ref[k]
             print(f'{label} {k[0][:4]} {k[1]:8s} dE76 to target {np.linalg.norm(d, axis=1).mean():5.2f} | '
-                  f'(S-Gold) ours {np.linalg.norm(g, axis=1).mean():5.2f} real {np.linalg.norm(t, axis=1).mean():5.2f}', flush=True)
+                  f'(S-Ref) ours {np.linalg.norm(g, axis=1).mean():5.2f} real {np.linalg.norm(t, axis=1).mean():5.2f}', flush=True)
     x = start()
     report(x, 'before')
     x = two_stage(res, x, stage)

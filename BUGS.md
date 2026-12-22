@@ -6,6 +6,10 @@
 
 ## Risolti
 
+- **La dominante della pellicola tolta come fosse luce** (v6.2; dalla 6.0). AutoSetup (Frontier, Noritsu) e l'inversione di
+  Nessuno leggevano la dominante del fotogramma dopo il carattere della pellicola. Ora la leggono rispetto al grigio della
+  pellicola (`frontier.rs` `auto_setup`, `invert.js`). Misure in `eval/V4.md` 6.2.
+
 - **Encoder JPEG vecchio dopo un aggiornamento** (v6.1; dalla 4.45). `stamp-version.sh` cercava `new Worker('export-worker.js')`
   in `app.js`, ma il worker era passato in `lib/encoder.js`: online partiva senza `?v=`, quindi il browser poteva usare quello in
   cache della versione prima. Ora prende il `?v=` del modulo che lo avvia, come gli altri worker; un worker senza `?v=` ferma il
