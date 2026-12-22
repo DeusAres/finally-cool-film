@@ -1,0 +1,16 @@
+# X-Tra 400 rebuilt from its data sheet (work in progress, NOT released)
+
+State: the X-Tra and C200 profiles have new density curves; films.js still has the 6.2 characters (fitted on the old curves).
+Do not deploy before the characters and the scanners are refitted on them. Scripts: as run in a scratch folder (paths to adapt).
+- Sources: Fujifilm AF3-0217E (X-Tra 400, 2006), AF3-151E (its earlier version), AF3-0249E (C200): not in the repo.
+- Defect: the upstream curves did not give the sheet's Status M densities: X-Tra 1.8 log H below 0 reads blue 0.37 over base, sheet
+  0.69; blue gamma 0.78 vs 0.70. The dye and mask spectra match. Status M weights (sm.py) are from memory of ISO 5-3: to verify.
+- Checks of the new curves: an 18 % grey reads red ~0.88 (sheet: 0.75-0.95); C200 -> X-Tra 0.83 stop (ISO 200 -> 400: 1).
+- They do not improve the chart fit by themselves (X-Tra - C200, greys / colours 2.39 / 3.35 -> 2.45 / 3.76 after the refit).
+- Rejected: one fixed inversion (Gold's) for every stock: greys go magenta (+0.4..+1.5 a*), real shadows go green (-1.6..-2.8).
+- Nessuno, near-neutral pixels, X-Tra - Gold a*/b* at L* 5-20, 20-35, 35-50, 50-65, 65-80 (sea, rock, chimney):
+  real -3.4/+7.6 -3.2/+1.7 -1.7/+1.1 +0.4/+0.1 +1.8/+1.5 (chained: X-Tra - C200 charts + C200 - Gold pairs, both through scanners)
+  6.2 -12.0/+21.3 -15.1/+24.4 -13.0/+20.0 -4.6/+3.7 -1.2/-0.1; char_none.json -3.2/+5.9 -3.1/+3.0 -1.7/+1.1 +0.3/+0.5 +1.6/+1.0
+  held out (dusk, cat, bridge): 6.2 -9.5/+7.3 -11.3/+12.2 -8.6/+14.1 -2.4/+3.5 -0.1/+1.2; char_none.json -2.9/-0.1 -2.2/-1.9 +0.1/-1.1
+  +1.3/+0.9 +1.4/+1.4 (a* holds, the shadows' warmth does not).
+- Cause: the tint was fitted through the scanners' curves, which compress the shadows, so it came out too large for Nessuno.
