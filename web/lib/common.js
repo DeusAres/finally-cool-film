@@ -3,6 +3,8 @@ import init, * as sf from '../pkg/spektrafilm_wasm.js';
 import { LIN8, P3_TO_REC2020, displayGain } from './color.js';
 import { stripRows, turnRows } from './util.js';
 import { FILM_DEFAULT, profilePath } from './films.js';
+import { INPUT_WGSL } from './lens-gpu.js';
+import { OUTPUT_WGSL } from './output.js';
 
 export { sf };
 
@@ -45,9 +47,22 @@ function watchDevice() {
 /** Load wasm + data files. Resolves to true when the WebGPU backend is up. */
 export async function bootEngine() {
   watchDevice();
-  await init();
-  await Promise.all(DATA_FILES.map(registerData));
-  return !!navigator.gpu && await sf.init_gpu();
+  wasm ??= init();
+  const [gpu] = await Promise.all([bootGpu(), ...DATA_FILES.map(registerData)]);   // the downloads side by side, not wasm then data
+  return gpu;
+}
+
+let wasm = null;   // init()'s promise
+// The shaders are asked for this long after the backend is up, ms (a choice): the browser answers the GPU's requests in order, and
+// "Pronto" waits for one of the app's (the adapter's name for the log); nobody picks a photo sooner.
+const WARM_UP_AFTER = 200;
+/** The WebGPU backend; its shaders are compiled right after (warm_up), so that the first photo does not wait for them. Hyper Tone's
+ * input shader is left to its first use: most photos open without it, and one picked at once would wait for it. */
+async function bootGpu() {
+  await wasm;
+  const ok = !!navigator.gpu && await sf.init_gpu();
+  if (ok) setTimeout(() => sf.warm_up(INPUT_WGSL, OUTPUT_WGSL), WARM_UP_AFTER);
+  return ok;
 }
 
 const registered = new Map();   // data file -> its fetch + register (once: a second ask waits for the first)
@@ -56,7 +71,9 @@ function registerData(p) {
     registered.set(p, (async () => {
       const r = await fetch('data/' + p);
       if (!r.ok) throw new Error(`fetch ${p}: ${r.status}`);
-      sf.register_file('data/' + p, new Uint8Array(await r.arrayBuffer()));
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      await wasm;
+      sf.register_file('data/' + p, bytes);
     })().catch((e) => { registered.delete(p); throw e; }));   // a failed fetch (offline) may be tried again
   }
   return registered.get(p);

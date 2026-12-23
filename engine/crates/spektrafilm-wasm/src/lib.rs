@@ -27,6 +27,17 @@ pub async fn init_gpu() -> bool {
     true
 }
 
+/// Compile the shaders of a render ahead of the first one (`WgpuBackend::warm_up`); `input` / `output`: `process_frame`'s. A no-op
+/// before `init_gpu`.
+#[wasm_bindgen]
+pub fn warm_up(input: &str, output: &str) {
+    GPU.with(|g| {
+        if let Some(b) = g.borrow().as_ref() {
+            b.warm_up(input, output);
+        }
+    });
+}
+
 #[wasm_bindgen(start)]
 pub fn init() {
     console_error_panic_hook::set_once();

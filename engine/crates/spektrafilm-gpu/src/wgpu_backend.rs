@@ -2,6 +2,8 @@
 
 #[cfg(feature = "wgpu-backend")]
 use std::borrow::Cow;
+#[cfg(feature = "wgpu-backend")]
+use std::collections::HashMap;
 
 #[cfg(feature = "wgpu-backend")]
 use spektrafilm_math::image::ImageBuf;
@@ -25,12 +27,20 @@ const WG_1D: u32 = 256;
 /// takes same-usage ones of at least the asked size back (cleared on the GPU
 /// first, so they read exactly like fresh zero-initialised buffers). A reused
 /// buffer can be larger than asked (export tiles differ in size, see
-/// `POOL_MAX_SLACK`): bindings and maps use only the asked part
-/// (`UsedRange`). Pooled buffers their role outgrew (another photo) are
-/// destroyed then. Small init-with-contents buffers
-/// (uniforms, LUTs, kernels) are created and destroyed per frame. Poolable:
+/// `POOL_MAX_SLACK`): maps use only the asked part (`UsedRange`), bindings the
+/// whole buffer (the shaders take their sizes from their params, none asks
+/// `arrayLength`), so a binding does not change with the tile's size. Pooled
+/// buffers their role outgrew (another photo) are destroyed then. Poolable:
 /// COPY_DST (a reused buffer may be cleared by a copy command) and not mapped
 /// at creation.
+///
+/// Small buffers with contents (uniforms, kernels, curves) are kept too, one per
+/// role and use in the frame, and rewritten when their contents change; and with
+/// every buffer staying the same from render to render so do the BIND GROUPS,
+/// which are kept by what they bind (`BindKey`). WebGPU cannot free a bind group
+/// and WebKit keeps what one holds until a garbage collection (`alloc_preview`):
+/// until 6.14 each render made 34 bind groups and 49 buffers, a 10 MP export 432
+/// and 481.
 ///
 /// A request takes back first the buffer that had its role (its label) last
 /// frame, whatever its size, then the smallest other one within
@@ -45,6 +55,7 @@ trait TrackedCreate {
     /// before reading any of it: a reused one is not zeroed.
     fn create_buffer_overwritten_t(&self, desc: &wgpu::BufferDescriptor<'_>) -> wgpu::Buffer;
     fn create_buffer_init_t(&self, desc: &wgpu::util::BufferInitDescriptor<'_>) -> wgpu::Buffer;
+    fn create_bind_group_t(&self, desc: &wgpu::BindGroupDescriptor<'_>) -> wgpu::BindGroup;
 }
 
 /// Another role's free buffer is reused for a request of at least
@@ -65,8 +76,14 @@ const POOL_MAX_SLACK: u64 = 4;
 #[derive(Default)]
 struct BufferPool {
     queue: Option<wgpu::Queue>,
-    /// Created with contents or not poolable: destroyed at frame end.
+    /// Not poolable: destroyed at frame end.
     transient: Vec<wgpu::Buffer>,
+    /// Small buffers with contents, by role (the label), usage and how many of that role the frame had already asked for.
+    filled: HashMap<(String, wgpu::BufferUsages, u32), StaticBuf>,
+    /// How many of each role this frame has asked for (`begin_frame`).
+    filled_uses: HashMap<String, u32>,
+    /// The bind groups, by what they bind. One goes when a buffer or texture of its goes (`unbind`).
+    binds: HashMap<BindKey, wgpu::BindGroup>,
     /// Poolable buffers handed out during the current frame, with their role
     /// (the label asked).
     used: Vec<(wgpu::Buffer, String)>,
@@ -86,6 +103,87 @@ struct BufferPool {
     freed: u64,
 }
 
+/// What a bind group binds: two of the same key are the same.
+#[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
+#[derive(PartialEq, Eq, Hash)]
+struct BindKey {
+    layout: wgpu::BindGroupLayout,
+    entries: Vec<(u32, Bound)>,
+}
+
+#[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
+#[derive(PartialEq, Eq, Hash)]
+enum Bound {
+    /// Buffer, offset, size (None: to its end).
+    Buffer(wgpu::Buffer, u64, Option<wgpu::BufferSize>),
+    View(wgpu::TextureView),
+    Sampler(wgpu::Sampler),
+}
+
+#[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
+impl BindKey {
+    fn of(desc: &wgpu::BindGroupDescriptor<'_>) -> Self {
+        let bound = |r: &wgpu::BindingResource<'_>| match r {
+            wgpu::BindingResource::Buffer(b) => Bound::Buffer(b.buffer.clone(), b.offset, b.size),
+            wgpu::BindingResource::TextureView(v) => Bound::View((*v).clone()),
+            wgpu::BindingResource::Sampler(s) => Bound::Sampler((*s).clone()),
+            _ => unreachable!("no other binding in the chain"),
+        };
+        Self { layout: desc.layout.clone(), entries: desc.entries.iter().map(|e| (e.binding, bound(&e.resource))).collect() }
+    }
+}
+
+/// Bind groups kept at most, then all are dropped and made again: a render uses 34, and the settings and photo slots an app session goes
+/// through (scanner, blurs that come and go with the size, the preview's and the export's frame) a few times that. A guard, not a
+/// measurement.
+#[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
+const MAX_BIND_GROUPS: usize = 256;
+
+#[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
+impl BufferPool {
+    /// Drop the bind groups that hold `buf`, about to be destroyed: they would keep its memory.
+    fn unbind(&mut self, buf: &wgpu::Buffer) {
+        self.binds.retain(|k, _| !k.entries.iter().any(|(_, b)| matches!(b, Bound::Buffer(x, ..) if x == buf)));
+    }
+
+    /// Drop the bind groups that hold a texture (the input pass's): called when one is destroyed.
+    fn unbind_textures(&mut self) {
+        self.binds.retain(|k, _| !k.entries.iter().any(|(_, b)| matches!(b, Bound::View(_))));
+    }
+
+    /// The buffer with `desc`'s contents: the one its role's same use had last frame, rewritten if they changed.
+    fn filled(&mut self, device: &wgpu::Device, desc: &wgpu::util::BufferInitDescriptor<'_>) -> wgpu::Buffer {
+        let role = desc.label.unwrap_or_default().to_owned();
+        let uses = self.filled_uses.entry(role.clone()).or_insert(0);
+        let key = (role, desc.usage, *uses);
+        *uses += 1;
+        let queue = self.queue.as_ref().expect("the queue is set with the device");
+        let len = desc.contents.len() as u64;
+        if let Some(e) = self.filled.get_mut(&key).filter(|e| e.buf.size() >= len) {
+            if e.bytes != desc.contents {
+                // In order: the frames that read the old contents are submitted, this one is not yet.
+                queue.write_buffer(&e.buf, 0, desc.contents);
+                e.bytes.clear();
+                e.bytes.extend_from_slice(desc.contents);
+            }
+            return e.buf.clone();
+        }
+        // Rounded up: a kernel that grows with its blur keeps its buffer.
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: desc.label,
+            size: len.next_power_of_two(),
+            usage: desc.usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buf, 0, desc.contents);
+        if let Some(old) = self.filled.insert(key, StaticBuf { bytes: desc.contents.to_vec(), buf: buf.clone() }) {
+            self.unbind(&old.buf);
+            old.buf.destroy();
+        }
+        buf
+    }
+}
+
 #[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
 thread_local! {
     static POOL: std::cell::RefCell<BufferPool> = std::cell::RefCell::new(BufferPool::default());
@@ -100,11 +198,31 @@ impl TrackedCreate for wgpu::Device {
         create_buffer_pooled(self, desc, false)
     }
     fn create_buffer_init_t(&self, desc: &wgpu::util::BufferInitDescriptor<'_>) -> wgpu::Buffer {
-        use wgpu::util::DeviceExt;
-        let buf = self.create_buffer_init(desc);
         #[cfg(target_arch = "wasm32")]
-        POOL.with(|p| p.borrow_mut().transient.push(buf.clone()));
-        buf
+        return POOL.with(|p| p.borrow_mut().filled(self, desc));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use wgpu::util::DeviceExt;
+            self.create_buffer_init(desc)
+        }
+    }
+    fn create_bind_group_t(&self, desc: &wgpu::BindGroupDescriptor<'_>) -> wgpu::BindGroup {
+        #[cfg(target_arch = "wasm32")]
+        return POOL.with(|p| {
+            let binds = &mut p.borrow_mut().binds;
+            let key = BindKey::of(desc);
+            if let Some(g) = binds.get(&key) {
+                return g.clone();
+            }
+            if binds.len() >= MAX_BIND_GROUPS {
+                binds.clear();
+            }
+            let g = self.create_bind_group(desc);
+            binds.insert(key, g.clone());
+            g
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        self.create_bind_group(desc)
     }
 }
 
@@ -170,24 +288,15 @@ fn create_buffer_pooled(device: &wgpu::Device, desc: &wgpu::BufferDescriptor<'_>
 }
 
 /// The part of a buffer its frame asked for: all of it, except a pooled
-/// buffer reused for a smaller request (`create_buffer_pooled`). Every
-/// binding and map goes through these, so a shader or a readback sees
-/// exactly the size asked, whatever buffer the pool handed out.
+/// buffer reused for a smaller request (`create_buffer_pooled`). A readback
+/// maps exactly that.
 #[cfg(feature = "wgpu-backend")]
 trait UsedRange {
-    fn used_binding(&self) -> wgpu::BindingResource<'_>;
     fn used_slice(&self) -> wgpu::BufferSlice<'_>;
 }
 
 #[cfg(feature = "wgpu-backend")]
 impl UsedRange for wgpu::Buffer {
-    fn used_binding(&self) -> wgpu::BindingResource<'_> {
-        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer: self,
-            offset: 0,
-            size: asked_size(self).and_then(wgpu::BufferSize::new),
-        })
-    }
     fn used_slice(&self) -> wgpu::BufferSlice<'_> {
         match asked_size(self) {
             Some(size) => self.slice(..size),
@@ -209,13 +318,16 @@ fn asked_size(buf: &wgpu::Buffer) -> Option<u64> {
     }
 }
 
-/// Start queueing the zeroing of reused pooled buffers (wasm; no-op elsewhere).
+/// Start of a frame (wasm; no-op elsewhere): the roles' small buffers are handed out from the first again, and the zeroing of
+/// reused pooled buffers is queued (`flush_pending_clears`).
 #[cfg(feature = "wgpu-backend")]
-fn pool_batching(on: bool) {
+fn begin_frame() {
     #[cfg(target_arch = "wasm32")]
-    POOL.with(|p| p.borrow_mut().batching = on);
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = on;
+    POOL.with(|p| {
+        let mut p = p.borrow_mut();
+        p.filled_uses.clear();
+        p.batching = true;
+    });
 }
 
 /// Encode the queued clears at the head of `encoder` and stop batching.
@@ -246,7 +358,8 @@ fn release_frame_buffers() {
         let p = &mut *p;
         let outgrown = std::mem::take(&mut p.outgrown);
         let (dead, kept): (Vec<_>, Vec<_>) = p.free.drain(..).partition(|(_, r)| outgrown.contains(r));
-        for b in p.transient.drain(..).chain(dead.into_iter().map(|(b, _)| b)) {
+        for b in p.transient.split_off(0).into_iter().chain(dead.into_iter().map(|(b, _)| b)) {
+            p.unbind(&b);
             p.freed += b.size();
             b.destroy();
         }
@@ -336,7 +449,11 @@ fn texture_bytes(t: &wgpu::Texture) -> u64 {
 #[cfg(feature = "wgpu-backend")]
 fn destroy_frame(t: wgpu::Texture) {
     #[cfg(target_arch = "wasm32")]
-    POOL.with(|p| p.borrow_mut().freed += texture_bytes(&t));
+    POOL.with(|p| {
+        let mut p = p.borrow_mut();
+        p.freed += texture_bytes(&t);
+        p.unbind_textures();
+    });
     t.destroy();
 }
 
@@ -470,22 +587,29 @@ struct WebIo {
     /// The photo: the app's preview and its full-resolution frame (zoomed tiles, export), both kept so a tile does not replace
     /// the preview's upload. The input pass samples the preview, or with `at` the full frame's window from that pixel on
     /// (`use_frame`, `use_full_window`).
-    preview: Option<wgpu::Texture>,
+    preview: Option<Sampled>,
     /// The preview's size in its texture, from the top left corner (`square_texture`).
     preview_size: (u32, u32),
     full: Option<FullFrame>,
-    window: Option<wgpu::Texture>,
+    window: Option<Sampled>,
     at: Option<(u32, u32)>,
     input: Option<InputPass>,
     pack: Option<OutputPass>,
     /// The caller-supplied shaders' pipelines, by source, most recent first (`caller_pipeline`).
-    input_pipes: Vec<(String, wgpu::ComputePipeline)>,
-    pack_pipes: Vec<(String, wgpu::ComputePipeline)>,
+    input_pipes: Vec<(String, CachedPipelineRef)>,
+    pack_pipes: Vec<(String, CachedPipelineRef)>,
     /// Linear clamp sampler of the input pass (stateless: made once).
     sampler: Option<wgpu::Sampler>,
     /// Bumped by every (re)allocation or upload of the preview: its content, for the film cache key.
     frame_gen: u64,
     film: FilmCache,
+}
+
+/// A frame's texture and the one view of it the input passes bind (a view of their own each made each its own bind group).
+#[cfg(feature = "wgpu-backend")]
+struct Sampled {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -501,6 +625,38 @@ struct InputPass {
     gain_lut: Vec<f32>,
 }
 
+/// The shaders of the app's render (film scanned through a LUT, with halation, diffusion, DIR couplers and grain), for `warm_up`. One
+/// missing here is compiled at its first use, as all were.
+#[cfg(feature = "wgpu-backend")]
+const APP_CHAIN: [&str; 14] = [
+    include_str!("../../spektrafilm-shaders/wgsl/hanatos2025_rgb_to_raw.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_h.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_v.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_v_add.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/scatter_mix_v.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/halation_threshold.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/downsample_area.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/upsample_bilinear.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/log10_inplace.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/density_curve_interp.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/dir_matmul.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/add_scaled.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/grain_hash.wgsl"),
+    include_str!("../../spektrafilm-shaders/wgsl/scan_lut.wgsl"),
+];
+
+/// The bindings a chain shader declares, in order (one line each, numbered from 0): the layout its call sites state.
+#[cfg(feature = "wgpu-backend")]
+fn declared_bindings(wgsl: &str) -> Vec<wgpu::BufferBindingType> {
+    wgsl.lines()
+        .filter(|l| l.starts_with("@group(0) @binding("))
+        .map(|l| match l {
+            l if l.contains("var<uniform>") => wgpu::BufferBindingType::Uniform,
+            l => wgpu::BufferBindingType::Storage { read_only: !l.contains("read_write") },
+        })
+        .collect()
+}
+
 /// Caller-supplied shaders kept compiled (`WebIo::input_pipes` / `pack_pipes`): the app switches between a few (app.js
 /// INPUT_SHADERS: plain, v3, Hyper Tone; the output passes), e.g. Hyper Tone on and off, or UI 2's default render (Hyper Tone
 /// off) between two renders with it; one slot recompiled the big input shader at each switch (hundreds of ms on a phone).
@@ -509,7 +665,7 @@ const CALLER_PIPES: usize = 4;
 
 /// The pipeline of `wgsl` from `cache` (made the most recent), compiled on a miss; the least recent goes past CALLER_PIPES.
 #[cfg(feature = "wgpu-backend")]
-fn caller_pipeline(device: &wgpu::Device, cache: &mut Vec<(String, wgpu::ComputePipeline)>, wgsl: &str, label: &str) -> wgpu::ComputePipeline {
+fn caller_pipeline(device: &wgpu::Device, cache: &mut Vec<(String, CachedPipelineRef)>, wgsl: &str, label: &str) -> CachedPipelineRef {
     let e = match cache.iter().position(|(src, _)| src == wgsl) {
         Some(i) => cache.remove(i),
         None => {
@@ -525,7 +681,7 @@ fn caller_pipeline(device: &wgpu::Device, cache: &mut Vec<(String, wgpu::Compute
                 compilation_options: Default::default(),
                 cache: None,
             });
-            (wgsl.to_owned(), pipe)
+            (wgsl.to_owned(), CachedPipelineRef { layout: pipe.get_bind_group_layout(0), pipeline: pipe })
         }
     };
     let pipe = e.1.clone();
@@ -683,13 +839,13 @@ pub struct WgpuBackend {
     queue: wgpu::Queue,
     /// Cache compiled compute pipelines keyed by shader source pointer.
     /// `&'static str` is fine because all our shader sources come from `include_str!`.
-    pipeline_cache: std::sync::Mutex<std::collections::HashMap<usize, CachedPipeline>>,
+    pipeline_cache: std::sync::Mutex<HashMap<usize, CachedPipeline>>,
     #[cfg(target_arch = "wasm32")]
     pending_readback: std::sync::Mutex<Option<PendingReadback>>,
     io: std::sync::Mutex<WebIo>,
     /// Read-only tables that rarely change between frames (spectral data,
     /// curves, LUTs), kept on the GPU while their contents are unchanged.
-    static_bufs: std::sync::Mutex<std::collections::HashMap<&'static str, StaticBuf>>,
+    static_bufs: std::sync::Mutex<HashMap<&'static str, StaticBuf>>,
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -782,11 +938,11 @@ impl WgpuBackend {
             info,
             device,
             queue,
-            pipeline_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+            pipeline_cache: std::sync::Mutex::new(HashMap::new()),
             #[cfg(target_arch = "wasm32")]
             pending_readback: std::sync::Mutex::new(None),
             io: std::sync::Mutex::new(WebIo::default()),
-            static_bufs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            static_bufs: std::sync::Mutex::new(HashMap::new()),
         })
     }
 
@@ -800,20 +956,21 @@ impl WgpuBackend {
     #[cfg(target_arch = "wasm32")]
     pub fn memory(&self) -> (u64, u64) {
         let io = self.io.lock().unwrap();
-        let textures: u64 = [&io.preview, &io.window].into_iter().flatten().map(texture_bytes).sum::<u64>() + io.full.as_ref().map_or(0, FullFrame::bytes);
+        let textures: u64 = [&io.preview, &io.window].into_iter().flatten().map(|t| texture_bytes(&t.texture)).sum::<u64>() + io.full.as_ref().map_or(0, FullFrame::bytes);
         let films: u64 = io.film.developed.iter().chain(&io.film.exposed).map(|(_, b)| b.size()).sum();
         let statics: u64 = self.static_bufs.lock().unwrap().values().map(|e| e.buf.size()).sum();
         POOL.with(|p| {
             let p = p.borrow();
-            let pooled: u64 = p.free.iter().chain(&p.used).map(|(b, _)| b.size()).sum();
+            let pooled: u64 = p.free.iter().chain(&p.used).map(|(b, _)| b.size()).sum::<u64>() + p.filled.values().map(|e| e.buf.size()).sum::<u64>();
             (textures + films + statics + pooled, p.freed)
         })
     }
 
     /// Storage buffer holding `bytes`, reused from an earlier frame when the
     /// contents under `label` are byte-identical (exact comparison), rewritten
-    /// when only they changed (the scanner's LUT, 1.4 MB, changes with every
-    /// photo, turn and scanner slider: a new buffer each time was one more for
+    /// when they changed and fit (the scanner's LUT, 1.4 MB, changes with every
+    /// photo, turn and scanner slider; the input pass's table is 1 MB with
+    /// Hyper Tone, a few KB without: a new buffer each time was one more for
     /// WebKit to hold on to, `alloc_preview`). One content per label a frame.
     fn static_storage(&self, label: &'static str, bytes: &[u8]) -> wgpu::Buffer {
         self.static_storage_by(label, bytes.len(), |old| old == bytes, || bytes.to_vec())
@@ -839,8 +996,8 @@ impl WgpuBackend {
     ) -> wgpu::Buffer {
         use wgpu::util::DeviceExt;
         let mut cache = self.static_bufs.lock().unwrap();
-        if let Some(e) = cache.get_mut(label).filter(|e| e.bytes.len() == len) {
-            if !same(&e.bytes) {
+        if let Some(e) = cache.get_mut(label).filter(|e| e.buf.size() >= len as u64) {
+            if e.bytes.len() != len || !same(&e.bytes) {
                 e.bytes = make();
                 self.queue.write_buffer(&e.buf, 0, &e.bytes);
             }
@@ -855,7 +1012,10 @@ impl WgpuBackend {
         if let Some(old) = cache.insert(label, StaticBuf { bytes, buf: buf.clone() }) {
             // Buffer drop is a no-op on WebGPU: free the replaced one explicitly.
             #[cfg(target_arch = "wasm32")]
-            old.buf.destroy();
+            {
+                POOL.with(|p| p.borrow_mut().unbind(&old.buf));
+                old.buf.destroy();
+            }
             #[cfg(not(target_arch = "wasm32"))]
             drop(old);
         }
@@ -906,15 +1066,17 @@ impl WgpuBackend {
     /// 6.12) and the input shader's division by the side is exact in f32: a photo's pixel lands on the same sampling position
     /// whatever texture holds it (web/lib/lens-gpu.js `at`). With sides of any size up to 0.07 % of an export's values changed
     /// (the grain amplifies the last bit).
-    fn square_texture(&self, slot: &mut Option<wgpu::Texture>, label: &str, long: u32, format: wgpu::TextureFormat) {
-        if slot.as_ref().is_some_and(|t| t.width() >= long && t.format() == format) {
+    fn square_texture(&self, slot: &mut Option<Sampled>, label: &str, long: u32, format: wgpu::TextureFormat) {
+        if slot.as_ref().is_some_and(|t| t.texture.width() >= long && t.texture.format() == format) {
             return;
         }
         if let Some(t) = slot.take() {
-            destroy_frame(t);
+            destroy_frame(t.texture);
         }
         let side = long.next_power_of_two();
-        *slot = Some(self.frame_texture(label, side, side, format));
+        let texture = self.frame_texture(label, side, side, format);
+        let view = texture.create_view(&Default::default());
+        *slot = Some(Sampled { texture, view });
     }
 
     fn frame_texture(&self, label: &str, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -936,7 +1098,7 @@ impl WgpuBackend {
         if slot == PREVIEW {
             io.frame_gen += 1;
             if let Some(t) = io.preview.take() {
-                destroy_frame(t);
+                destroy_frame(t.texture);
             }
         } else if let Some(f) = io.full.take() {
             f.destroy();
@@ -987,7 +1149,7 @@ impl WgpuBackend {
                 return;
             }
             self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo { texture: &tex.texture, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All },
                 &bytes[..(rows * width * px_bytes) as usize],
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * px_bytes), rows_per_image: Some(rows) },
                 wgpu::Extent3d { width, height: rows, depth_or_array_layers: 1 },
@@ -1023,6 +1185,17 @@ impl WgpuBackend {
         io.pack = None;
     }
 
+    /// Ask for every pipeline of a render with these input and output shaders. The browser compiles them in its GPU process: this returns
+    /// at once, and the first render does not wait for them.
+    pub fn warm_up(&self, input: &str, output: &str) {
+        let mut io = self.io.lock().unwrap();
+        caller_pipeline(&self.device, &mut io.input_pipes, input, "input_pass");
+        caller_pipeline(&self.device, &mut io.pack_pipes, output, "pack_rgba8");
+        for wgsl in APP_CHAIN {
+            self.cached_pipeline(wgsl, &declared_bindings(wgsl));
+        }
+    }
+
     fn encode_input_pass(&self, encoder: &mut wgpu::CommandEncoder, req: &InputPass, out: &wgpu::Buffer, w: u32, h: u32) {
         let mut io = self.io.lock().unwrap();
         let pipe = caller_pipeline(&self.device, &mut io.input_pipes, &req.wgsl, "input_pass");
@@ -1036,30 +1209,29 @@ impl WgpuBackend {
         let sampler = io.sampler.as_ref().unwrap();
         let frame = match (io.at, io.full.as_ref()) {
             (None, _) => io.preview.as_ref(),
-            (Some((x, y)), Some(full)) => io.window.as_ref().inspect(|t| full.encode_window(encoder, t, x, y)),
+            (Some((x, y)), Some(full)) => io.window.as_ref().inspect(|t| full.encode_window(encoder, &t.texture, x, y)),
             (Some(_), None) => None,
         }
         .expect("alloc_frame before an input pass");
-        let view = frame.create_view(&Default::default());
         let uni = self.device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
             label: Some("input_uniform"),
             contents: bytemuck::cast_slice(&req.uniform),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let gain_lut = self.static_storage("input_gain_lut", bytemuck::cast_slice(&req.gain_lut));
-        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &pipe.get_bind_group_layout(0),
+            layout: &pipe.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&frame.view) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: uni.used_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: out.used_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: gain_lut.used_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: uni.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: out.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: gain_lut.as_entire_binding() },
             ],
         });
         let mut pass = encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(&pipe);
+        pass.set_pipeline(&pipe.pipeline);
         pass.set_bind_group(0, &bg, &[]);
         pass.dispatch_workgroups(w.div_ceil(16), h.div_ceil(16), 1);
     }
@@ -1092,17 +1264,17 @@ impl WgpuBackend {
             contents: bytemuck::cast_slice(&params),
             usage: wgpu::BufferUsages::STORAGE,
         });
-        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &pipe.get_bind_group_layout(0),
+            layout: &pipe.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: src.used_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: dst.used_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: dims.used_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: src.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: dst.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: dims.as_entire_binding() },
             ],
         });
         let mut pass = encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(&pipe);
+        pass.set_pipeline(&pipe.pipeline);
         pass.set_bind_group(0, &bg, &[]);
         pass.dispatch_workgroups(gx, gy, 1);
     }
@@ -1152,7 +1324,7 @@ impl WgpuBackend {
         &self,
         shader_source: &'static str,
         layout_entries_fn: F,
-    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<usize, CachedPipeline>>
+    ) -> std::sync::MutexGuard<'_, HashMap<usize, CachedPipeline>>
     where
         F: FnOnce() -> Vec<wgpu::BindGroupLayoutEntry>,
     {
@@ -1252,11 +1424,11 @@ impl WgpuBackend {
             .enumerate()
             .map(|(i, buf)| wgpu::BindGroupEntry {
                 binding: i as u32,
-                resource: buf.used_binding(),
+                resource: buf.as_entire_binding(),
             })
             .collect();
 
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind_group = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some("compute_bind_group"),
             layout: &bind_group_layout,
             entries: &bind_entries,
@@ -1393,47 +1565,47 @@ impl WgpuBackend {
             layout,
         );
 
-        let bg_h = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg_h = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some("bg_blur_h"),
             layout: &h_pipe.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params_buf.used_binding(),
+                    resource: params_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: buf_in.used_binding(),
+                    resource: buf_in.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: kernel_buf.used_binding(),
+                    resource: kernel_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: buf_mid.used_binding(),
+                    resource: buf_mid.as_entire_binding(),
                 },
             ],
         });
-        let bg_v = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg_v = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some("bg_blur_v"),
             layout: &v_pipe.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params_buf.used_binding(),
+                    resource: params_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: buf_mid.used_binding(),
+                    resource: buf_mid.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: kernel_buf.used_binding(),
+                    resource: kernel_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: buf_out.used_binding(),
+                    resource: buf_out.as_entire_binding(),
                 },
             ],
         });
@@ -1599,47 +1771,47 @@ impl WgpuBackend {
                             usage: wgpu::BufferUsages::UNIFORM,
                         });
 
-                let bg_h = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let bg_h = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                     label: Some(&format!("bg_blur_multi_h_{i}")),
                     layout: &h_pipe.layout,
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: params_buf.used_binding(),
+                            resource: params_buf.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: buf_in.used_binding(),
+                            resource: buf_in.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: kernel_buf.used_binding(),
+                            resource: kernel_buf.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: buf_mid.used_binding(),
+                            resource: buf_mid.as_entire_binding(),
                         },
                     ],
                 });
-                let bg_v = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let bg_v = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                     label: Some(&format!("bg_blur_multi_v_{i}")),
                     layout: &v_pipe.layout,
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: params_buf.used_binding(),
+                            resource: params_buf.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: buf_mid.used_binding(),
+                            resource: buf_mid.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: kernel_buf.used_binding(),
+                            resource: kernel_buf.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: bufs_out[i].used_binding(),
+                            resource: bufs_out[i].as_entire_binding(),
                         },
                     ],
                 });
@@ -1747,7 +1919,7 @@ impl WgpuBackend {
 
         let n_pixels = image.pixel_count() as u32;
         let img_bytes = n_pixels as usize * 3 * 4;
-        pool_batching(true);
+        begin_frame();
 
         // The chain's full-frame buffers (each holds H*W*3 f32 values): the ping-pong pair buf_a / buf_b and one scratch, buf_c.
         // Every stage works in these three, whatever it needs beyond its input: it writes a scratch whole before it reads it and
@@ -2016,25 +2188,25 @@ impl WgpuBackend {
                         wgpu::BufferBindingType::Storage { read_only: false },
                     ],
                 );
-                let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let bg = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                     label: Some("bg_hanatos"),
                     layout: &pipe.layout,
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: front_params_buf.used_binding(),
+                            resource: front_params_buf.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: buf_a.used_binding(),
+                            resource: buf_a.as_entire_binding(),
                         }, // rgb_in
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: tc_lut_buf.used_binding(),
+                            resource: tc_lut_buf.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: buf_b.used_binding(),
+                            resource: buf_b.as_entire_binding(),
                         }, // raw_out
                     ],
                 });
@@ -2049,21 +2221,21 @@ impl WgpuBackend {
                         wgpu::BufferBindingType::Storage { read_only: false },
                     ],
                 );
-                let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let bg = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                     label: Some("bg_mallett"),
                     layout: &pipe.layout,
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: front_params_buf.used_binding(),
+                            resource: front_params_buf.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: buf_a.used_binding(),
+                            resource: buf_a.as_entire_binding(),
                         }, // rgb_in
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: buf_b.used_binding(),
+                            resource: buf_b.as_entire_binding(),
                         }, // raw_out
                     ],
                 });
@@ -2098,17 +2270,17 @@ impl WgpuBackend {
                     _pad: [0; 7],
                 }),
             );
-            let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let bg = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                 label: Some("bg_log10"),
                 layout: &pipe.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: log10_params_buf.used_binding(),
+                        resource: log10_params_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: buf_b.used_binding(),
+                        resource: buf_b.as_entire_binding(),
                     },
                 ],
             });
@@ -2116,42 +2288,42 @@ impl WgpuBackend {
             (pipe, bg, log10_params_buf)
         };
 
-        let bg_density_film = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg_density_film = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some("bg_density_film"),
             layout: &density_pipe.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: film_density_params_buf.used_binding(),
+                    resource: film_density_params_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: buf_b.used_binding(),
+                    resource: buf_b.as_entire_binding(),
                 }, // log_raw
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: film_log_exp_buf.used_binding(),
+                    resource: film_log_exp_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: film_curves_buf.used_binding(),
+                    resource: film_curves_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: buf_a.used_binding(),
+                    resource: buf_a.as_entire_binding(),
                 }, // density_cmy
             ],
         });
 
         let bg_scan_lut = scan_lut.as_ref().zip(scan_lut_pipe.as_ref()).map(|((prm, table), pipe)| {
-            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                 label: Some("bg_scan_lut"),
                 layout: &pipe.layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: prm.used_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: buf_a.used_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: table.used_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: buf_b.used_binding() },
+                    wgpu::BindGroupEntry { binding: 0, resource: prm.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: buf_a.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: table.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: buf_b.as_entire_binding() },
                 ],
             })
         });
@@ -2236,63 +2408,63 @@ impl WgpuBackend {
                     wgpu::BufferBindingType::Storage { read_only: false },
                 ],
             );
-            let bg_print = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let bg_print = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                 label: Some("bg_print"),
                 layout: &print_pipe.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: print_params_buf.used_binding(),
+                        resource: print_params_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: buf_a.used_binding(),
+                        resource: buf_a.as_entire_binding(),
                     }, // density_cmy
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: film_cd_buf.used_binding(),
+                        resource: film_cd_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: film_bd_buf.used_binding(),
+                        resource: film_bd_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,
-                        resource: print_illu_buf.used_binding(),
+                        resource: print_illu_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 5,
-                        resource: print_sens_buf.used_binding(),
+                        resource: print_sens_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 6,
-                        resource: buf_b.used_binding(),
+                        resource: buf_b.as_entire_binding(),
                     }, // log_raw_print
                 ],
             });
-            let bg_density_print = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let bg_density_print = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                 label: Some("bg_density_print"),
                 layout: &density_pipe.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: print_density_params_buf.used_binding(),
+                        resource: print_density_params_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: buf_b.used_binding(),
+                        resource: buf_b.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: print_log_exp_buf.used_binding(),
+                        resource: print_log_exp_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: print_curves_buf.used_binding(),
+                        resource: print_curves_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,
-                        resource: buf_a.used_binding(),
+                        resource: buf_a.as_entire_binding(),
                     },
                 ],
             });
@@ -2377,45 +2549,45 @@ impl WgpuBackend {
                     wgpu::BufferBindingType::Storage { read_only: false },
                 ],
             );
-            let bg_scan = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let bg_scan = self.device.create_bind_group_t(&wgpu::BindGroupDescriptor {
                 label: Some("bg_scan"),
                 layout: &scan_pipe.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: scan_params_buf.used_binding(),
+                        resource: scan_params_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: buf_a.used_binding(),
+                        resource: buf_a.as_entire_binding(),
                     }, // density_print
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: scan_cd_buf.used_binding(),
+                        resource: scan_cd_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: scan_bd_buf.used_binding(),
+                        resource: scan_bd_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,
-                        resource: view_illu_buf.used_binding(),
+                        resource: view_illu_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 5,
-                        resource: cmf_x_buf.used_binding(),
+                        resource: cmf_x_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 6,
-                        resource: cmf_y_buf.used_binding(),
+                        resource: cmf_y_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 7,
-                        resource: cmf_z_buf.used_binding(),
+                        resource: cmf_z_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 8,
-                        resource: buf_b.used_binding(),
+                        resource: buf_b.as_entire_binding(),
                     }, // final rgb
                 ],
             });
@@ -3336,9 +3508,9 @@ fn build_halation_state(
         let entries: Vec<wgpu::BindGroupEntry> = bufs
             .iter()
             .enumerate()
-            .map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.used_binding() })
+            .map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() })
             .collect();
-        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &pipe.layout, entries: &entries })
+        device.create_bind_group_t(&wgpu::BindGroupDescriptor { label: Some(label), layout: &pipe.layout, entries: &entries })
     };
 
     let blur_layout = &[
@@ -3651,21 +3823,21 @@ fn build_diffusion_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let down_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let down_bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("diff_down_bg"),
         layout: &down_pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: down_params.used_binding(),
+                resource: down_params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: buf_b.used_binding(),
+                resource: buf_b.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: small_in.used_binding(),
+                resource: small_in.as_entire_binding(),
             },
         ],
     });
@@ -3747,47 +3919,47 @@ fn build_diffusion_state(
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let bg_h = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg_h = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some(&format!("diff_blur_h_{i}")),
             layout: &blur_pipe_h.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: bp.used_binding(),
+                    resource: bp.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: small_in.used_binding(),
+                    resource: small_in.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: kernel_buf.used_binding(),
+                    resource: kernel_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: small_mid.used_binding(),
+                    resource: small_mid.as_entire_binding(),
                 },
             ],
         });
-        let bg_v = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg_v = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some(&format!("diff_blur_v_{i}")),
             layout: &blur_pipe_v.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: bp.used_binding(),
+                    resource: bp.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: small_mid.used_binding(),
+                    resource: small_mid.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: kernel_buf.used_binding(),
+                    resource: kernel_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: small_out.used_binding(),
+                    resource: small_out.as_entire_binding(),
                 },
             ],
         });
@@ -3810,21 +3982,21 @@ fn build_diffusion_state(
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let abg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let abg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some(&format!("diff_acc_bg_{i}")),
             layout: &add_pc_pipe.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: ap.used_binding(),
+                    resource: ap.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: small_out.used_binding(),
+                    resource: small_out.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: small_acc.used_binding(),
+                    resource: small_acc.as_entire_binding(),
                 },
             ],
         });
@@ -3854,21 +4026,21 @@ fn build_diffusion_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let up_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let up_bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("diff_up_bg"),
         layout: &up_pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: up_params.used_binding(),
+                resource: up_params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: small_acc.used_binding(),
+                resource: small_acc.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: upsampled.used_binding(),
+                resource: upsampled.as_entire_binding(),
             },
         ],
     });
@@ -3907,21 +4079,21 @@ fn build_diffusion_state(
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &add_pipe.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: pb.used_binding(),
+                    resource: pb.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: src.used_binding(),
+                    resource: src.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: buf_mix.used_binding(),
+                    resource: buf_mix.as_entire_binding(),
                 },
             ],
         });
@@ -4054,16 +4226,19 @@ fn build_smooth_field(
         blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, scale, src, mid, dst, w, h)
     };
     if f == 1 {
-        let blurs = comps.iter().map(|&(s, k)| blur(s, k, src.used_binding(), mid.used_binding(), dst.used_binding(), width, height)).collect();
+        let blurs = comps.iter().map(|&(s, k)| blur(s, k, src.as_entire_binding(), mid.as_entire_binding(), dst.as_entire_binding(), width, height)).collect();
         return SmoothField { small_w: width, small_h: height, shrink: None, blurs, blur_pipe_h, blur_pipe_v, _owned: Vec::new() };
     }
     let (small_w, small_h) = (width.div_ceil(f), height.div_ceil(f));
     let bytes = small_w as u64 * small_h as u64 * 12;
-    let acc_at = backend.binding_offset(bytes);
-    let part = |buffer, offset| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer, offset, size: wgpu::BufferSize::new(bytes) });
+    // The accumulator from the buffer's middle on, not just after the copy: the bindings then stay the same whatever the frame's
+    // size (export tiles). A frame a few pixels wide may have no room there (`chain_buf_bytes`).
+    let middle = backend.binding_offset(mid.size() / 2);
+    let acc_at = if middle >= bytes && middle + bytes <= mid.size() { middle } else { backend.binding_offset(bytes) };
+    let part = |buffer, from: u64, to: u64| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer, offset: from, size: wgpu::BufferSize::new(to - from) });
     // A dispatch may not read and write the same buffer, even at different places: each step goes from one of the two to the other
     // (src → mid, the H pass mid → src, the V pass src → mid, the upsample mid → dst).
-    let (small_in, small_mid, small_acc) = (part(mid, 0), part(src, 0), part(mid, acc_at));
+    let (small_in, small_mid, small_acc) = (part(mid, 0, acc_at), src.as_entire_binding(), part(mid, acc_at, mid.size()));
     let grid_layout = &[
         wgpu::BufferBindingType::Uniform,
         wgpu::BufferBindingType::Storage { read_only: true },
@@ -4076,11 +4251,11 @@ fn build_smooth_field(
             contents: params,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &pipeline.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: pb.used_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: input },
                 wgpu::BindGroupEntry { binding: 2, resource: output },
             ],
@@ -4090,7 +4265,7 @@ fn build_smooth_field(
     let (down, down_pb) = grid(
         include_str!("../../spektrafilm-shaders/wgsl/downsample_area.wgsl"),
         bytemuck::bytes_of(&DownParams { in_w: width, in_h: height, out_w: small_w, out_h: small_h, factor: f, _p0: 0, _p1: 0, _p2: 0 }),
-        src.used_binding(),
+        src.as_entire_binding(),
         small_in.clone(),
         small_w,
         small_h,
@@ -4099,7 +4274,7 @@ fn build_smooth_field(
         include_str!("../../spektrafilm-shaders/wgsl/upsample_bilinear.wgsl"),
         bytemuck::bytes_of(&UpParams { in_w: small_w, in_h: small_h, out_w: width, out_h: height, inv_factor: 1.0 / f as f32, add: 1, _p1: 0, _p2: 0 }),
         small_acc.clone(),
-        dst.used_binding(),
+        dst.as_entire_binding(),
         width,
         height,
     );
@@ -4215,47 +4390,47 @@ fn build_simple_blur_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg_h = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg_h = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some(&format!("{label}_blur_h_bg")),
         layout: &blur_pipe_h.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: src.used_binding(),
+                resource: src.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: kernel_buf.used_binding(),
+                resource: kernel_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: mid.used_binding(),
+                resource: mid.as_entire_binding(),
             },
         ],
     });
-    let bg_v = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg_v = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some(&format!("{label}_blur_v_bg")),
         layout: &blur_pipe_v.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: mid.used_binding(),
+                resource: mid.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: kernel_buf.used_binding(),
+                resource: kernel_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: dst.used_binding(),
+                resource: dst.as_entire_binding(),
             },
         ],
     });
@@ -4383,21 +4558,21 @@ fn build_highlight_boost_state(
         });
         let input = if i == 0 { img } else { &buffers[i - 1] };
         let output = &buffers[i];
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some(&format!("highlight_reduce_bg_{i}")),
             layout: &reduce_pipe.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params_buf.used_binding(),
+                    resource: params_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: input.used_binding(),
+                    resource: input.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: output.used_binding(),
+                    resource: output.as_entire_binding(),
                 },
             ],
         });
@@ -4430,21 +4605,21 @@ fn build_highlight_boost_state(
         usage: wgpu::BufferUsages::UNIFORM,
     });
     let final_max = buffers.last().expect("highlight reduction has output");
-    let boost_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let boost_bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("highlight_boost_bg"),
         layout: &boost_pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: boost_params.used_binding(),
+                resource: boost_params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: final_max.used_binding(),
+                resource: final_max.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: img.used_binding(),
+                resource: img.as_entire_binding(),
             },
         ],
     });
@@ -4532,17 +4707,17 @@ fn build_log_to_linear_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("print_log_to_linear_bg"),
         layout: &pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: img.used_binding(),
+                resource: img.as_entire_binding(),
             },
         ],
     });
@@ -4583,17 +4758,17 @@ fn build_linear_to_log_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("print_linear_to_log_bg"),
         layout: &pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: img.used_binding(),
+                resource: img.as_entire_binding(),
             },
         ],
     });
@@ -4637,17 +4812,17 @@ fn build_post_scan_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("post_scan_bg"),
         layout: &pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: img.used_binding(),
+                resource: img.as_entire_binding(),
             },
         ],
     });
@@ -4719,9 +4894,9 @@ fn build_dir_state(
         let entries: Vec<wgpu::BindGroupEntry> = bufs
             .iter()
             .enumerate()
-            .map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.used_binding() })
+            .map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() })
             .collect();
-        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &pipe.layout, entries: &entries })
+        device.create_bind_group_t(&wgpu::BindGroupDescriptor { label: Some(label), layout: &pipe.layout, entries: &entries })
     };
 
     // ── 1. dir_matmul: buf_a (density) → correction ──────────────────
@@ -4791,7 +4966,7 @@ fn build_dir_state(
         DirCore::Identity(DispatchJob { _params_buf: params, pipeline, bg })
     } else {
         let s = dp.diffusion_size_px;
-        DirCore::Blur(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, [w - 1.0; 3], buf_correction.used_binding(), buf_a.used_binding(), buf_b.used_binding(), width, height))
+        DirCore::Blur(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, [w - 1.0; 3], buf_correction.as_entire_binding(), buf_a.as_entire_binding(), buf_b.as_entire_binding(), width, height))
     };
     let tail_comps: Vec<(f32, [f32; 3])> = spektrafilm_math::gaussian::EXPONENTIAL_GAUSSIAN_FIT
         .iter()
@@ -4973,47 +5148,47 @@ fn build_unsharp_state(
         contents: bytemuck::bytes_of(&params),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg_h = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg_h = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("unsharp_blur_h_bg"),
         layout: &blur_pipe_h.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: buf_b.used_binding(),
+                resource: buf_b.as_entire_binding(),
             }, // src
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: kernel_buf.used_binding(),
+                resource: kernel_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: buf_a.used_binding(),
+                resource: buf_a.as_entire_binding(),
             }, // mid
         ],
     });
-    let bg_v = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg_v = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("unsharp_blur_v_bg"),
         layout: &blur_pipe_v.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: buf_a.used_binding(),
+                resource: buf_a.as_entire_binding(),
             }, // mid
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: kernel_buf.used_binding(),
+                resource: kernel_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: buf_c.used_binding(),
+                resource: buf_c.as_entire_binding(),
             }, // blurred output
         ],
     });
@@ -5052,25 +5227,25 @@ fn build_unsharp_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let combine_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let combine_bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("unsharp_combine_bg"),
         layout: &combine_pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: combine_params.used_binding(),
+                resource: combine_params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: buf_b.used_binding(),
+                resource: buf_b.as_entire_binding(),
             }, // a = original
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: buf_c.used_binding(),
+                resource: buf_c.as_entire_binding(),
             }, // b = blurred
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: buf_a.used_binding(),
+                resource: buf_a.as_entire_binding(),
             }, // out = sharpened
         ],
     });
@@ -5197,17 +5372,17 @@ fn build_glare_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let gen_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let gen_bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("glare_gen_bg"),
         layout: &gen_pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: gen_params.used_binding(),
+                resource: gen_params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: scratch.used_binding(),
+                resource: scratch.as_entire_binding(),
             },
         ],
     });
@@ -5271,47 +5446,47 @@ fn build_glare_state(
             contents: bytemuck::bytes_of(&params),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let bg_h = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg_h = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some("glare_blur_h_bg"),
             layout: &blur_pipe_h.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params_buf.used_binding(),
+                    resource: params_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: scratch.used_binding(),
+                    resource: scratch.as_entire_binding(),
                 }, // src (read)
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: kernel_buf.used_binding(),
+                    resource: kernel_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: buf_a.used_binding(),
+                    resource: buf_a.as_entire_binding(),
                 }, // mid
             ],
         });
-        let bg_v = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bg_v = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some("glare_blur_v_bg"),
             layout: &blur_pipe_v.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params_buf.used_binding(),
+                    resource: params_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: buf_a.used_binding(),
+                    resource: buf_a.as_entire_binding(),
                 }, // mid (read)
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: kernel_buf.used_binding(),
+                    resource: kernel_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: scratch.used_binding(),
+                    resource: scratch.as_entire_binding(),
                 }, // back into scratch (separate pass — no aliasing)
             ],
         });
@@ -5354,21 +5529,21 @@ fn build_glare_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let apply_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let apply_bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("glare_apply_bg"),
         layout: &apply_pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: apply_params.used_binding(),
+                resource: apply_params.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: scratch.used_binding(),
+                resource: scratch.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: buf_b.used_binding(),
+                resource: buf_b.as_entire_binding(),
             },
         ],
     });
@@ -5504,21 +5679,21 @@ fn build_gamut_state(
     } else {
         backend.static_storage_f64("gamut_cmax", gp.cmax)
     };
-    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("gamut_bg"),
         layout: &pipe.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: params_buf.used_binding(),
+                resource: params_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: cmax_buf.used_binding(),
+                resource: cmax_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: buf_b.used_binding(),
+                resource: buf_b.as_entire_binding(),
             },
         ],
     });
@@ -5623,13 +5798,13 @@ fn blur_add_job(
         usage: wgpu::BufferUsages::UNIFORM,
     });
     let bg = |label, layout: &wgpu::BindGroupLayout, input: wgpu::BindingResource<'_>, out: wgpu::BindingResource<'_>| {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.create_bind_group_t(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: params_buf.used_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: input },
-                wgpu::BindGroupEntry { binding: 2, resource: kernel_buf.used_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: kernel_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: out },
             ],
         })
@@ -5704,18 +5879,18 @@ fn build_grain_state(
         }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let bg = device.create_bind_group_t(&wgpu::BindGroupDescriptor {
         label: Some("grain_hash_bg"),
         layout: &pipeline.layout,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: params_buf.used_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: buf_a.used_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: grain_dev.used_binding() },
+            wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: buf_a.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: grain_dev.as_entire_binding() },
         ],
     });
     let blur = blurred.then(|| {
         let (pipe_h, pipe_v) = blur_add_pipes(backend);
-        BlurAddState { job: blur_add_job(device, &pipe_h, &pipe_v, gp.cloud_px, [1.0; 3], grain_dev.used_binding(), buf_b.used_binding(), buf_a.used_binding(), width, height), pipe_h, pipe_v }
+        BlurAddState { job: blur_add_job(device, &pipe_h, &pipe_v, gp.cloud_px, [1.0; 3], grain_dev.as_entire_binding(), buf_b.as_entire_binding(), buf_a.as_entire_binding(), width, height), pipe_h, pipe_v }
     });
     GrainState { grain: DispatchJob { _params_buf: params_buf, pipeline, bg }, blur }
 }
