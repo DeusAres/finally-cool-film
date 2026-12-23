@@ -293,7 +293,7 @@ pub struct DeepColour {
     pub luma: [f64; 2],
     /// Saturation gain.
     pub saturation: f64,
-    /// Light gain of saturated colours (weighted as `hue_lightness`), magentas left out.
+    /// Light gain of saturated colours (`DEEP_CHROMA`), magentas left out.
     pub lightness: f64,
     /// Hue rotation of cyans and blues towards cyan, degrees.
     pub blue_shift: f64,

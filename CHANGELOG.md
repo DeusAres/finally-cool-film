@@ -2,6 +2,13 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.9**: **Scegliere la pellicola è come prendere un rullino.**
+  - **Nuovo selettore**: ogni pellicola è un rullino 35 mm disegnato, con il suo colore, l'ISO e il codice DX. Quello scelto srotola la
+    pellicola, con scritto com'è e quanto è forte la sua grana. Colore e bianco e nero separati. Phoenix e Sun-kissed portano la scritta "stima".
+  - **Colori scuri più veri su Frontier e Noritsu**: le macchine vere stampano i colori scuri più profondi e meno accesi, e i blu notte meno viola.
+    Tarato sulle tavole vere di sei Kodak: errore sui colori scuri da 6,4 a 5,1 (Frontier) e da 7,1 a 5,3 (Noritsu).
+  - **Delta 3200 su Nessuno**: la grana nelle ombre era un puntinato nero. Un negativo sottile ora tiene i neri un po' grigi, come fa un
+    laboratorio vero. Vale per tutto il bianco e nero, solo quando il negativo è sottile. Il colore su Nessuno non cambia.
 - **v6.8**: **Cambio scanner quasi immediato, primo avvio più leggero.**
   - Passare da uno scanner all'altro non risviluppa più la pellicola: si rilegge lo stesso negativo, come nella realtà. Nelle prove
     l'attesa scende da circa 8,6 secondi a meno di uno. L'immagine è identica, pixel per pixel, a quella di una pagina appena aperta.

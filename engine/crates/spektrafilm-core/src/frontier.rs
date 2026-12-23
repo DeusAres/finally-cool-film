@@ -1061,6 +1061,10 @@ fn knots(h: f64, g: &[f64; 6]) -> f64 {
     if sw > 0.0 { sg / sw } else { 0.0 }
 }
 
+/// Relative chroma ramp of `DeepColour::lightness`. Over the grain's own chroma in a dark grey (with `HUE_LIGHT_CHROMA` the Noritsu's grain came out 10 %
+/// stronger there), under the chart's dark patches' (0.78 and up; their dE00 5.25 -> 5.27).
+const DEEP_CHROMA: (f64, f64) = (0.4, 0.8);
+
 /// Dark colours (`DeepColour`): cyans and blues turned towards cyan, saturated colours darker, all duller. The hue bands (opponent
 /// hue, `opp_hue`) end between blue and magenta: the chart's dark violets, unlike its other dark patches, are not too light.
 fn deep_colour(lin: [f64; 3], d: &DeepColour) -> [f64; 3] {
@@ -1074,7 +1078,7 @@ fn deep_colour(lin: [f64; 3], d: &DeepColour) -> [f64; 3] {
     let mut lin = rotate_hue(&lin, l, -d.blue_shift * w * smooth(198.0, 223.0, h) * (1.0 - smooth(275.0, 300.0, h)));
     if let Some(h) = opp_hue(&lin) {
         let magenta = smooth(275.0, 300.0, h) * (1.0 - smooth(345.0, 360.0, h));
-        let c = smooth(HUE_LIGHT_CHROMA.0, HUE_LIGHT_CHROMA.1, rel_chroma(&lin, l));
+        let c = smooth(DEEP_CHROMA.0, DEEP_CHROMA.1, rel_chroma(&lin, l));
         lin = lin.map(|v| v * (1.0 + (d.lightness - 1.0) * w * c * (1.0 - magenta)));
     }
     let l = luma(&lin);

@@ -33,3 +33,5 @@ How sure each one is: black and white (data sheets, checked on real lab scans) >
   colours (sky, skin, orange, foliage) kept at Gold's hue with the chart's mean chroma ratio, 0.71, as ~20 real photos look (Blue Moon Camera's review).
 - The chart alone was tried first and dropped: skies went teal and orange hair crimson, the real photos show neither.
 - Weighted rms of the fit 13.7 -> 5.8: magenta goes brick red, everything is duller. Greys and contrast: Gold's (reviews say firmer: not measured).
+- Looked for again (6.9): no chart of Phoenix or Sun-kissed beside a film we have, on any scanner. Marrash's Phoenix bracket is a grey scale on an Epson
+  with its own curves; Photrio's readings are of reversal-processed Phoenix; the "16 ISO 400 films" page (analog.cafe) refuses automated reading.

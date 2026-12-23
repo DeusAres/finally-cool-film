@@ -420,7 +420,7 @@ function v4Anchors(ev) {
   const greyAt = (e) => eng.process(new Float32Array(GREY_PX * GREY_PX * 3).fill(SCENE_GREY * 2 ** e), GREY_PX, GREY_PX).slice(0, 3);
   const grey = greyAt(ev - (photo.meterEv ?? ev) + MEDIAN_EV);
   const ramp = 'tint_r' in filmCharacter(film, 'none') ? GREY_RAMP_EV.map(greyAt) : null;   // Gold's greys are the setup's neutral
-  return invertAnchors(scan, { shared: true, grey, ramp });   // the scan is on the stock's grey axis (NARROWBAND)
+  return invertAnchors(scan, { shared: true, grey, ramp, silver: !!filmOf(film).grain.bw });   // the scan is on the stock's grey axis (NARROWBAND)
 }
 const invUniform = (u) => (neutralScan() ? invertUniform(photo.inv, { mshift: u.mshift, yshift: u.yshift, ev: u.nbBright * LAB_D_EV }) : null);
 

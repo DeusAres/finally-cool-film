@@ -250,4 +250,5 @@ machine: too light (+2..+11 L*), chroma 1.2-1.8 of the real, dark teals and blue
 curve does it. `deep_colour` (engine DeepColour) prints them deeper and duller below a luma; the two dark violets were already deep enough
 and keep their light. dE00 on the dark patches Frontier 6.38 -> 5.10, Noritsu 7.07 -> 5.25, on all colours 4.23 -> 4.05 / 4.81 -> 4.56 (prototype on
 the renders). A simpler version (violets not left out) fitted on Gold, Portra 400, Ultramax and tested on Portra 160 / 800, Ektar, and the other way
-round: 6.81 -> 5.69 / 5.96 -> 5.37 and 7.45 -> 5.90 / 6.68 -> 5.67, with near-equal parameters. Why the machines do it is not known.
+round: 6.81 -> 5.69 / 5.96 -> 5.37 and 7.45 -> 5.90 / 6.68 -> 5.67, with near-equal parameters. Why the machines do it is not known. The light gain starts at a relative chroma of 0.4 (DEEP_CHROMA):
+lower, it took a dark grey's grain for a colour (Noritsu grain +10 %, now +3 %).

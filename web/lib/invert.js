@@ -35,12 +35,12 @@ const LO_PCT = 0.005, HI_PCT = 0.998;
 const MID = 0.18;                       // display mid grey (linear, 18 %)
 const BLACK = 0.004;
 const KEY = 0.003;
-// Shadow slope at most (ln light per density, black -> mid grey): on a thin negative (fast films at their box speed: Delta 3200 has 0.11-0.14
-// density from the frame's thinnest point to mid grey, a colour film ~0.3-0.4) reaching BLACK took 2-3x the slope, and the grain came out
-// as black pepper (L* std 18.6 in the shadows, the Noritsu 8.5). Real labs print such a frame's blacks grey instead: so its black stays
-// above BLACK (blackOf). 14: the steepest of the colour frames measured, which so do not change; Delta's shadows then match the
-// Noritsu's (grain 11.9, L* of the 1 / 10 % darkest 11 / 21 against 15 / 20; 6.9).
-const SHADOW_SLOPE = 14;
+// Black and white: shadow slope at most (ln light per density, black -> mid grey). On a thin negative (Delta 3200: 0.11-0.14 density from
+// the frame's thinnest point to mid grey, the other silver films as thin on a dark frame) reaching BLACK takes a slope of 25-40, and the
+// grain came out as black pepper (L* std 18.6 in the shadows, the Noritsu 8.5). Real labs print such a frame's blacks grey: so its black
+// stays above BLACK (blackOf). 14: Delta's shadows then match the Noritsu's (grain 11.9, L* of the 1 / 10 % darkest 11 / 21 against 15 / 20;
+// 6.9). Colour is left as it was: its slopes stay under ~20 and it was not compared.
+const SILVER_SLOPE = 14;
 // Soft ends in log display light: past the white / black anchors the frame still has a few pixels (the anchors are
 // percentiles), so instead of clipping them the curve approaches white (ln 1 = 0) and FLOOR asymptotically, with slope 1 at
 // the join. SOFT_W: width of the white roll-off in ln units (0.12: the white anchor lands at 0.957 linear, 250/255);
@@ -82,11 +82,11 @@ function stockTint(ramp) {
   };
 }
 
-/** Inversion anchors from the engine's negative scan of a thumb (RGB, display-encoded): { lo[3], hi[3], xm }; `shared`: one
+/** Inversion anchors from the engine's negative scan of a thumb (RGB, display-encoded): { lo[3], hi[3], xm, lb: the black's light (ln) }; `shared`: one
  * black / white for the three channels (a scan on the stock's grey axis, see above); `grey`: the scan of the scene's mid grey
  * (one RGB pixel, display-encoded), else the frame's median stands in for it; `ramp`: the scans of a grey ramp (RGB pixels like
- * `grey`, thinnest first), the stock's tint by level; none: the stock's greys are neutral. */
-export function invertAnchors(scan, { shared = false, grey = null, ramp = null } = {}) {
+ * `grey`, thinnest first), the stock's tint by level; none: the stock's greys are neutral; `silver`: a black-and-white film (SILVER_SLOPE). */
+export function invertAnchors(scan, { shared = false, grey = null, ramp = null, silver = false } = {}) {
   const density = (v) => -Math.log10(Math.max(T_MIN, srgbDec(v)));
   const n = scan.length / 3, d = [0, 1, 2].map(() => new Float32Array(n));
   for (let i = 0; i < n; i++) {
@@ -126,16 +126,17 @@ export function invertAnchors(scan, { shared = false, grey = null, ramp = null }
     for (let i = 0; i < n; i++) mean[i] = x(d, i);
     xm = pct(mean.sort(), 0.5);
   }
-  return { lo, hi, xm: Math.min(XM_MAX, Math.max(XM_MIN, xm)) };
+  xm = Math.min(XM_MAX, Math.max(XM_MIN, xm));
+  return { lo, hi, xm, lb: silver ? blackOf(xm * (hi[1] - lo[1])) : Math.log(BLACK) };
 }
 
 /** Uniform values for INVERT_WGSL: lo[3], 1 / range[3], xm, the G / B key offsets, then the mid grey's offset and the
  * black's light (ln units); `ev`: where the mid grey lands, EV over MID. */
-export function invertUniform({ lo, hi, xm }, { mshift = 0, yshift = 0, ev = 0 } = {}) {
-  return [...lo, ...hi.map((h, c) => 1 / (h - lo[c])), xm, mshift * KEY, yshift * KEY, ev * Math.LN2, blackOf(xm * (hi[1] - lo[1]))];
+export function invertUniform({ lo, hi, xm, lb }, { mshift = 0, yshift = 0, ev = 0 } = {}) {
+  return [...lo, ...hi.map((h, c) => 1 / (h - lo[c])), xm, mshift * KEY, yshift * KEY, ev * Math.LN2, lb];
 }
-/** The light (ln) the frame's black lands on, its mid grey `d` density above it: BLACK, more on a thin negative (SHADOW_SLOPE). */
-const blackOf = (d) => Math.max(Math.log(BLACK), Math.log(MID) - SHADOW_SLOPE * d);
+/** The light (ln) the frame's black lands on, its mid grey `d` density above it, on a silver film. */
+const blackOf = (d) => Math.max(Math.log(BLACK), Math.log(MID) - SILVER_SLOPE * d);
 
 /** The joined curve's constants for a frame: window half-width w and the lower / upper slopes a0 / a1 such that
  * l(x) = lb + a0 x + (a1 - a0) G(x) passes through (xm, lm) and (1, 0), G = the integral of the smoothstep over
