@@ -10,10 +10,12 @@
 //     ~1.35× red, it disperses more), G is the reference; each channel is also
 //     smeared along its own radial direction (separation and defocus come from
 //     the same glass), with a slight anisotropy so it reads as glass, not plugin;
-//   - vignetting is an exposure falloff in linear light plus a light warm drift
-//     (old glass and cement transmit less blue at large field angles).
+//   - vignetting is an exposure falloff in linear light, the same for the three channels.
 //
 // Changes vs the original, all consequences of running inside a film pipeline:
+//   - no warm drift in the corners (up to 6.15: +6 % R, -8 % B per unit of light lost, the original's guess at old glass): the
+//     film's contrast doubled it into an orange tint (user, 2026-12-23; a grey corner at amount 1, b* 3.9 -> 0.6 on Nessuno,
+//     9.1 -> 5.2 on Frontier); what colour is left there is the film's own, less exposed;
 //   - samples are interpolated in LINEAR light (the original lerped 8-bit
 //     gamma-encoded values, which darkens and fringes edges);
 //   - no "Hunt" chroma compensation: the darkened corners now go through the
@@ -46,12 +48,10 @@ const ANISO_Y = 1.06;       // real elements are never perfectly symmetric
 const VIG_MAX = 0.72;       // corner loses up to 72% of light (~1.8 stops) at amount 1
 const VIG_T = 0.90;         // field-width term of the cos⁴ falloff
 const VIG_KNEE = 0.55;      // where the mechanical cutoff starts, fraction of radius
-const WARM_R = 0.06;        // linear gain on R per unit of light lost
-const WARM_B = 0.08;        // linear cut on B per unit of light lost
 const LUT_N = 2048;
 
 // Shared with the WebGPU implementation (lens-gpu.js).
-export const LENS_CONST = { CA_TAPS, ANISO_Y, VIG_T, VIG_KNEE, WARM_R, WARM_B };
+export const LENS_CONST = { CA_TAPS, ANISO_Y, VIG_T, VIG_KNEE };
 export const lensActive = (l) => l.ca > 0 || l.vignette > 0;
 
 // Coverage curve: 0 on the axis, 1 at the farthest corner.
@@ -147,12 +147,7 @@ export function extractLens(data, W, H, p3, x0, y0, w, h, scale, geo, inverse = 
       }
       if (inverse) { const k = displayGain(Math.max(R, G, B)); R *= k; G *= k; B *= k; }
       let k = scale;
-      if (depth > 0) {
-        const lost = depth * g;           // fraction of light the lens loses here
-        k *= 1 - lost;
-        R *= 1 + WARM_R * lost;
-        B *= 1 - WARM_B * lost;
-      }
+      if (depth > 0) k *= 1 - depth * g;   // the light the lens loses here
       if (p3) {
         rgb[j] = (M[0][0] * R + M[0][1] * G + M[0][2] * B) * k;
         rgb[j + 1] = (M[1][0] * R + M[1][1] * G + M[1][2] * B) * k;
@@ -203,12 +198,7 @@ function extractLensMapped(data, W, H, p3, x0, y0, w, h, scale, geo, inverse, ma
       }
       if (inverse) { const k = displayGain(Math.max(R, G, B)); R *= k; G *= k; B *= k; }
       let k = scale;
-      if (depth > 0) {
-        const lost = depth * g;
-        k *= 1 - lost;
-        R *= 1 + WARM_R * lost;
-        B *= 1 - WARM_B * lost;
-      }
+      if (depth > 0) k *= 1 - depth * g;   // the light the lens loses here
       if (p3) {
         rgb[j] = (M[0][0] * R + M[0][1] * G + M[0][2] * B) * k;
         rgb[j + 1] = (M[1][0] * R + M[1][1] * G + M[1][2] * B) * k;

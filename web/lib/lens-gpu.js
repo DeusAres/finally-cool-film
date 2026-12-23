@@ -11,7 +11,7 @@ import { hyperWGSL } from './hypertone.js';
 import { FRAME_UM, PREVIEW_KPX, NOISE_FLOOR_SIGMAS, wf, wv3 } from './util.js';
 import { tiltCoef, cropPx, FULL } from './tilt.js';
 
-const { CA_TAPS, ANISO_Y, VIG_T, VIG_KNEE, WARM_R, WARM_B } = LENS_CONST;
+const { CA_TAPS, ANISO_Y, VIG_T, VIG_KNEE } = LENS_CONST;
 
 // Slider mapping (Texture, Chiarezza) and the stages they drive, in µm on the 36 mm frame.
 // Colour-noise reduction (always on): ring radii (frame px), luminance range k (per stop²). Where Hyper Tone gives an area more
@@ -217,6 +217,70 @@ fn coverage(u: f32) -> f32 {                   // 0 on the axis, 1 at the farthe
   return soft + (t * t * (3.0 - 2.0 * t) - soft) * p.falloff;
 }
 
+// Colour-noise reduction: the phone's sensor chroma noise is invisible
+// in the photo, but the film's colour saturation amplifies it ~5× (measured: σC 0.6 → 2.9
+// with every look stage off) into digital-looking colour speckle; Gold scans show σC 0.4-0.9.
+// As a lab does: average the chroma (RGB / luminance) over two rings (CHROMA_R1/R2 px),
+// luminance-edge-aware, and keep this pixel's own luminance: detail and grain are untouched.
+// The frame is signed (raw: dng.js keeps the noise below black); from here on >= 0.
+// It cleans the scene the lens looks at: run after the lens (up to 6.15) it took the outer half of the aberration's fringes for noise.
+fn clean(pos: vec2<f32>) -> vec3<f32> {
+  let c = inGamut(at(pos).rgb);
+  let nf = max(${wf(NOISE_FLOOR_SIGMAS)} * p.nr.x, ${wf(NR_Y_MIN)});
+  let y0 = dot(c, p.luma.xyz); let lift = chromaLift(pos);
+  var sc = c; var sy = y0; var wt = 1.0; var w2 = 1.0; var lr = y0;
+  let reach = lift * ${wf(CHROMA_LIFT_UM)} * p.fx.w; let ck = ${wf(CHROMA_K)} / ((1.0 + lift) * (1.0 + lift));
+  let rs = max(1.0, p.fx.w / ${wf(PREVIEW_KPX)}) * select(1.0, ${wf(CHROMA_JPEG)}, p.nr.x == 0.0);
+  var gq: array<vec3<f32>, ${NR_GRID * NR_GRID}>;
+  if (lift > 0.0) {
+    // Hyper Tone: a dense grid, NR_GRID² bilinear taps at pixel corners (each the mean of 2x2 px) NR_PITCH px apart at
+    // the preview, finer pixels proportionally further (the rings below are sparse: a mean of them stamps every noisy
+    // pixel 16 times around itself, blobs on the night frame). Its plain mean is the reference the taps are weighed
+    // against: weighed against this pixel, a noise outlier shuts its neighbours out and keeps itself (specks).
+    let s = ${wf(NR_PITCH)} * max(1.0, p.fx.w / ${wf(PREVIEW_KPX)});
+    var ys = y0;
+    for (var t = 0; t < ${NR_GRID * NR_GRID}; t++) {
+      let g = vec2<f32>(f32(t % ${NR_GRID}), f32(t / ${NR_GRID})) - ${wf((NR_GRID - 1) / 2)};
+      gq[t] = inGamut(at(pos + g * s + sign(g) * 0.5).rgb); ys += dot(gq[t], p.luma.xyz);
+    }
+    lr = ys / ${wf(NR_GRID * NR_GRID + 1)};
+  }
+  let l0 = log2(max(lr + nf, 0.5 * nf));
+  for (var t = 0; t < 16; t++) {
+    let ring = t / 8;
+    let ang = f32(t) * 0.7853982 + f32(ring) * 0.3926991;
+    let q = inGamut(at(pos + vec2<f32>(cos(ang), sin(ang)) * select(${wf(CHROMA_R1)} * rs + reach, ${wf(CHROMA_R2)} * rs + 2.0 * reach, ring == 1)).rgb);
+    let yq = dot(q, p.luma.xyz);
+    let dl = log2(max(yq + nf, 0.5 * nf)) - l0;
+    let w = exp(-dl * dl * ck) * select(1.0, 0.6, ring == 1);
+    sc += w * q; sy += w * yq; wt += w; w2 += w * w;
+  }
+  var y = y0;   // lift 0: this pixel's own luminance
+  if (lift > 0.0) {
+    var lw = 1.0; var ly = y0;
+    for (var t = 0; t < ${NR_GRID * NR_GRID}; t++) {
+      let yq = dot(gq[t], p.luma.xyz);
+      let dl = log2(max(yq + nf, 0.5 * nf)) - l0;
+      let w = exp(-dl * dl * ck);
+      sc += w * gq[t]; sy += w * yq; ly += w * yq; lw += w; w2 += 0.25 * w * w;   // a tap: 4 px, a quarter of the variance
+    }
+    let ym = ly / lw;
+    // The pixel's departure from the area: kept at its unlifted size where it is noise, lifted with the area where it
+    // stands out of the noise (NR_KEEP x the luminance floor p.nr.x): a lamp or a lit face in the dark keeps its edge, no
+    // halo of the area mean around it.
+    let d = y0 - ym; let k = smoothstep(${wf(NR_KEEP[0])} * p.nr.x, ${wf(NR_KEEP[1])} * p.nr.x, abs(d));
+    y = ym + d * mix(exp2(-lift), 1.0, k);
+  }
+  y = max(y, 0.0);
+  // The neighbourhood's colour, each channel's departure from grey kept by how far it stands out of that mean's own noise
+  // (Wiener: d² / (d² + noise²); the channels' noise floors p.nr.yzw, / the taps' weights): where the sensor cannot tell
+  // the colour (a night crowd's blue at SNR ~0.2) it goes grey instead of into coloured blotches.
+  let my = sy / wt; let dv = sc / wt - vec3<f32>(my); let sm = p.nr.yzw * sqrt(w2) / wt;
+  let m = max(vec3<f32>(my) + dv * dv * dv / max(dv * dv + sm * sm, vec3<f32>(1e-30)), vec3<f32>(0.0));
+  let ml = dot(m, p.luma.xyz);
+  return select(vec3<f32>(y), y * m / ml, ml > ${wf(NR_Y_MIN)});   // nothing to tell: grey
+}
+
 @compute @workgroup_size(16, 16)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (f32(id.x) >= p.regionW || f32(id.y) >= p.regionH) { return; }
@@ -229,7 +293,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let u = vec2<f32>(d.x / r, d.y / r * ${ANISO_Y});
     let oR = p.dR * g; let oB = p.dB * g; let L = p.blur * g;
     if (L < 0.5) {
-      c = vec3<f32>(at(pos + u * oR).r, at(pos).g, at(pos + u * oB).b);
+      c = vec3<f32>(clean(pos + u * oR).r, clean(pos).g, clean(pos + u * oB).b);
     } else {
       // Smear each channel along its own radial displacement (G too, at zero offset).
       let taps = i32(min(${CA_TAPS}.0, max(3.0, ceil(L) + 1.0)));
@@ -237,74 +301,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       var acc = vec3<f32>(0.0);
       for (var t = 0; t < taps; t++) {
         let o = f32(t) * step - half;
-        acc += vec3<f32>(at(pos + u * (oR + o)).r, at(pos + u * o).g, at(pos + u * (oB + o)).b);
+        acc += vec3<f32>(clean(pos + u * (oR + o)).r, clean(pos + u * o).g, clean(pos + u * (oB + o)).b);
       }
       c = acc / f32(taps);
     }
   } else {
-    c = at(pos).rgb;
-  }
-  // Colour-noise reduction: the phone's sensor chroma noise is invisible
-  // in the photo, but the film's colour saturation amplifies it ~5× (measured: σC 0.6 → 2.9
-  // with every look stage off) into digital-looking colour speckle; Gold scans show σC 0.4-0.9.
-  // As a lab does: average the chroma (RGB / luminance) over two rings (CHROMA_R1/R2 px),
-  // luminance-edge-aware, and keep this pixel's own luminance: detail and grain are untouched.
-  // The frame is signed (raw: dng.js keeps the noise below black); from here on c >= 0.
-  {
-    c = inGamut(c);
-    let nf = max(${wf(NOISE_FLOOR_SIGMAS)} * p.nr.x, ${wf(NR_Y_MIN)});
-    let y0 = dot(c, p.luma.xyz); let lift = chromaLift(pos);
-    var sc = c; var sy = y0; var wt = 1.0; var w2 = 1.0; var lr = y0;
-    let reach = lift * ${wf(CHROMA_LIFT_UM)} * p.fx.w; let ck = ${wf(CHROMA_K)} / ((1.0 + lift) * (1.0 + lift));
-    let rs = max(1.0, p.fx.w / ${wf(PREVIEW_KPX)}) * select(1.0, ${wf(CHROMA_JPEG)}, p.nr.x == 0.0);
-    var gq: array<vec3<f32>, ${NR_GRID * NR_GRID}>;
-    if (lift > 0.0) {
-      // Hyper Tone: a dense grid, NR_GRID² bilinear taps at pixel corners (each the mean of 2x2 px) NR_PITCH px apart at
-      // the preview, finer pixels proportionally further (the rings below are sparse: a mean of them stamps every noisy
-      // pixel 16 times around itself, blobs on the night frame). Its plain mean is the reference the taps are weighed
-      // against: weighed against this pixel, a noise outlier shuts its neighbours out and keeps itself (specks).
-      let s = ${wf(NR_PITCH)} * max(1.0, p.fx.w / ${wf(PREVIEW_KPX)});
-      var ys = y0;
-      for (var t = 0; t < ${NR_GRID * NR_GRID}; t++) {
-        let g = vec2<f32>(f32(t % ${NR_GRID}), f32(t / ${NR_GRID})) - ${wf((NR_GRID - 1) / 2)};
-        gq[t] = inGamut(at(pos + g * s + sign(g) * 0.5).rgb); ys += dot(gq[t], p.luma.xyz);
-      }
-      lr = ys / ${wf(NR_GRID * NR_GRID + 1)};
-    }
-    let l0 = log2(max(lr + nf, 0.5 * nf));
-    for (var t = 0; t < 16; t++) {
-      let ring = t / 8;
-      let ang = f32(t) * 0.7853982 + f32(ring) * 0.3926991;
-      let q = inGamut(at(pos + vec2<f32>(cos(ang), sin(ang)) * select(${wf(CHROMA_R1)} * rs + reach, ${wf(CHROMA_R2)} * rs + 2.0 * reach, ring == 1)).rgb);
-      let yq = dot(q, p.luma.xyz);
-      let dl = log2(max(yq + nf, 0.5 * nf)) - l0;
-      let w = exp(-dl * dl * ck) * select(1.0, 0.6, ring == 1);
-      sc += w * q; sy += w * yq; wt += w; w2 += w * w;
-    }
-    var y = y0;   // lift 0: this pixel's own luminance
-    if (lift > 0.0) {
-      var lw = 1.0; var ly = y0;
-      for (var t = 0; t < ${NR_GRID * NR_GRID}; t++) {
-        let yq = dot(gq[t], p.luma.xyz);
-        let dl = log2(max(yq + nf, 0.5 * nf)) - l0;
-        let w = exp(-dl * dl * ck);
-        sc += w * gq[t]; sy += w * yq; ly += w * yq; lw += w; w2 += 0.25 * w * w;   // a tap: 4 px, a quarter of the variance
-      }
-      let ym = ly / lw;
-      // The pixel's departure from the area: kept at its unlifted size where it is noise, lifted with the area where it
-      // stands out of the noise (NR_KEEP x the luminance floor p.nr.x): a lamp or a lit face in the dark keeps its edge, no
-      // halo of the area mean around it.
-      let d = y0 - ym; let k = smoothstep(${wf(NR_KEEP[0])} * p.nr.x, ${wf(NR_KEEP[1])} * p.nr.x, abs(d));
-      y = ym + d * mix(exp2(-lift), 1.0, k);
-    }
-    y = max(y, 0.0);
-    // The neighbourhood's colour, each channel's departure from grey kept by how far it stands out of that mean's own noise
-    // (Wiener: d² / (d² + noise²); the channels' noise floors p.nr.yzw, / the taps' weights): where the sensor cannot tell
-    // the colour (a night crowd's blue at SNR ~0.2) it goes grey instead of into coloured blotches.
-    let my = sy / wt; let dv = sc / wt - vec3<f32>(my); let sm = p.nr.yzw * sqrt(w2) / wt;
-    let m = max(vec3<f32>(my) + dv * dv * dv / max(dv * dv + sm * sm, vec3<f32>(1e-30)), vec3<f32>(0.0));
-    let ml = dot(m, p.luma.xyz);
-    c = select(vec3<f32>(y), y * m / ml, ml > ${wf(NR_Y_MIN)});   // nothing to tell: grey
+    c = clean(pos);
   }
   // Nitidezza (SHARP_UM): see the constants. p.fx.z = gain (+ SHARP_MAX x slider / - SHARP_SOFT x slider).
   if (p.fx.z != 0.0) {
@@ -373,8 +375,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (p.depth > 0.0) {
     let lost = p.depth * g;                    // fraction of light the lens loses here
     gainOut *= 1.0 - lost;
-    c.r *= 1.0 + ${WARM_R} * lost;
-    c.b *= 1.0 - ${WARM_B} * lost;
   }
   c = vec3<f32>(dot(p.m0.xyz, c), dot(p.m1.xyz, c), dot(p.m2.xyz, c));
   // Vividezza (VIB_*): on the light reaching the film (lens gain included), before the scene's light (l0..l2).
@@ -404,9 +404,9 @@ function tapReach(geo, kpx, { clarity, texture, sharp, jpeg, lift }) {
   const rs = Math.max(1, kpx / PREVIEW_KPX), rings = 0.5 + 0.65 * 2, box = 0.35 * Math.SQRT2;   // Texture / Chiarezza: 3 rings + box4
   const ringed = (um) => Math.max(um * kpx, 1) * (rings + box) + 1;
   return 2 + Math.max(
-    (Math.max(geo.dR, Math.abs(geo.dB)) + geo.blur / 2) * ANISO_Y,
-    CHROMA_R2 * rs * (jpeg ? CHROMA_JPEG : 1) + 2 * lift * CHROMA_LIFT_UM * kpx,
-    lift > 0 ? ((NR_GRID - 1) / 2 * NR_PITCH * rs + 0.5) * Math.SQRT2 : 0,
+    (Math.max(geo.dR, Math.abs(geo.dB)) + geo.blur / 2) * ANISO_Y + Math.max(   // the lens's taps, each cleaned (`clean`)
+      CHROMA_R2 * rs * (jpeg ? CHROMA_JPEG : 1) + 2 * lift * CHROMA_LIFT_UM * kpx,
+      lift > 0 ? ((NR_GRID - 1) / 2 * NR_PITCH * rs + 0.5) * Math.SQRT2 : 0),
     sharp ? 2 * Math.max(SHARP_UM * kpx, 0.7) : 0,
     texture ? ringed(MICRO_UM) : 0,
     clarity ? ringed(CLAR_UM) : 0);

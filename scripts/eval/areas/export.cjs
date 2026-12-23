@@ -54,6 +54,7 @@ const moveAll = () => {
   // a finished file goes with its photo and its edits
   await p.setInputFiles('#pick', small); await u.quiet(); await p.click('#u2export'); await p.click('#u2full'); await p.click('.u2x'); await u.ended(); await p.waitForTimeout(100);
   const pill = () => p.evaluate(() => { const e = document.getElementById('u2pill'); return e.hidden ? '' : e.querySelector('span').textContent; }), sheet = async () => { await p.click('#u2export'); await p.waitForTimeout(260); const s = await p.evaluate(() => ({ full: document.getElementById('u2full').classList.contains('u2gopri'), old: document.getElementById('u2share')?.classList.contains('u2gopri') === false, says: document.getElementById('u2share')?.textContent })); await p.click('.u2x'); await p.waitForTimeout(260); return s; };
+  await p.waitForFunction(() => document.querySelector('#u2pill span').textContent === 'La foto è pronta', null, { timeout: 20000 }).catch(() => {});   // `ended` may look before a loaded machine has begun
   ok('a finished export says so', await pill() === 'La foto è pronta', await pill());
   await p.click('.u2t[data-t=grain]'); await p.waitForTimeout(260); await p.click('[data-step="1"]'); await p.waitForTimeout(700); ok('after an edit it is the one before', /prima/.test(await pill()), await pill());
   let s = await sheet(); ok('after an edit: a new export first, the old file by its name', s.full && s.old && /«piccola»/.test(s.says) && /prima/.test(s.says), JSON.stringify(s));

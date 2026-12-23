@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.16**: **L'obiettivo prima della pellicola, senza tinte sue.**
+  - **Vignettatura**: niente più angoli arancioni. Scuriva già la luce prima della pellicola, ma aggiungeva anche una deriva calda (più rosso, meno blu, un'idea di
+    vetro vecchio) che la pellicola raddoppiava. Ora toglie solo luce: un angolo grigio resta grigio su Nessuno (giallo da 3,9 a 0,6 a cursore pieno); il colore che
+    resta con gli scanner è quello della pellicola meno esposta.
+  - **Aberrazione**: le frange arrivano intere alla pellicola. La pulizia del rumore colore passava dopo l'obiettivo e ne cancellava la metà esterna; ora passa prima.
+  - Con i due cursori a zero le foto sono identiche.
 - **v6.15**: **Più leggera e più pronta, foto identiche.**
   - **Memoria**: il motore occupa 21 MB invece di 54; modifiche ed esportazioni ripetute riusano quasi tutto quello che prima ricreavano ogni volta (quasi 900 oggetti
     sulla scheda video alla prima esportazione, ora 8).
