@@ -68,6 +68,7 @@ const QUERY = new URLSearchParams(location.search);
 if (QUERY.has('ui2')) store.set('fcf_ui2', null);
 if (QUERY.has('ui1')) store.set('fcf_ui2', '0');
 const UI2 = store.get('fcf_ui2') !== '0';
+if (!UI2) document.body.classList.add('ui1');   // index.html: the classic panel shows (ui2.js marks its own)
 let ui2 = null;   // its handle once started (end of this file)
 let lib = null;   // Libreria (desktop, UI 2: lib/library.js), its handle once started
 let photo = null;           // { file, size: { w, h } of the full decode, preview, after, auto: scanner AutoSetup [d, c, m, y], rot: quarter turns clockwise, ... }
@@ -761,12 +762,14 @@ function floatersRoom() {
   const top = stage.getBoundingClientRect().bottom - u2Cover();
   return Math.max(0, ...[$('tools'), $('u2mascot')].filter((e) => e?.getClientRects().length).map((e) => top - e.getBoundingClientRect().top));
 }
+const CROP_GAP = 16;
 const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
   margins: () => frameM, active: () => !!photo, onChange: () => { cropUI.place(); scheduleLoupe(); },
   cover: u2Cover,
   // crop edited: the box's handles above UI 2's panel and, on the phone (the panel over the stage), above what floats on the
   // stage's bottom over it (the A/B / Adatta chips, the mascot)
-  keepAbove: () => (!cropUI.editing() ? null : u2Cover() > 0 ? floatersRoom() : 0) });
+  // CROP_GAP: a handle sits on the box's corner, half of its 44 px reach stays off the panel (a choice)
+  keepAbove: () => (!cropUI.editing() ? null : u2Cover() > 0 ? Math.max(CROP_GAP, floatersRoom()) : 0) });
 const fitToScreen = viewport.fit;
 $('fit').addEventListener('click', fitToScreen);
 

@@ -16,11 +16,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400&display=swap" rel="stylesheet">
 <style>
-  :root { --bg: #0e0d0c; --fg: #efe9e1; --muted: #8f877d; --accent: #e8a33d; --line: #2a2622; --card: #171513; }
+  :root { --bg: #0e0d0c; --fg: #efe9e1; --muted: #8f877d; --accent: #e8a33d; --line: #2a2622; --card: #171513;
+         --soft: #cfc6bb; }   /* second-level text where a bright photo may show through (UI 2's panel): 5.8:1 there on white, --muted 2.8:1 */
   /* an app, not a page: no tap flash, no text selection / magnifier / callout on a press (user); the log stays selectable */
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   #logText { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
   [hidden] { display: none !important; }
+  /* until app.js says which interface it is (body.ui2 / ui1), neither the classic panel nor its tabs flash by */
+  body:not(.ui1) #grip, body:not(.ui1) #controls, body:not(.ui1) #tabs { display: none; }
   html { background: var(--card); }   /* whatever iOS shows past the body (home-indicator area) matches the bottom bar */
   html, body { margin: 0; height: 100%; color: var(--fg);
          font: 15px/1.35 -apple-system, system-ui, sans-serif; overscroll-behavior: none; }
@@ -56,6 +59,11 @@
   #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
          justify-content: center; gap: 12px; color: var(--muted); text-align: center; padding: 16px; }
   #empty .btn { font-size: 17px; padding: 14px 24px; }
+  #empty img { width: 96px; height: 96px; image-rendering: pixelated; }
+  #empty h2 { margin: 0; color: var(--fg); font: 600 24px/1.2 -apple-system, system-ui, sans-serif; letter-spacing: -.01em; text-wrap: balance; }
+  #empty p { margin: 0; max-width: min(36ch, calc(100vw - 40px)); font-size: 15px; line-height: 1.4; text-wrap: balance; }
+  body:not(.ui2) #empty .lbhint { display: none; }
+  #empty .fine { font-size: 13px; }
   .overlay { position: absolute; z-index: 2; }
   #tools { bottom: 10px; right: 12px; display: flex; gap: 6px; }
   #tools[hidden] { display: none; }
@@ -95,7 +103,7 @@
   .credits a { color: var(--muted); }
   .row output { font: 12px ui-monospace, Menlo, monospace; text-align: right; color: var(--muted); }
   .mouse-hint { display: none; }
-  @media (hover: hover) and (pointer: fine) { .touch-hint { display: none; } .mouse-hint { display: inline; } }
+  @media (hover: hover) and (pointer: fine) { .mouse-hint { display: inline; } }
   input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
   .filebtns { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 4px 0 6px; }
   .filebtns .btn { border-radius: 14px; padding: 10px 8px; font-size: 16px; min-height: 46px; }
@@ -214,14 +222,19 @@
 <div id="stage">
   <div id="wrap"><div id="matLayer"></div><canvas id="view"></canvas><div id="loupeLayer"></div><canvas id="frameLayer"></canvas><canvas id="dustLayer"></canvas></div>
   <div id="empty">
+    <img src="icons/favicon-64.png" alt="">
+    <h2>Le tue foto, come su pellicola</h2>
+    <p>Scegli il rullino, poi la foto: la sviluppo e la scansiono come un laboratorio.</p>
+    <div id="helloFilm"></div>
+    <p class="lbhint">Scegli una foto dalla striscia qui sotto, o aggiungine altre.</p>
     <label class="btn">Scegli foto<input type="file" id="pick" accept="image/*,.dng,image/x-adobe-dng,.orf,image/x-olympus-orf,.nef,image/x-nikon-nef"></label>
-    <div><span class="touch-hint">Pizzica per zoomare · trascina per spostarti</span><span class="mouse-hint">Rotellina per zoomare · trascina per spostarti</span><br>tieni premuto “A/B” per l’originale</div>
+    <p class="fine"><span class="mouse-hint">O trascinale qui. </span>JPEG, HEIC e raw DNG, ORF, NEF. Restano sul tuo dispositivo.</p>
   </div>
   <div class="overlay" id="tools" hidden>
-    <span class="chip" id="compare">A/B</span>
-    <span class="chip" id="fit">Adatta</span>
+    <span class="chip" id="compare" role="button" tabindex="0" aria-label="Originale: tieni premuto">A/B</span>
+    <span class="chip" id="fit" role="button" tabindex="0">Adatta</span>
   </div>
-  <canvas class="overlay" id="histo" width="256" height="112"></canvas>
+  <canvas class="overlay" id="histo" width="256" height="112" aria-label="Istogramma"></canvas>
   <div class="overlay" id="badge">ORIGINALE</div>
   <div class="overlay" id="cropUI" hidden><div id="cropBox"><svg id="cropGrid"></svg><i data-h="n"></i><i data-h="s"></i><i data-h="w"></i><i data-h="e"></i><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
   <div class="overlay" id="zoomLabel"></div>

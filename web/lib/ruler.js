@@ -21,7 +21,7 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
   el.prepend(canvas);
   const css = getComputedStyle(document.documentElement);
   const color = (n, d) => css.getPropertyValue(n).trim() || d;
-  const C = { fg: color('--fg', '#efe9e1'), muted: color('--muted', '#8f877d'), accent: color('--accent', '#e8a33d') };
+  const C = { fg: color('--fg', '#efe9e1'), muted: color('--soft', '#cfc6bb'), accent: color('--accent', '#e8a33d') };
   let value = +input.value || 0;
 
   function draw() {
