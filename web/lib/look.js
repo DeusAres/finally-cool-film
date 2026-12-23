@@ -111,8 +111,9 @@ export const V4_TOE_SLOPE = [1.0, 1.0];
 // the curve rises to 1.0 (the kg200 scans reach L* 98-100; a sun-lit white cat's fur kept its steps), nothing below moves.
 // Colour: saturation 0.92 and per-hue lightness / saturation / rotation (knots R Y G C B M; Fujifilm documents its LUT acting by
 // hue), the green sensor at 555 nm (red and orange apart), warm_hue_shift 6 for skin (faded on vivid ambers, frontier.rs
-// WARM_VIVID): chromatic dE00 -1 / 0 / +1 / +2 EV 3.5 / 4.0 / 3.5 / 3.7, chroma 1.06 of the real. Left: the green-cyan D9 ~19
-// deg greener (our spectral chain on that dye). History: eval/V4.md, "Look constants", V4_FRONTIER.
+// WARM_VIVID): chromatic dE00 -1 / 0 / +1 / +2 EV 3.5 / 4.0 / 3.5 / 3.7, chroma 1.06 of the real. History: eval/V4.md, "Look constants",
+// V4_FRONTIER. vivid_turn (6.16): the green-cyans, 8-13 deg (Lab) too green on six Kodaks, right on the Noritsu's scans of the same negatives, so the machine's.
+// Their patches' dE00 4.4-4.7 -> 3.2-3.7, on nine films' Studio charts, unseen by the fit, -1.46 +- 0.27; greys and skin still (eval/frontier_cp/README.md, "The machines' own errors").
 // deep_colour (6.9, each machine its own): dark colours deeper, duller, dark blues less violet. Fitted on the dark patches of six Kodaks'
 // charts at -1 / 0 / +1 EV, the operator's keys free; dE00 on them, Frontier 6.4 -> 5.1, Noritsu 7.1 -> 5.3; fitted on three stocks and tested
 // on the other three it gains as much (eval/frontier_cp/README.md, "Dark colours").
@@ -128,6 +129,7 @@ const LAB_SHARED = { sensor_fwhm_nm: [40, 50, 40], setup_toe_slope: V4_TOE_SLOPE
 export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, balance_cmy: [0, 0.005, 0.02], saturation_warm: 0, gradation_a: 11.15, black_point: 0.023, white_point: 0.97, white_top: 1.0, white_top_from: 0.92, shoulder_start: 0.95, shoulder_sharpness: 0,
   saturation: 0.92, saturation_blue: 0.05, blue_hue_shift: 18, green_hue_shift: 20, sensor_peak_nm: [650, 555, 450], warm_hue_shift: 6,
   hue_lightness: [0.91, 0.93, 0.57, 0.80, 0.95, 0.93], hue_saturation: [0.86, 1.08, 0.94, 1.07, 0.77, 0.76], hue_shift: [2.4, 1.3, 6.0, 4.1, -2.9, 15.3],
+  vivid_turn: { hue: 177.5, width: 34, shift: 13 },
   deep_colour: { luma: [0.03, 0.085], saturation: 0.68, lightness: 0.7, blue_shift: 12 } };
 // v4 Noritsu (Scanner tab): the Frontier's scanner model with a Noritsu's tone, colour and AutoSetup, fitted as V4_FRONTIER on the
 // same Color Precision Gold 200 frames scanned on their Noritsu (eval/frontier_cp). It overrides the v3 Gold-look ops not in LAB_SHARED (they
@@ -138,7 +140,7 @@ export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, balance_cmy:
 // -> 4.31-4.49 at the 4 EVs, helps 7 patches (B4 9.6 -> 2.4, H3 11.0 -> 4.7), worsens none by more than 0.2. Balance: the Noritsu's greys are warm in the shadows / mids, neutral in the lights (mid b*
 // +13 on the chart frame, +7 outdoors, against the Frontier's +4.5 / +2): C M Y +0.02 / +0.05 / +0.075 over the Frontier's
 // balance, the mean of the chart-frame fit (0.03 / 0.068 / 0.103) and the outdoor frame's about half of it.
-// yellow_hue_shift (6.10): the real Noritsu prints vivid yellows lemon, ours were 6-9 deg (Lab) too orange on every Kodak; the ambers beside
+// vivid_turn (6.10): the real Noritsu prints vivid yellows lemon, ours were 6-9 deg (Lab) too orange on every Kodak; the ambers beside
 // them right, so not a hue_shift knot. Yellow patches' dE00 at -1 / 0 / +1 EV 5.7 / 6.0 / 6.3 -> 2.9 / 2.5 / 3.0, the same on stocks and exposures
 // left out of the fit; the Frontier's yellows need none (eval/frontier_cp/README.md, "Vivid yellows, whites").
 // 4.16, skin: with each frame's light-grey cast removed, the Noritsu's skin is still +4..+5 deg yellow at every EV, the chain's
@@ -150,7 +152,7 @@ export const V4_NORITSU = { ...LAB_SHARED, sensor_peak_nm: [650, 540, 450], grad
   saturation: 1.0, saturation_blue: 0, blue_hue_shift: 0, green_hue_shift: 0, saturation_warm: 0, warm_hue_shift: 6,
   cool_neutral_warm: 0, balance_cmy: [0.02, 0.055, 0.095],
   hue_shift: [2, -4.8, 3.1, 1.8, 1.6, 30.8], hue_lightness: [1.16, 0.99, 0.69, 0.86, 0.91, 0.94], hue_saturation: [0.84, 0.94, 0.96, 0.91, 0.62, 0.87],
-  yellow_hue_shift: 16,
+  vivid_turn: { hue: 87.4, width: 30, shift: 16 },
   deep_colour: { luma: [0.03, 0.15], saturation: 0.95, lightness: 0.5, blue_shift: 11 } };
 // Noritsu AutoSetup: highlight-anchored, as the real machine (it barely lifts a dark frame, compensates exposure in full): the
 // highlight guard with margin -0.08, target_offset 0.10 (rms 4.2 L* on scenes rebuilt from its 20 real Gold frames; the rest is

@@ -39,7 +39,7 @@ def show_map(scan, n):
         print(f'{NM[i]:3s} {REF[i, 0]:3.0f} {C[i]:3.0f} {np.degrees(np.arctan2(REF[i, 2], REF[i, 1])) % 360:3.0f} |', ' '.join(f'{v[KODAK, :, i].mean():+5.1f} ({v[KODAK, :, i].mean(1).std():.1f})' for v in d), '|',
               ' '.join(f'{d[0][KODAK, e, i].mean():+.0f}' for e in range(3)), '|', ' '.join(f'{v[FUJI][ok[FUJI]][:, i].mean():+5.1f}' for v in d))
 def banded(x, hue, width, chroma, shift=0.0, light=1.0, sat=1.0):
-    """One local op on linear sRGB (frontier.rs vivid_yellow, with a light and a saturation gain): full at opponent hue `hue`, none `width` deg off."""
+    """One local op on linear sRGB (frontier.rs vivid_turn, with a light and a saturation gain): full at opponent hue `hue`, none `width` deg off."""
     luma = np.array([.2126, .7152, .0722]); o1, o2 = (x[..., 0] - x[..., 1]) / 2 ** .5, (x[..., 0] + x[..., 1] - 2 * x[..., 2]) / 6 ** .5; l = x @ luma; rc = np.hypot(o1, o2) / np.maximum(l, 1e-6)
     w = smooth(0, 1, 1 - np.abs((np.degrees(np.arctan2(o2, o1)) - hue + 180) % 360 - 180) / width) * smooth(*chroma[:2], rc) * (1 - smooth(*chroma[2:], rc) if len(chroma) > 2 else 1)
     t = np.radians(shift * w); a, b = (np.cos(t) * o1 - np.sin(t) * o2) / 2 ** .5, (np.sin(t) * o1 + np.cos(t) * o2) / 6 ** .5; y = np.stack([a + b, b - a, -2 * b], -1); y -= (y @ luma)[..., None]

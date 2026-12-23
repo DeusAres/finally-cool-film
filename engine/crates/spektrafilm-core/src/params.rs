@@ -284,6 +284,23 @@ impl Default for FrontierParams {
     }
 }
 
+/// A narrow band of vivid colours turned on a lab scanner (`FrontierModelParams::vivid_turn`, frontier.rs `vivid_turn`), narrower than a `hue_shift`
+/// knot so that its neighbours stay: `shift` degrees (+ = towards the next knot: yellow -> green -> cyan) at the opponent hue `hue`, none from `width` degrees off.
+/// `shift` 0 = off.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VividTurn {
+    pub hue: f64,
+    pub width: f64,
+    pub shift: f64,
+}
+
+impl Default for VividTurn {
+    fn default() -> Self {
+        Self { hue: 90.0, width: 30.0, shift: 0.0 }
+    }
+}
+
 /// Dark colours on a lab scanner (`FrontierModelParams::deep_colour`): full at `luma[0]` (linear) and below, none from `luma[1]`; greys
 /// untouched. The real machines print a dark colour deeper and duller than our curves alone, dark blues less violet
 /// (eval/frontier_cp/README.md, "Dark colours"). Default: off.
@@ -384,9 +401,8 @@ pub struct FrontierModelParams {
     pub hue_lightness: [f64; 6],
     /// Saturation gain per hue on top of `saturation`. All 1 = off.
     pub hue_saturation: [f64; 6],
-    /// Rotation of the vivid yellows towards green, degrees (frontier.rs `vivid_yellow`): narrower than a `hue_shift` knot, ambers and
-    /// greens stay. 0 = off.
-    pub yellow_hue_shift: f64,
+    /// The one narrow band of vivid colours each machine turns.
+    pub vivid_turn: VividTurn,
     /// How the machine prints dark colours.
     pub deep_colour: DeepColour,
     /// Film-type balance of this stock (Fuji "film master" setup): fixed C, M, Y
@@ -430,7 +446,7 @@ impl Default for FrontierModelParams {
             hue_shift: [0.0; 6],
             hue_lightness: [1.0; 6],
             hue_saturation: [1.0; 6],
-            yellow_hue_shift: 0.0,
+            vivid_turn: VividTurn::default(),
             deep_colour: DeepColour::default(),
             balance_cmy: [0.0, 0.0, 0.02],
             auto: FrontierAutoParams::default(),
