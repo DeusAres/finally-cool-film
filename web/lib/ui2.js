@@ -311,7 +311,7 @@ export function initUI2(api) {
   const scanName = () => $(SCANS.find((b) => $(b)?.getAttribute('aria-checked') === 'true') || SCANS[0])?.textContent.trim() ?? '';
   const filmName = () => $('stock')?.selectedOptions[0]?.textContent ?? '';
   const visible = (id) => { if (id === 'scan') return !!$(SCANS[0]); if (id === 'stock') return !!$('stock'); const r = rowOf(id); return r && !r.hidden && !r.closest('#labRows[hidden],#neutralRows[hidden],#frontierRows[hidden]'); };
-  const labelOf = (id) => rowOf(id).querySelector('label').textContent.trim();
+  const labelOf = (id) => (id === 'dust' ? SHORT.dust : rowOf(id).querySelector('label').textContent.trim());   // the classic pane calls it Quantità, under a title Polvere
   const valueOf = (id) => $(id).nextElementSibling?.textContent ?? '';
   const modified = (id) => id !== 'scan' && id !== 'stock' && Math.abs(+$(id).value - api.baseOf(id)) > 1e-9;
   let group = 'base', sel = { base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
@@ -1103,9 +1103,11 @@ body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2d
 .u2pick { background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); } .u2pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
 .u2hex { margin-left: auto; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); }
 /* Cornice: the styles, and under them what the chosen one has: limato's width (value and dial) or the holes' colour and intera's
-   print. The strip's chip is its title: that row's height goes to the two rows of buttons */
+   print. On the phone the strip's chip is its title: that row's height goes to the two rows of buttons */
 .u2tr .cornice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; row-gap: 6px; } .cornice :is(#frameChips, #frameOptsRow) { grid-column: 1 / -1; }
-.cornice #frameChips button { flex: 1 1 auto; padding: 0 5px; } .cornice .tilthead { order: 1; } .cornice #filedRow { order: 1; } .cornice .tilthead label, .cornice:has(#filedRow[hidden]) .tilthead { display: none; } .cornice #frameOut { width: 72px; font-size: 13px; line-height: 1.2; }
+.cornice #frameChips button { flex: 1 1 auto; padding: 0 5px; } .cornice:has(#filedRow[hidden]) #frameOut { display: none; } .cornice #frameOut { font-size: 13px; line-height: 1.2; }
+:not(.u2list) > .u2tr .cornice :is(.tilthead, #filedRow) { order: 1; } :not(.u2list) > .u2tr .cornice .tilthead label { display: none; } :not(.u2list) > .u2tr .cornice #frameOut { width: 72px; }
+:not(.u2list) > .u2tr .cornice:has(#filedRow[hidden]) .tilthead { display: none; } .u2list .cornice :is(.tilthead, #filedRow) { grid-column: 1 / -1; }
 .frameopts:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 #printAll { flex: 0 1 auto; min-width: 0; height: 44px; border: solid transparent; border-width: 3px 0; border-radius: 12px; background: #0f0e0d padding-box; color: var(--muted); padding: 0 10px; font: 500 13px/1.1 -apple-system, system-ui, sans-serif; }
 #printAll[aria-pressed="true"] { background-color: #40372d; color: #fff; }

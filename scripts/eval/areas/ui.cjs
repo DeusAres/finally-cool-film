@@ -155,6 +155,7 @@ const watchFrame = async () => {
   u = await open(DESK); p = u.p;
   ok('desktop welcome: no column', !(await u.vis('#u2'))); await p.setInputFiles('#pick', photo); await u.quiet();
   ok('desktop: the column, no render times', await u.vis('#u2') && !(await u.vis('#status')));
+  await u.group('transform'); const names = await p.$$eval('#u2 .tilthead label', (e) => e.filter((x) => x.getClientRects().length).map((x) => x.textContent).join()); ok('desktop: every block of Trasforma has its name', names === 'Griglia,Raddrizza,Ritaglia,Bordo,Cornice', names); await u.group('base'); await u.quiet();
   const d0 = await u.val('ev'); await p.locator('#u2 [data-id=ev] .u2range').focus(); await p.keyboard.press('ArrowRight'); await u.quiet(); ok('an arrow moves the slider', same(await u.val('ev'), d0 + 0.1));
   await p.keyboard.press('Control+z'); await u.quiet(); ok('Ctrl+Z', same(await u.val('ev'), d0)); await p.keyboard.press('Control+Shift+Z'); await u.quiet(); ok('Ctrl+Shift+Z', same(await u.val('ev'), d0 + 0.1));
   await p.evaluate(() => document.activeElement.blur()); await p.keyboard.down('o'); await p.waitForTimeout(50); ok('O shows the original', await u.vis('#badge')); await p.keyboard.up('o'); await p.waitForTimeout(50); ok('until it is let go (desktop)', !(await u.vis('#badge')));
