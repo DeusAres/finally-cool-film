@@ -12,7 +12,7 @@ import { tiltRuler } from './ruler.js';
 import { FRAME_STYLES, FRAME_NAMES, FILED_DEFAULT } from './filmframe.js';
 import { onThumbDoubleTap } from './sliders.js';
 import { loadPresets, savePreset, deletePreset } from './presets.js';
-import { FILM_DEFAULT } from './films.js';
+import { FILMS, FILM_DEFAULT, GRAIN_STEPS, filmCard } from './films.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -103,6 +103,26 @@ const BORDER_TICK = 0.25, BORDER_PX = 40, SWATCHES = ['#ffffff', '#f3ead8', '#d9
 // the holes' colour (intera, perforata; 5.6): the scanner's black (filmframe.js HOLE, the default) or the Bordo's light ones
 const HOLE_SWATCHES = ['#030304', ...SWATCHES.slice(0, 3)];
 
+// Pellicola: the stocks as 35 mm cartridges on a shelf (the mascot's family), the chosen one with its film pulled out and what it is
+// like written on it. On the phone the shelf scrolls sideways, with a jump to each group beside it; on the desktop it is a grid under the film.
+const FILM_GROUPS = [['color', 'Colore', 'tint'], ['bw', 'Bianco e nero', 'halfdisc']];
+const GRAIN_NAMES = ['finissima', 'fine', 'media', 'marcata', 'grossa'];   // by films.js filmCard's step
+/** The camera-readable DX squares for `iso`, true = bare metal: the ground contact, then the speed (third stops from ISO 25: the full
+ * stops in binary, the third in the last two). The real code, drawn on the label. */
+function dxCode(iso) {
+  const n = Math.round(3 * Math.log2(iso / 25)), stop = Math.floor(n / 3);
+  return [true, !!(stop & 1), !!(stop & 2), !!(stop & 4), ...[[true, false], [false, true], [true, true]][n % 3]];
+}
+function filmRoll({ id }) {
+  const c = filmCard(id), grain = GRAIN_NAMES[c.step - 1], est = c.estimate ? ' Resa stimata.' : '';
+  return `<button role="radio" class="u2film" data-film="${id}" style="--label:${c.label};--base:${c.base}"
+    aria-label="${esc(`${c.name}, ISO ${c.iso}. ${c.line}. Grana ${grain}.${est}`)}">
+    <span class="u2can"><small>ISO</small><b>${c.iso}</b><span class="u2dx">${dxCode(c.iso).map((m) => `<i${m ? ' class="m"' : ''}></i>`).join('')}</span></span>
+    <span class="u2strip"><span class="u2info"><span class="u2edge">${esc(c.edge)}</span><span class="u2line">${c.line}</span>
+      <span class="u2gr">Grana ${grain}<span class="u2dots">${Array.from({ length: GRAIN_STEPS }, (_, i) => `<i${i < c.step ? ' class="m"' : ''}></i>`).join('')}</span>${c.estimate ? '<em>stima</em>' : ''}</span></span></span>
+    <span class="u2fn">${esc(c.under)}</span></button>`;
+}
+
 /** Haptic tick. Android: navigator.vibrate (also during a slider drag). iOS has no vibrate API, and a `switch` checkbox toggled
  * by script no longer ticks (WebKit plays its haptic only on a real tap, bug 285120; the user's iPhone, 4.25 test: a real
  * switch ticks, a scripted one does not, a real but invisible one does). So on iOS every tappable control carries an
@@ -111,7 +131,7 @@ const haptic = () => navigator.vibrate?.(5);
 const TICK = '<input type="checkbox" switch class="u2hx" tabindex="-1" aria-hidden="true">';
 /** Horizontal strips: a native switch takes a sideways drag as its own (it slides the switch), so the strip would not
  * scroll (the user's iPhone, 4.26). Their buttons get no switch and no tick. */
-const SCROLLERS = '.u2tools, #cropFormats, #gridFormats';
+const SCROLLERS = '.u2tools, .u2films, #cropFormats, #gridFormats';
 /** Give every button under `root` its invisible switch (the tap lands on it, bubbles to the button's handler). */
 function tapTicks(root) {
   const btns = [...(root.querySelectorAll ? root.querySelectorAll('button') : []), ...(root.tagName === 'BUTTON' ? [root] : [])];
@@ -217,9 +237,11 @@ export function initUI2(api) {
   function sliderPane(id) {
     if (id === 'scan') return `<div class="u2tool" data-id="scan"><div class="u2top"><span class="u2name">Scanner</span></div>
       <div class="u2seg">${SCANS.filter($).map((b) => `<button data-scan="${b}" class="${$(b).getAttribute('aria-checked') === 'true' ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div></div>`;
-    // Pellicola: the classic select's options as a grid of buttons (the select stays the one source of truth)
-    if (id === 'stock') return `<div class="u2tool" data-id="stock"><div class="u2top"><span class="u2name">Pellicola</span></div>
-      <div class="u2seg u2films" role="radiogroup" aria-label="Pellicola">${[...$('stock').options].map((o) => `<button role="radio" data-film="${o.value}" aria-checked="${o.selected}" class="${o.selected ? 'on' : ''}">${o.textContent}</button>`).join('')}</div></div>`;
+    // Pellicola: the chosen one is marked by wireFilms (the classic select stays the one source of truth)
+    if (id === 'stock') return `<div class="u2tool" data-id="stock"><div class="u2top"><span class="u2name">Pellicola</span></div><div class="u2shelf">
+      <div class="u2jump">${FILM_GROUPS.map(([k, name, icon]) => `<button data-kind="${k}" aria-label="Vai a ${name}">${svg(icon)}<span>${k === 'bw' ? 'B/N' : name}</span></button>`).join('')}</div>
+      <div class="u2films" role="radiogroup" aria-label="Pellicola">${FILM_GROUPS.map(([k, name]) => `<div class="u2fset" data-kind="${k}"><span class="u2fcap">${name}</span>${
+    FILMS.filter((f) => filmCard(f.id).kind === k).map(filmRoll).join('')}</div>`).join('')}</div></div></div>`;
     const el = $(id), min = +el.min, max = +el.max, base = api.baseOf(id), z = (base - min) / (max - min);
     const auto = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : '';
     // one row, name | slider | value (see .u2row); Auto and Azzera after it (a line of their own on the phone)
@@ -344,19 +366,55 @@ export function initUI2(api) {
   function wireTool(g, pg) {
     wireOne(pg.querySelector('.u2tool:not(.u2out)'), sel[g], pg.querySelector(`.u2t[data-t="${sel[g]}"]`));
   }
+  // Pellicola's shelf. A choice goes to the select, and the app applies it (its profile may need a fetch) and commits the undo step itself
+  // (app.js setFilm); the marks change in place, so the film slides out of its cartridge.
+  function wireFilms(t, chip) {
+    const films = t.querySelector('.u2films'), rolls = [...films.querySelectorAll('.u2film')], sel = $('stock');
+    const jumps = [...t.querySelectorAll('.u2jump button')], setOf = (k) => films.querySelector(`.u2fset[data-kind="${k}"]`);
+    const behavior = () => (reduce.matches ? 'auto' : 'smooth');
+    let on = null;
+    const mark = () => {
+      const was = on;
+      on = rolls.find((b) => b.dataset.film === sel.value);
+      for (const b of rolls) { b.setAttribute('aria-checked', String(b === on)); b.tabIndex = b === on ? 0 : -1; }
+      if (chip) chip.querySelector('.v').textContent = filmName();
+      return was;
+    };
+    // the chosen roll to the middle, where it will be once `was` has taken its film back and `on` pulled its own out
+    const center = (was, anim = true) => {
+      const open = was ? was.offsetWidth - on.offsetWidth : 0, before = was && rolls.indexOf(was) < rolls.indexOf(on);
+      films.scrollTo({ left: on.offsetLeft - (before ? open : 0) - (films.clientWidth - on.offsetWidth - open) / 2, behavior: anim ? behavior() : 'auto' });
+    };
+    films.ontransitionend = (e) => { if (e.target.closest('.u2film') === on) center(null); };   // a tap while the films still moved: put right
+    const choose = (b) => {
+      if (b === on) return;
+      sel.value = b.dataset.film; sel.dispatchEvent(new Event('change')); haptic();
+      center(mark());
+    };
+    rolls.forEach((b) => b.onclick = () => choose(b));
+    // a radio group's keys: the arrows choose the next one round, Home / End the ends; not the Libreria's too (its arrows change photo)
+    films.onkeydown = (e) => {
+      const i = rolls.indexOf(on), n = rolls.length;
+      const to = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); e.stopPropagation();
+      choose(rolls[to]); on.focus({ preventScroll: true });
+    };
+    // the group under the shelf's middle is the lit jump
+    const syncJump = () => {
+      const bw = films.scrollLeft + films.clientWidth / 2 >= setOf('bw').offsetLeft;
+      jumps.forEach((b) => b.classList.toggle('on', (b.dataset.kind === 'bw') === bw));
+    };
+    films.onscroll = syncJump;
+    jumps.forEach((b) => b.onclick = () => { films.scrollTo({ left: b.dataset.kind === 'bw' ? setOf('bw').offsetLeft : 0, behavior: behavior() }); haptic(); });
+    mark(); center(null, false); syncJump();
+  }
   // one tool's pane `t` (its title, value, reset, slider; or the scanner's segments); `chip`: its strip button, if any
   function wireOne(t, id, chip) {
     if (!t) return;
     const q = (s) => t.querySelector(s);
     t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { $(b.dataset.scan).click(); haptic(); });   // the app applies it and commits the undo step (app.js), as for a stock
-    // a stock: the app applies it (its profile may need a fetch) and commits the undo step itself (app.js setFilm)
-    const films = q('.u2films'), on = films?.querySelector('.on');   // the chosen stock's column in view
-    if (on) films.scrollLeft += on.getBoundingClientRect().left - films.getBoundingClientRect().left - (films.clientWidth - on.clientWidth) / 2;
-    t.querySelectorAll('[data-film]').forEach((b) => b.onclick = () => {
-      const sel = $('stock');
-      if (sel.value === b.dataset.film) return;
-      sel.value = b.dataset.film; sel.dispatchEvent(new Event('change')); haptic(); draw(false);
-    });
+    if (id === 'stock') { wireFilms(t, chip); return; }
     const r = q('.u2range');
     if (!r) return;
     const el = $(id), min = +el.min, max = +el.max, base = api.baseOf(id);
@@ -734,12 +792,51 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2seg { display: flex; margin: 6px 0 0; background: #0f0e0d; border-radius: 11px; padding: 3px; }
 .u2seg button { flex: 1; border: 0; background: none; color: var(--muted); padding: 7px 0; border-radius: 9px; font: 500 14px -apple-system, system-ui, sans-serif; }
 .u2seg button.on { background: #2f2923; color: var(--fg); }
-/* Pellicola: the stocks in 3 rows, by columns, the ones past the third scroll sideways (a bit of the fourth shows); on the phone they take the title's place too (the tool's 102 px: the strip's chip names it) */
-.u2films { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 30%; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+/* Pellicola: a shelf of cartridges (filmRoll). --can: a cartridge's width, --rollh its height, --film how much film the chosen one shows
+   (its longest line on one row, and a neighbour still in sight on both sides). Phone: the shelf takes the title's place too (the tool's 102 px: the strip's chip
+   names it), the group jumps at its left, two finger-sized buttons */
+.u2shelf { display: flex; --can: 44px; --rollh: 80px; --film: 180px; }
+.u2jump { flex: none; display: flex; flex-direction: column; gap: 4px; padding-left: 10px; }
+.u2jump button { width: 46px; height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0;
+  border: 0; border-radius: 11px; background: none; color: #cfc6bb; font: 10.5px -apple-system, system-ui, sans-serif; }
+.u2jump svg { width: 18px; height: 18px; } .u2jump button.on { background: #2a2520; color: var(--fg); }
+.u2films { position: relative; flex: 1; min-width: 0; display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  padding: 0 14px; -webkit-mask: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); }
 .u2films::-webkit-scrollbar { display: none; }
-.u2films button { padding: 5px 0; font-size: 13px; }
-body.ui2:not(.u2desk) .u2tool[data-id="stock"] .u2top { display: none; }
-body.ui2:not(.u2desk) .u2films { margin-top: 4px; }
+.u2fset { display: flex; flex: none; } .u2fset + .u2fset { margin-left: 8px; border-left: 1px solid #3a342e; padding-left: 8px; }
+.u2fcap { display: none; }
+.u2film { flex: none; display: grid; grid-template: var(--rollh) auto / var(--can) auto; align-items: center; padding: 0 5px; border: 0; background: none;
+  color: #cfc6bb; outline: none; }
+/* (the names, #cfc6bb as the desktop list's: --muted is too dim where a bright photo shows through the panel) */
+/* the cartridge: the label between two metal caps, the spool's knob above; the shading makes it round */
+.u2can { position: relative; height: calc(var(--rollh) - 9px); margin-top: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 4px; color: #1a1307; font: 700 16px/1 -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.03em; box-shadow: 0 2px 6px rgb(0 0 0 / .4);
+  background: linear-gradient(90deg, rgb(0 0 0 / .42), transparent 24%, rgb(255 255 255 / .3) 36%, transparent 54%, transparent 78%, rgb(0 0 0 / .42)),
+    linear-gradient(#d6d1ca, #8d8780) top / 100% 6px no-repeat, linear-gradient(#a7a199, #6d6760) bottom / 100% 6px no-repeat, var(--label); }
+.u2can::before { content: ""; position: absolute; top: -6px; width: 14px; height: 6px; border-radius: 2px 2px 0 0; background: linear-gradient(90deg, #5d5851, #cfcac3 40%, #5d5851); }
+.u2can small { font-size: 8.5px; font-weight: 600; letter-spacing: .06em; margin-bottom: 1px; }
+.u2dx, .u2dots { display: flex; }
+.u2dx { margin-top: calc(var(--rollh) * .08); gap: 1px; padding: 1px; background: #1a1307; } .u2dx i { width: 4px; height: 6px; } .u2dx i.m { background: #d6d1ca; }
+/* the film: a tongue out of the cartridge, --film of it on the chosen one; its holes are cut through (the photo shows in them) */
+.u2strip { width: 9px; height: calc(var(--rollh) - 16px); margin-top: 7px; overflow: hidden; border-radius: 0 3px 3px 0; background: linear-gradient(90deg, rgb(0 0 0 / .5), transparent 8px), var(--base);
+  transition: width .26s cubic-bezier(.2,.8,.2,1);
+  --holes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath fill-rule='evenodd' d='M0 0h9v9H0zM3 3h4a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z'/%3E%3C/svg%3E");
+  -webkit-mask: var(--holes) top left / 9px 9px repeat-x, var(--holes) bottom left / 9px 9px repeat-x, linear-gradient(#000 0 0) center / 100% calc(100% - 18px) no-repeat; }
+.u2film[aria-checked="true"] .u2strip { width: var(--film); }
+.u2info { display: flex; flex-direction: column; justify-content: center; gap: 1px; width: var(--film); height: 100%; padding: 0 8px 0 12px; box-sizing: border-box; text-align: left; white-space: nowrap;
+  color: #1a1307; font: 12px/1.2 -apple-system, system-ui, sans-serif; opacity: 0; transition: opacity .2s; }
+.u2film[aria-checked="true"] .u2info { opacity: 1; }
+.u2edge { font: 600 10px/1.2 ui-monospace, Menlo, monospace; letter-spacing: -.02em; text-transform: uppercase; }
+.u2gr { display: flex; align-items: center; font-size: 11px; }
+/* the grain's steps, each dot larger than the last */
+.u2dots { align-items: center; gap: 2.5px; margin: 0 6px; } .u2dots i { width: 3px; height: 3px; border-radius: 50%; border: 1px solid #1a1307; box-sizing: border-box; } .u2dots i.m { background: #1a1307; }
+.u2dots i:nth-child(2) { width: 4px; height: 4px; } .u2dots i:nth-child(3) { width: 5px; height: 5px; } .u2dots i:nth-child(4) { width: 6px; height: 6px; } .u2dots i:nth-child(5) { width: 7px; height: 7px; }
+.u2gr em { margin-left: auto; font-style: normal; font-size: 10px; border: 1px solid; border-radius: 3px; padding: 0 3px; }
+.u2fn { grid-column: 1; justify-self: center; margin-top: 2px; white-space: nowrap; font: 11.5px/1.2 -apple-system, system-ui, sans-serif; }
+.u2film[aria-checked="true"] .u2fn { color: var(--accent); }
+.u2film:focus-visible .u2can { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2desk) .u2tool[data-id="stock"] .u2top { display: none; }
+@media (prefers-reduced-motion: reduce) { .u2strip, .u2info { transition: none; } }
 .u2tr { padding-top: 0; overflow: hidden; }
 .u2tr .crop, .u2tr .griglia { padding: 0; } .u2tr .tilthead { margin: 0; min-height: 34px; } .u2tr .iconbtn { width: 32px; height: 32px; }
 .u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 58px; gap: 4px; }
@@ -785,6 +882,15 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 .u2list .u2track input { height: 30px; cursor: pointer; }
 .u2list .u2track input::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; }
 .u2list .u2seg { margin: 8px 0 10px; }
+/* desktop: every stock in sight, six to a row; the chosen one's film lies across the top (its strip, out of its button).
+   Cartridges and names follow the column's width (25vw, 320 px at least): there Pro 400H, Phoenix and Sun-kissed just fit side by side */
+.u2list .u2shelf { --rollh: 62px; --film: 100%; --can: clamp(39px, 3vw, 44px); } .u2list .u2jump { display: none; }
+.u2list .u2films { display: block; padding: 64px 0 6px; margin-top: 4px; overflow: visible; -webkit-mask: none; }
+.u2list .u2fset { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 2px; margin: 0; padding: 0; border: 0; }
+.u2list .u2fcap { display: block; grid-column: 1 / -1; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.u2list .u2film { justify-content: center; padding: 1px 0 4px; border-radius: 10px; cursor: pointer; } .u2list .u2can small { display: none; }
+.u2list .u2can { font-size: 15px; } .u2list .u2fn { font-size: clamp(10px, .75vw, 11.5px); } .u2list .u2film[aria-checked="true"] { background: #2a2520; }
+.u2list .u2film[aria-checked="true"] .u2strip { position: absolute; left: 0; top: 0; height: 62px; margin: 0; border-radius: 3px; transition: none; }
 body.u2desk #status { position: static; flex: none; order: 2; max-width: none; border-radius: 0; margin: 0; padding: 6px 16px;
   border-top: 1px solid var(--line); background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.ui2 #status.msg { color: var(--fg); background: rgba(14,13,12,.8); font-size: 12px; }
