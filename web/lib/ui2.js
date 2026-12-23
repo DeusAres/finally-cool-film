@@ -840,6 +840,7 @@ export function initUI2(api) {
       watch.disconnect(); haptic();
       const done = exportedSays(st.textContent), ok = my.file || my.sent;
       my.running = false; my.pct = 100;
+      if (ok) my.prev = null;   // replaced: its bytes are let go
       // no delivery is a failure (exportFull resolves anyway): the status line says which
       my.text = ok ? `${my.sent ? 'Scaricata' : 'Pronta'}: ${done ?? 'foto esportata'}` : (st.dataset.say || st.textContent).replace(/ \(tocca qui[^)]*\)$/, '');   // the log tap is on #status, not here
       syncJob(); syncExport();
