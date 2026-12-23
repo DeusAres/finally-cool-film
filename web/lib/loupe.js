@@ -46,7 +46,7 @@ export function initLoupe({ layer, view, stage }) {
     sync(k) {
       if (k === key) return;
       key = k;
-      for (const c of shown.values()) c.remove();
+      for (const c of shown.values()) { c.remove(); c.width = c.height = 0; }   // the backing store now (4 MB a tile), not at the next collection (iOS)
       shown.clear();
     },
     key: () => key,

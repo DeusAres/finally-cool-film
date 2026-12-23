@@ -72,6 +72,8 @@ AREAS = {
                 'every slider moves the image its way and by its size (~1 min)'),
     'switch': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|films|invert|common)\.js|scripts/eval/areas/switch\.cjs)$'),
                'another scanner or stock on an open photo: the pixels of a fresh page, the film not developed again (~20 s)'),
+    'memory': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(common|raw|lens-gpu)\.js|scripts/eval/areas/memory\.cjs)$'),
+               'opens, turns, sliders, exports destroy no big GPU buffer, and hold only the known ones (~50 s)'),
 }
 
 
@@ -102,8 +104,8 @@ def run_area(name, port, update):
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'geometry.mjs')]
     elif name == 'grain':
         cmd = [py, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'grain.py')] + (['--update'] if update else [])
-    elif name == 'switch':
-        cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'switch.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()]
+    elif name in ('switch', 'memory'):
+        cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', name + '.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()]
     else:
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'sliders.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()] + (['--update'] if update else [])
     t0 = time.time()

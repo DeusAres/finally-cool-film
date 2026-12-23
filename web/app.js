@@ -15,7 +15,7 @@ import { isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw
 import { invertAnchors, invertUniform, invertCPU } from './lib/invert.js';
 import { iccSegment } from './lib/icc.js';
 import { extractLens, lensGeometry, lensActive } from './lib/lens.js';
-import { INPUT_WGSL, INPUT_WGSL_HT, inputUniform, NR_Y_MIN } from './lib/lens-gpu.js';
+import { INPUT_WGSL, INPUT_WGSL_HT, WINDOW_AT, inputUniform, NR_Y_MIN } from './lib/lens-gpu.js';
 import { LUMA, lightGains, sceneLight } from './lib/color.js';
 import { igCanvas, fitInside } from './lib/igout.js';
 import { dustField, borderFields, drawDustFramed, dustIntoStrip, releaseDustStrip } from './lib/dust.js';
@@ -23,7 +23,7 @@ import { FRAME_STYLES, FRAME_OPTS, frameMargins, frameOptsKey, drawFrame, frameI
 import { OUTPUT_WGSL, packParams, toSpaceCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
 import { tiltRuler } from './lib/ruler.js';
-import { hyperToneMap, hyperArray, hyperGainCPU } from './lib/hypertone.js';
+import { hyperToneMap, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
@@ -204,14 +204,14 @@ function syncEngine(u, { noGrain = false, tileMm = 0, region = null, filmCache =
 /** For the log: the GPU memory the engine holds and has freed (sf.gpu_memory), so the next tab killed for memory shows it. */
 const gpuMemory = () => (gpu ? ` · ${sf.gpu_memory()}` : '');
 
-// The engine's photo textures (5.5): the preview, and the full-resolution frame of the loupe's tiles and the export (fullFrame),
-// kept side by side: a tile does not replace the preview's upload.
+// The engine's photo frames (5.5): the preview, a texture, and the full-resolution frame of the loupe's tiles and the export
+// (fullFrame), kept side by side: a tile does not replace the preview's upload.
 const PREVIEW_SLOT = 0, FULL_SLOT = 1;
 /** A GPU frame slot as raw.js loadRaw / uploadRaw fill it (half-float). `live()`: false once the slot was given up
  * (dropFullFrame) while a decode still streams into it: its next strip throws, which ends that decode. */
 const frameSlot = (slot, live = () => true) => ({
-  alloc_frame_f16: (w, h) => { if (!live()) throw new Error('frame superseded'); sf.alloc_frame_f16(slot, w, h); },
-  set_frame_rows_f16: (a, y0) => { if (!live()) throw new Error('frame superseded'); sf.set_frame_rows_f16(slot, a, y0); },
+  alloc_frame_f16: (w, h) => { if (!live()) throw SUPERSEDED; sf.alloc_frame_f16(slot, w, h); },
+  set_frame_rows_f16: (a, y0) => { if (!live()) throw SUPERSEDED; sf.set_frame_rows_f16(slot, a, y0); },
 });
 const previewSlot = frameSlot(PREVIEW_SLOT);
 // The frame goes to the GPU a strip at a time: the wasm heap (which never
@@ -247,7 +247,7 @@ function noiseAt(longSide) {
 async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(frame, x0, y0, w, h, u) : null) {
   const lens = lensOf(u), expo = sceneGain(u), c = viewCrop(), o = cropPx(frame.w, frame.h, c), at0 = DISPLAY_GAIN_LUT.length;
   if (gpu) {
-    sf.use_frame(frame.slot ?? PREVIEW_SLOT);
+    if (frame.slot === FULL_SLOT) sf.use_full_window(...g.uniform.subarray(WINDOW_AT, WINDOW_AT + 3)); else sf.use_frame();
     return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(OUT_SPACE, invUniform(u)), target);
   }
   const map = frameMap(frame.w, frame.h, u.tilt, c);   // Raddrizza / Ritaglia (tilt.js); null when neither
@@ -275,11 +275,12 @@ async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(f
   }
 }
 /** The GPU input pass of a render of that region of `frame`: its WGSL, uniform and storage array. `frame` is sampled through
- * normalised coordinates, so a frame smaller than the uploaded one (the reduced preview, render) reads the texture scaled. */
+ * normalised coordinates, so a frame smaller than the uploaded one (the reduced preview, render) reads the texture scaled. The
+ * full-resolution frame (FULL_SLOT) is read through a window around the tile (lens-gpu.js sourceWindow). */
 function gpuInput(frame, x0, y0, w, h, u) {
   const space = frame.raw ? 'rec2020' : frame.p3 ? 'p3' : 'srgb', light = lightOf(u, space === 'srgb' ? 'srgb' : 'rec2020');
-  const ip = inputPass(u);
-  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(u), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, viewCrop(), frameNoise(frame)) };
+  const ip = inputPass(u), tile = frame.slot === FULL_SLOT ? { span: EXPORT_TILE + 2 * EXPORT_PAD, lift: ip.lift ?? 0 } : null;
+  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(u), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, viewCrop(), frameNoise(frame), tile ? frame : photo.preview, tile) };
 }
 /** A fresh copy of the photo's scene-linear thumb at `longSide`: the raw's own (decoded with it, raw.js previewThumb) under its
  * light (what the film is exposed to, so what the meter, the lab's AutoSetup and Hyper Tone read), or the JPEG preview's. */
@@ -308,7 +309,7 @@ function applyMatrix(rgb, m) {
 /** The input pass of this render: its WGSL and storage array (DISPLAY_GAIN_LUT, then Hyper Tone's header and map when it is on:
  * Frontier, hypertone.js); else the plain pass. */
 function inputPass(u) {
-  if (htOn(u)) return { wgsl: INPUT_WGSL_HT, arr: hyperPassArray(u), ht: true };
+  if (htOn(u)) { const { arr, lift } = hyperPass(u); return { wgsl: INPUT_WGSL_HT, arr, lift, ht: true }; }
   return { wgsl: INPUT_WGSL, arr: DISPLAY_GAIN_LUT };
 }
 const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
@@ -386,13 +387,13 @@ function syncHyperMap(u) {
     photo.hyper = { map, w, h, base: b, key };
   }
 }
-/** The Hyper Tone pass's storage array (hypertone.js hyperArray), kept while the map and the levels stay (a slider elsewhere
+/** The Hyper Tone pass's storage array (hypertone.js hyperArray) and its largest lift, kept while the map and the levels stay (a slider elsewhere
  * re-renders without rebuilding the ~1 MB array). */
-function hyperPassArray(u) {
+function hyperPass(u) {
   syncHyperMap(u);
   const kHi = hyperLevel(u.htHi), kLo = hyperLevel(u.htLo), c = photo.hyperArr;
-  if (c?.hyper !== photo.hyper || c.kHi !== kHi || c.kLo !== kLo) photo.hyperArr = { hyper: photo.hyper, kHi, kLo, arr: hyperArray(DISPLAY_GAIN_LUT, photo.hyper, kHi, kLo) };
-  return photo.hyperArr.arr;
+  if (c?.hyper !== photo.hyper || c.kHi !== kHi || c.kLo !== kLo) photo.hyperArr = { hyper: photo.hyper, kHi, kLo, arr: hyperArray(DISPLAY_GAIN_LUT, photo.hyper, kHi, kLo), lift: hyperMaxLift(photo.hyper, kLo) };
+  return photo.hyperArr;
 }
 
 // Nessuno's mid grey (what lands on display mid grey, invert.js): a level of the scene's light set by the exposure, not by the
@@ -519,6 +520,8 @@ async function quietly(fn) {
 const LOUPE_MAX_TILES = 6;
 const loupe = initLoupe({ layer: $('loupeLayer'), view, stage });
 let loupeTimer = 0, loupeBusy = false;
+let loupeFailed = null;   // the key of a pass that failed: not tried again until something changes (a frame that cannot be decoded
+                          // was decoded again every SLIDER_REST_MS, for as long as the view stayed zoomed)
 /** What a tile's pixels depend on: the render's inputs (cacheScope's, without the drag), the scanner's measurements of the
  * photo and the full frame's scale. */
 const loupeKey = (u) => JSON.stringify([frameGen, OUT_SPACE, u, film, scanner, viewCrop(), photo.rot, photo.auto, photo.inv?.key, exportScale()]);
@@ -534,7 +537,7 @@ async function runLoupe() {
   if (loupeBusy || !photo) return;
   if (loupeBlocked()) { scheduleLoupe(); return; }   // render() and an export's end ask again
   const want = loupeWanted(), u = ui(), key = loupeKey(u);
-  if (!want?.some((t) => !loupe.has(t)) || loupe.key() !== key) return;   // nothing new, or the preview on screen is not this render yet
+  if (!want?.some((t) => !loupe.has(t)) || loupe.key() !== key || loupeFailed === key) return;   // nothing new, or the preview on screen is not this render yet
   loupeBusy = true;
   const p = photo, t0 = performance.now();
   let buf = null, n = 0;
@@ -559,7 +562,8 @@ async function runLoupe() {
     }
     if (n) { status(`Lente 1:1: ${n} tasselli ${w}×${h} in ${Math.round(performance.now() - t0)} ms`); log(`loupe ${n} tiles in ${Math.round(performance.now() - t0)} ms`); }
   } catch (e) {
-    log('loupe error: ' + (e?.stack || e));
+    if (e === SUPERSEDED) log(`loupe: ${e.message}`);
+    else { loupeFailed = key; log('loupe error: ' + (e?.stack || e)); status('Lente 1:1 non riuscita: ' + (e?.message || e)); }
   } finally {
     loupeBusy = false;
     if (dirty) render(); else scheduleLoupe();   // a render asked for during the pass; or the view moved meanwhile
@@ -689,10 +693,12 @@ function dustMarks() {
   }
   return photo.dust;
 }
-/** A layer canvas centred on the view (an abs-pos flex child, same transform) at W×H. */
+/** A layer canvas centred on the view (an abs-pos flex child, same transform) at W×H; dropLayer: one not in use, its pixels
+ * (12 MB at the preview's size) given back until the next sizeLayer. */
 function sizeLayer(c, W, H) {
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = W + 'px'; c.style.height = H + 'px'; }
 }
+function dropLayer(c) { if (c.width) { c.width = c.height = 0; delete c.dataset.key; } }
 /** The preview's overlays: the film frame (the photo's own seed: the same frame on every load and export) and the dust. */
 function drawOverlays() {
   if (!photo) return;
@@ -713,12 +719,14 @@ function drawOverlays() {
     drawFrame(img.data, style, photo.grainSeed, w, h, 0, 0, W, H, fo);
     fctx.putImageData(img, 0, 0);
     frameLayer.dataset.key = fkey;
-  }
-  sizeLayer(dustLayer, W, H);
-  dctx.clearRect(0, 0, W, H);
+  } else if (style === 'none') dropLayer(frameLayer);
   const a = dustAmount();
   dustLayer.style.display = a > 0 && !showingBefore ? 'block' : 'none';
-  if (a > 0) { const d = dustMarks(); drawDustFramed(dctx, d.marks, d.around, a, w, h, mx, my); }
+  if (!(a > 0)) { dropLayer(dustLayer); return; }
+  sizeLayer(dustLayer, W, H);
+  dctx.clearRect(0, 0, W, H);
+  const d = dustMarks();
+  drawDustFramed(dctx, d.marks, d.around, a, w, h, mx, my);
 }
 const newDustSeed = () => (Math.random() * 2 ** 32) >>> 0;
 // Grain is the film's own: the same photo gets the same grain on every load
@@ -837,6 +845,7 @@ async function loadPhoto(file) {
   const my = ++loadSeq, prev = photo;
   loadingPhoto = true;   // from here: the update check must not reload under it (also during the boot wait)
   loadAbort?.abort(new Error('decodifica annullata'));   // a raw still decoding for an older pick is replaced, not queued
+  fullAbort?.abort(SUPERSEDED);   // and the shown photo's full-resolution decode for the loupe (it asks again if this load fails)
   const abort = loadAbort = new AbortController();
   if (!engineReady) {
     status('Caricamento motore…');
@@ -1146,7 +1155,10 @@ function exportScale() {
 // its pixels in JS). Kept (photo.full) while the photo, its turn and the scale stay, so the loupe's tiles and an export share
 // one decode (a 12 MP raw: seconds, 97 MB of half floats on the GPU); dropFullFrame gives it up (a new photo or turn, an export
 // the loupe does not need). One decode at a time (fullQueue): two would write the same slot.
-let fullQueue = Promise.resolve(), fullGen = 0;
+// A raw decode still running for a frame given up, or when another photo is opened from the zoomed view (loadPhoto), is stopped
+// there and then (fullAbort): the two decodes were in memory together.
+let fullQueue = Promise.resolve(), fullGen = 0, fullAbort = null;
+const SUPERSEDED = new Error('frame superseded');
 function fullFrame(scale) {
   const run = fullQueue.then(() => loadFullFrame(scale));
   fullQueue = run.catch(() => {});
@@ -1160,13 +1172,13 @@ async function loadFullFrame(scale) {
   let frame;
   if (p.preview.raw) {
     // decoded at full size, uploaded as it decodes (half-float strips from the worker: raw.js loadRaw `sink`)
-    const raw = await loadRaw(p.file, scale < 1 ? longCap : undefined, rot, { sink: frameSlot(FULL_SLOT, live) });
+    const raw = await loadRaw(p.file, scale < 1 ? longCap : undefined, rot, { sink: frameSlot(FULL_SLOT, live), signal: (fullAbort = new AbortController()).signal });
     log(`full frame raw ${raw.w}x${raw.h} (${raw.decodedIn})`);
     frame = { data: null, w: raw.w, h: raw.h, p3: true, raw: true, slot: FULL_SLOT };
   } else {
     const bitmap = await decodeFull(p.file);
     try {
-      if (!live()) throw new Error('frame superseded');
+      if (!live()) throw SUPERSEDED;
       if (gpu && scale === 1) {
         // Native size: decoded and uploaded a strip at a time, so the full
         // frame (~50 MB at 12 MP, plus its canvas) is never in memory.
@@ -1186,6 +1198,7 @@ async function loadFullFrame(scale) {
 /** Give the full frame up: its GPU slot freed, a decode still streaming into it stopped (frameSlot `live`). */
 function dropFullFrame() {
   fullGen++;
+  fullAbort?.abort(SUPERSEDED); fullAbort = null;
   if (photo) photo.full = null;
   if (gpu) sf.free_frame(FULL_SLOT);
 }

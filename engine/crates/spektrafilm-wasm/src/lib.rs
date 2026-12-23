@@ -54,7 +54,7 @@ fn gpu() -> Result<Rc<WgpuBackend>, JsError> {
     GPU.with(|g| g.borrow().clone()).ok_or_else(|| JsError::new("GPU not initialised"))
 }
 
-/// Photo texture slots (`slot` below): 0 the preview, 1 the full-resolution frame (zoomed tiles, export).
+/// Photo slots (`slot` below): 0 the preview, 1 the full-resolution frame (zoomed tiles, export).
 fn slot_of(slot: u32) -> Result<usize, JsError> {
     let s = slot as usize;
     if s < spektrafilm_gpu::wgpu_backend::FRAME_SLOTS { Ok(s) } else { Err(JsError::new("no such frame slot")) }
@@ -90,14 +90,21 @@ pub fn set_frame_rows_f16(slot: u32, rgba: &[u16], y0: u32) -> Result<(), JsErro
     Ok(())
 }
 
-/// The slot `process_frame` reads from now on.
+/// `process_frame` reads the preview from now on.
 #[wasm_bindgen]
-pub fn use_frame(slot: u32) -> Result<(), JsError> {
-    gpu()?.use_frame(slot_of(slot)?);
+pub fn use_frame() -> Result<(), JsError> {
+    gpu()?.use_frame();
     Ok(())
 }
 
-/// Free `slot`'s texture.
+/// `process_frame` reads the full-resolution frame from now on, through a square texture that the engine fills with the frame's
+/// pixels from (x, y) on, `side` px at least.
+#[wasm_bindgen]
+pub fn use_full_window(x: u32, y: u32, side: u32) -> Result<(), JsError> {
+    if gpu()?.use_full_window(x, y, side) { Ok(()) } else { Err(JsError::new("no full frame there")) }
+}
+
+/// Free `slot`'s frame.
 #[wasm_bindgen]
 pub fn free_frame(slot: u32) -> Result<(), JsError> {
     gpu()?.free_frame(slot_of(slot)?);
@@ -220,7 +227,7 @@ impl Engine {
 
     /// Whole frame-to-screen run on the GPU, nothing but 8-bit pixels crossing
     /// to JS: the input region (width × height) is computed from the frame
-    /// in the slot `use_frame` chose, by the `input_wgsl` pass (lens, display→scene
+    /// `use_frame` / `use_full_window` chose, by the `input_wgsl` pass (lens, display→scene
     /// inverse, exposure, colour matrix; see `WgpuBackend::set_input_pass`), the film chain runs, and its
     /// output is packed to RGBA into `out`
     /// (width × height × 4 bytes), by `output_wgsl` when not empty (bindings:
