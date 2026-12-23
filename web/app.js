@@ -1030,9 +1030,9 @@ async function rotate(quarters) {
 let landing = 0;
 async function edit(fn) {
   landing++;
-  try { while (restoring) await restoring; await fn(); ui2?.edited(); } finally { landing--; }
+  try { while (restoring) { hurry(); await sleep(20); } await fn(); ui2?.edited(); } finally { landing--; }
 }
-async function landed() { while (landing || restoring || engineBusy || rotBusy) await sleep(20); }
+async function landed() { while (landing || restoring || engineBusy || rotBusy) { hurry(); await sleep(20); } }
 // The 90° turns (their buttons sit in Raddrizza's header since 4.36)
 const turn = (q) => edit(() => rotate(q));
 $('rotL').addEventListener('click', () => turn(-1));
@@ -1121,6 +1121,22 @@ showScanner(scanner);
 let film = filmOf(store.get('fcf_film')).id;
 let filmSeq = 0;   // the last stock asked for: a slower profile fetch for an earlier tap does not win
 function showFilm(id) { film = id; store.set('fcf_film', id); $('stock').value = id; }
+// A profile's fetch may hang (weak signal): alone it is waited for, but what else is asked meanwhile (an undo, an export, a turn, another photo)
+// waits PROFILE_GRACE more, ms (a choice: a fetch that works takes less), then the stock on screen stays.
+const PROFILE_GRACE = 1000;
+const profileWaits = new Set();
+/** Stock `id`'s profile here: true, or false when it could not be had (offline, or given up: hurry). */
+function fetchProfile(id) {
+  return new Promise((done) => {
+    let timer = 0;
+    const end = (ok) => { clearTimeout(timer); profileWaits.delete(soon); done(ok); };
+    const soon = () => { timer ||= setTimeout(() => { log(`film ${id}: still not here, given up`); end(false); }, PROFILE_GRACE); };
+    profileWaits.add(soon);
+    if (restoreNext) soon();   // asked for before this wait began
+    loadFilm(id).then(() => end(true), (e) => { log(`film ${id}: ${e?.message || e}`); end(false); });
+  });
+}
+const hurry = () => { for (const soon of profileWaits) soon(); };
 /** Stock `id` for the photo (its profile fetched the first time), or false when it could not be loaded (offline, never fetched). */
 async function setFilm(id) {
   const my = ++filmSeq;
@@ -1483,6 +1499,7 @@ let restoring = null, restoreNext = null;   // the restore under way (a promise)
  * photo the other was still turning, and the wrong turn stayed. */
 function ui2Restore(st) {
   restoreNext = st;
+  hurry();
   return restoring ??= (async () => {
     try { while (restoreNext) { const s = restoreNext; restoreNext = null; await restoreState(s); } } finally { restoring = null; }
   })();
@@ -1506,12 +1523,13 @@ async function restoreState(st) {
   // the stock and the scanner in one engine switch; a state without a stock is Gold 200's (UI2_SNAPSHOT)
   const f = filmOf(st.film).id;
   const my = ++filmSeq;   // a tap's profile fetch still in flight (an undo right after it) does not land over the restored state
-  const fOk = f === film || await loadFilm(f).then(() => true, (e) => { log(`film ${f}: ${e?.message || e}`); return false; });   // a failed fetch keeps the stock
+  const fOk = f === film || await fetchProfile(f);   // without it the stock stays
   if (photo !== p) return;
   // a newer restore or tap while the profile came: its stock is the one that stays (this state's scanner still applies)
   if (my !== filmSeq) { if (st.scanner !== scanner) await setScanner(st.scanner); return; }
   if ((fOk && f !== film) || st.scanner !== scanner) await switchEngine(() => { if (fOk) showFilm(f); showScanner(st.scanner); });
   else { $('stock').value = film; if (photo) { drawOverlays(); render(); } }   // the select back from a tap that did not land
+  if (!fOk) { ui2?.redraw(); while (rendering && photo === p) await sleep(20); status('Pellicola non disponibile (sei offline?)'); }   // after the render: its own line would hide it
 }
 /** Libreria: a photo opened for the first time starts from the defaults (Azzera impostazioni's, without its render: the load
  * renders), not from the last photo's sliders; the frame around the picture (MAT_IDS) stays, remembered across photos (ui2.js). */

@@ -24,8 +24,8 @@ const moveAll = () => {
 
 (async () => {
   const t0 = Date.now(), browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader'] }), errs = [];
-  const open = async (view, preview) => {
-    const p = await (await browser.newContext(view)).newPage(); p.setDefaultTimeout(90000);
+  const open = async (view, preview, setUp = () => {}) => {
+    const c = await browser.newContext(view); await setUp(c); const p = await c.newPage(); p.setDefaultTimeout(90000);
     p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push(m.text()); });
     await p.addInitScript(() => { localStorage.setItem('fcf_hint', '1'); navigator.canShare = () => true; navigator.share = async ({ files: [f] }) => { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer())), b = await createImageBitmap(f); window.__shared = { name: f.name, size: `${b.width}x${b.height}`, sha: [...h.subarray(0, 8)].map((x) => x.toString(16)).join('') }; }; });
     await p.goto(`${baseUrl}?preview=${preview}`); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent));
@@ -62,6 +62,12 @@ const moveAll = () => {
   // on its side the result is in sight
   await p.setViewportSize(SIDE); await p.waitForTimeout(300); await p.click('#u2export'); await p.click('#u2full'); await p.waitForFunction(() => document.querySelector('#u2share.u2gopri')); await p.waitForTimeout(100);
   const r = await p.evaluate(() => { const b = document.getElementById('u2share').getBoundingClientRect(); return [b.top, b.bottom, innerHeight].map(Math.round); }); ok('on its side: Salva in sight', r[0] >= 0 && r[1] <= r[2], r.join()); await p.context().close();
+
+  // a film's profile that never comes (weak signal) holds nothing else: a preset asks for one; the undo and the export after it go on without
+  u = await open({ ...PHONE, serviceWorkers: 'block' }, 256, async (c) => { await c.route(/portra_160/, () => new Promise(() => {})); await c.addInitScript(() => localStorage.setItem('fcf_presets', JSON.stringify([{ name: 'P', ver: 2, v: { vibrance: 50 }, film: 'kodak_portra_160', scanner: 'none' }]))); });
+  p = u.p; const at = () => p.evaluate(() => [document.getElementById('vibrance').value, document.getElementById('stock').value].join()), wear = async () => { await p.click('.u2nav [data-g=presets]'); await p.waitForTimeout(330); await p.click('.u2papply'); await p.waitForTimeout(400); };
+  await p.setInputFiles('#pick', small); await u.quiet(); await p.click('.u2t[data-t=grain]'); await p.waitForTimeout(260); await p.click('[data-step="1"]'); await p.waitForTimeout(700); await wear(); await p.click('#u2undo'); await p.waitForTimeout(2500); ok('a profile that never comes: Annulla works', await at() === '0,kodak_gold_200', await at());
+  await wear(); const got = await save(); ok('a profile that never comes: the export too', got.size !== 'no file', got.sha); await p.context().close();
 
   // the desktop's Libreria: another photo asked for during an export opens after it; until then the one on screen is marked and edited
   u = await open(DESK, 256); p = u.p; await p.setInputFiles('#pick', [{ ...mid, name: 'a.jpg' }, { ...small, name: 'b.jpg' }]); await p.waitForTimeout(1500); await p.dblclick('#lbgrid [title="a.jpg"]'); await u.quiet();

@@ -10,7 +10,7 @@ Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
   - **Esporta**: puoi chiudere il foglio, la foto pronta ti aspetta. **Annulla** anche dopo aver eliminato un preset o azzerato tutto.
   - Messaggi in italiano semplice; i numeri tecnici stanno in ⋯ > Log tecnico.
   - **Fujifilm Pro 400H** ritarata sulle sue tavole: nuvole non più rosate, cieli più ciano come sulla pellicola vera. Errore medio sui colori, su esposizioni non usate
-    per tararla: da 5,7 a 4,8 (Frontier) e da 5,2 a 3,7 (Noritsu). Le altre pellicole non cambiano.
+    per tararla: da 5,2 a 4,3 (Frontier) e da 5,1 a 3,8 (Noritsu). Le altre pellicole non cambiano.
   - **Esportazione corretta**: con Trasforma aperta il ritaglio veniva ignorato; toccare i comandi durante un'esportazione poteva rovinare la foto (pezzi spostati,
     Hyper Tone diverso). Ora vale quello che c'era sullo schermo quando è partita.
   - **Altri errori corretti**: Annulla più volte di fila dopo una rotazione poteva lasciare la foto girata male; Azzera tutte lasciava la cornice accesa nel menu; uno
