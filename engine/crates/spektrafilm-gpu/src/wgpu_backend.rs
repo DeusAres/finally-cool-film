@@ -26,8 +26,8 @@ const WG_1D: u32 = 256;
 /// first, so they read exactly like fresh zero-initialised buffers). A reused
 /// buffer can be larger than asked (export tiles differ in size, see
 /// `POOL_MAX_SLACK`): bindings and maps use only the asked part
-/// (`UsedRange`). Pooled buffers the next frame does not reuse (size grew:
-/// another photo) are destroyed then. Small init-with-contents buffers
+/// (`UsedRange`). Pooled buffers their role outgrew (another photo) are
+/// destroyed then. Small init-with-contents buffers
 /// (uniforms, LUTs, kernels) are created and destroyed per frame. Poolable:
 /// COPY_DST (a reused buffer may be cleared by a copy command) and not mapped
 /// at creation.
@@ -72,8 +72,10 @@ struct BufferPool {
     used: Vec<(wgpu::Buffer, String)>,
     /// Those of `used` larger than asked, with the asked size (`UsedRange`).
     larger: Vec<(wgpu::Buffer, u64)>,
-    /// Left by the previous frame with their roles, available for reuse.
+    /// Left by the earlier frames with their roles, available for reuse.
     free: Vec<(wgpu::Buffer, String)>,
+    /// Roles that got a new buffer this frame: none of their free ones fitted.
+    outgrown: Vec<String>,
     /// While `batching`, reused buffers that must read as zero are queued here
     /// (with the asked size of a larger one, see `asked_size`) and cleared
     /// inside the frame's command encoder (`flush_pending_clears`) instead of
@@ -151,7 +153,9 @@ fn create_buffer_pooled(device: &wgpu::Device, desc: &wgpu::BufferDescriptor<'_>
             }
             let buf = device.create_buffer(desc);
             if poolable {
-                p.used.push((buf.clone(), desc.label.unwrap_or_default().to_owned()))
+                let role = desc.label.unwrap_or_default().to_owned();
+                p.outgrown.push(role.clone());
+                p.used.push((buf.clone(), role))
             } else {
                 p.transient.push(buf.clone())
             }
@@ -230,17 +234,24 @@ fn flush_pending_clears(encoder: &mut wgpu::CommandEncoder) {
 }
 
 /// End of frame (wasm; see `TrackedCreate`): destroy the transient buffers and
-/// the pooled ones this frame did not reuse; this frame's become the pool.
+/// the free ones whose role outgrew them; the rest and this frame's are the
+/// pool. A frame that only skipped a stage (the film kept, the reduced preview)
+/// leaves that stage's buffers alone: destroyed there and created again by the
+/// next photo or turn, they were ~55 MB a time, which WebKit gives back only
+/// after a garbage collection (`WgpuBackend::alloc_frame_as`).
 #[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
 fn release_frame_buffers() {
     POOL.with(|p| {
         let mut p = p.borrow_mut();
         let p = &mut *p;
-        for b in p.transient.drain(..).chain(p.free.drain(..).map(|(b, _)| b)) {
+        let outgrown = std::mem::take(&mut p.outgrown);
+        let (dead, kept): (Vec<_>, Vec<_>) = p.free.drain(..).partition(|(_, r)| outgrown.contains(r));
+        for b in p.transient.drain(..).chain(dead.into_iter().map(|(b, _)| b)) {
             p.freed += b.size();
             b.destroy();
         }
-        p.free = std::mem::take(&mut p.used);
+        p.free = kept;
+        p.free.append(&mut p.used);
         p.larger.clear();
     });
 }

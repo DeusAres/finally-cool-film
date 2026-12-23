@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.12**: **iPhone: molta meno memoria video buttata aprendo, ruotando e ritoccando le foto.**
+  - Texture e memorie di lavoro ora si riusano: prima ne venivano buttate circa 80 MB a ogni foto o rotazione, e Safari le libera in ritardo. È la causa più probabile
+    della chiusura improvvisa della pagina su iPhone 15, non ancora confermata sul telefono.
+  - Il log segna la memoria video in uso e gli errori della GPU appena succedono.
 - **v6.11**: **Ombre calde sul Noritsu, bianchi e cieli puliti su tutti e due gli scanner.**
   - **La tavola di riferimento non era illuminata in modo uniforme**: ora ne teniamo conto e il confronto con gli scanner veri è più affidabile.
   - **Ombre del Noritsu** più calde, come le stampa la macchina vera; bianchi meno gialli anche sul Frontier.
