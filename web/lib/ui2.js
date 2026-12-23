@@ -1,8 +1,8 @@
 // UI 2 (the default since 4.25; the classic UI: its menu, or ?ui1): one big slider at a time, the tools of a group in a strip, four groups
 // (Base, Scanner, Trasforma, Effetti), undo / redo and Esporta in the header, the export options in a sheet.
 // Desktop (DESK, util.js: the CSS's query; user, 2026-11-11: "più friendly nella disposizione"): a right-hand column
-// with the histogram on top, the groups as tabs and every tool of the group listed at once (Lightroom-style); the status
-// line at its foot. The strip and one-slider-at-a-time stay for phones and portrait tablets.
+// with the histogram on top, the groups as tabs and every tool of the group listed at once (Lightroom-style).
+// The strip and one-slider-at-a-time stay for phones and portrait tablets.
 // Built over the app's own controls: the classic panes stay in the page (hidden) and remain the one source of truth: UI 2
 // sets their values and dispatches their events, reads their labels and their formatted outputs. Prototype: user, 2026-11-03.
 import { store, DESK } from './util.js';
@@ -189,13 +189,13 @@ export function initUI2(api) {
     <div class="u2slot" id="u2slot"></div>
     <nav class="u2nav" aria-label="Strumenti">${GROUPS.map((g) => `<button data-g="${g.id}">${svg(g.icon)}<span>${g.name}</span></button>`).join('')}</nav></div>`);
   const slot = $('u2slot');
-  // the status line (render times, messages) stays in the page as the app's own; its messages are the pill's (pill.js), its numbers
-  // the desktop column's foot and the menu's Log
+  // the status line (render times, messages) stays in the page, unseen, as the app's own (the checks read it); its messages are the
+  // pill's (pill.js), its numbers the menu's Log
   const st = $('status'), u2 = $('u2');
   const pill = initPill($('stage'), st, (t) => (/^(Decodifica|Esporto)/.test(t) && document.body.classList.contains('lblib')) || (/^(Esport|Export )/.test(t) && !!open));
-  // desktop: the histogram on top of the column and the status line at its foot; elsewhere both on the photo
+  // desktop: the histogram on top of the column; elsewhere on the photo
   const place = () => {
-    if (DESK.matches) { u2.prepend($('histo')); u2.append(st); } else { $('stage').append($('histo'), st); }
+    if (DESK.matches) u2.prepend($('histo')); else $('stage').append($('histo'));
     document.body.classList.toggle('u2desk', DESK.matches);
     document.body.classList.toggle('u2side', SIDE.matches);
     coverSync();
@@ -260,7 +260,7 @@ export function initUI2(api) {
   const endHold = () => { clearTimeout(holdTimer); if (holding?.on) hold(false); holding = null; };
   $('stage').addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch' || !e.isPrimary) { if (e.pointerType === 'touch') endHold(); return; }
-    if (tools.hidden || e.target.closest('.overlay, #u2mascot, #u2pill, #empty') || document.body.classList.contains('u2cropping')) return;
+    if (tools.hidden || e.target.closest('.overlay, #u2mascot, #u2pill, #empty') || editsCrop()) return;
     endHold();
     holding = { x: e.clientX, y: e.clientY, on: false };
     holdTimer = setTimeout(() => { holding.on = true; hold(true); haptic(); }, HOLD_MS);
@@ -335,12 +335,13 @@ export function initUI2(api) {
     FILMS.filter((f) => filmCard(f.id).kind === k).map(filmRoll).join('')}</div>`).join('')}</div></div></div>`;
     const el = $(id), name = labelOf(id);
     const auto = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : '';
-    // one row, name | slider | value (see .u2row); under it, on the phone, what it does, Auto, one step back / on, Azzera
+    // one row, name | slider | value (see .u2row); under it, on the phone, always in the same places: what it does under the name, one
+    // step back / on under the track's ends (Esposizione's Auto between them), Azzera under the value
     return `<div class="u2tool u2row" data-id="${id}"><span class="u2name">${name}</span>
       <div class="u2track"><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
       <span class="u2val">${valueOf(id)}</span>
-      <div class="u2acts"><div class="u2al">${tipText(id) ? `<button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}</button>` : ''}${auto}</div>
-        <div class="u2steps"><button data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button><button data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button></div>
+      <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span>Cosa fa</span></button>
+        <button class="u2step" data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button>${auto}<button class="u2step" data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button>
         <button class="u2reset" aria-label="Azzera ${name}" title="Azzera"${modified(id) ? '' : ' disabled'}>${svg('reset')}<span>Azzera</span></button></div></div>`;
   }
   const SCANNER_NAME = { none: 'Nessuno', frontier: 'Frontier', noritsu: 'Noritsu' };
@@ -373,9 +374,9 @@ export function initUI2(api) {
       return `<div class="u2tool u2tr" data-tr="${t}"></div>${strip}`;
     }
     const ids = toolsOf(g);
-    if (DESK.matches) return ids.length ? `<div class="u2list">${ids.map(sliderPane).join('')}</div>` : '<div class="u2tool u2none">Nessun controllo per questo scanner</div>';
+    if (DESK.matches) return `<div class="u2list">${ids.map(sliderPane).join('')}</div>`;
     if (!ids.includes(sel[g])) sel[g] = ids[0];
-    return (sel[g] ? sliderPane(sel[g]) : '<div class="u2tool u2none">Nessun controllo per questo scanner</div>') +
+    return sliderPane(sel[g]) +
       chips(ids.map((id) => [id, SHORT[id] || labelOf(id), ICON[id] || 'base', id === 'scan' ? scanName() : id === 'stock' ? filmName() : modified(id) ? valueOf(id) : '', modified(id)]), sel[g]);
   }
 
@@ -390,11 +391,12 @@ export function initUI2(api) {
   // (user: the border and the frame belong around the cropped photo, not the whole one)
   // and the grid over the photo all the time Trasforma is open (user 2026-12-08)
   const CROP_EDIT = ['grid', 'tilt', 'crop'];
-  // u2cropping first: on the phone the A/B chip, the mascot and the histogram leave the crop its room, and the fit measures what is left
+  // u2trans first: on the phone the A/B chip, the mascot and the histogram leave the whole photo its room above the panel, and the fit
+  // (cropEditing's) measures what is left
+  const editsCrop = () => group === 'transform' && CROP_EDIT.includes(sel.transform);
   const syncCrop = () => {
-    const on = group === 'transform' && CROP_EDIT.includes(sel.transform);
-    document.body.classList.toggle('u2cropping', on);
-    api.cropEditing(on); api.cropGrid(group === 'transform');
+    document.body.classList.toggle('u2trans', group === 'transform');
+    api.cropGrid(group === 'transform'); api.cropEditing(editsCrop());
   };
 
   // Preset: save the current Scanner + Effetti tools under the typed name; a tap on a name applies it (one undo step),
@@ -566,7 +568,7 @@ export function initUI2(api) {
       r.value = v; r.oninput(); el.dispatchEvent(new Event('change', { bubbles: true })); haptic(); commitSoon();
     });
     const tip = tipText(id);
-    if (tip) { bindTip(q('.u2name'), tip); const i = q('.u2ask'); if (i) i.onclick = () => showTip(q('.u2name'), tip); }
+    bindTip(q('.u2name'), tip); q('.u2ask').onclick = () => showTip(q('.u2name'), tip);
     q('.u2reset').onclick = reset;
     // a double click on the slider or its name resets it (desktop editors' convention); a double tap on the thumb or the
     // name too, as in the classic UI (app.js: onThumbDoubleTap and the label's dblclick)
@@ -621,7 +623,7 @@ export function initUI2(api) {
   ['cropFormats', 'cropBox'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(() => { commit(); if (group === 'transform') refreshTransformChips(); }, 30)));
   $('tiltRuler')?.addEventListener('pointerup', () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
   // the frame around the picture is part of the edit state since 4.66 (MAT_IDS): its dials, swatches and styles commit too
-  ['borderRuler', 'filedRuler', 'borderSwatches', 'frameChips', 'holeSwatches', 'printChips'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(commit, 30)));
+  ['borderRuler', 'filedRuler', 'borderSwatches', 'frameChips', 'holeSwatches', 'printAll'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(commit, 30)));
   function refreshTransformChips() {
     if (group !== 'transform') return;
     const v = (t) => slot.lastElementChild?.querySelector(`.u2t[data-t="${t}"] .v`);
@@ -670,25 +672,19 @@ export function initUI2(api) {
     fc.className = 'u2seg';
     fc.innerHTML = FRAME_STYLES.map((st, i) => `<button role="radio" data-f="${i}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
     // the holes' colour (intera, perforata) and intera's print (this frame's only, or on along the strip): one row under the styles
-    const hc = $('holeColor'), pr = $('framePrint'), pc = $('printChips'), foRow = $('frameOptsRow');
+    const hc = $('holeColor'), pr = $('framePrint'), all = $('printAll'), foRow = $('frameOptsRow');
     hc.value = store.get('fcf_holeColor') || HOLE_SWATCHES[0];
     pr.value = store.get('fcf_framePrint') ?? pr.value;
     const syncHoleSw = swatchRow($('holeSwatches'), hc, HOLE_SWATCHES, false);
-    pc.className = 'u2seg';
-    pc.innerHTML = ['Scritte: una', 'Tutte'].map((t, i) => `<button role="radio" data-p="${i}">${t}</button>`).join('');
-    pc.querySelectorAll('[data-p]').forEach((x) => x.onclick = () => {
-      if (pr.value === x.dataset.p) return;
-      pr.value = x.dataset.p; haptic(); pr.dispatchEvent(new Event('input'));
-    });
+    all.onclick = () => { pr.value = pr.value === '1' ? '0' : '1'; haptic(); pr.dispatchEvent(new Event('input')); };
     hc.addEventListener('input', () => { store.set('fcf_holeColor', hc.value); syncF(); });
     pr.addEventListener('input', () => { store.set('fcf_framePrint', pr.value); syncF(); });
     const syncF = () => {
       fc.querySelectorAll('[data-f]').forEach((x) => { const on = +x.dataset.f === +fr.value; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
       const st = FRAME_STYLES[+fr.value];
       foRow.hidden = st !== 'intera' && st !== 'perforata';
-      pc.hidden = st !== 'intera';
+      all.hidden = st !== 'intera'; all.setAttribute('aria-pressed', String(pr.value === '1'));
       syncHoleSw();
-      pc.querySelectorAll('[data-p]').forEach((x) => { const on = x.dataset.p === pr.value; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
       fpRow.hidden = st !== 'limato';
       $('frameOut').textContent = fpRow.hidden ? '' : filedFmt(fp.value);
       refreshTransformChips();
@@ -936,24 +932,31 @@ body.ui2 #histo { left: auto; right: 8px; }
    values were 3.4:1 and the grey names 2.1:1; now 4.5:1 and, in --soft, 5.8:1, and the photo still shows through) */
 body.ui2:not(.u2desk) #u2 { position: relative; z-index: 7; margin-top: calc(-1 * var(--u2h, 0px)); background: rgb(23 21 19 / .8); --muted: var(--soft); }
 body.ui2:not(.u2desk) #tools { bottom: calc(10px + var(--u2h, 0px)); right: 10px; }
-body.ui2:not(.u2desk) #u2mascot { bottom: calc(8px + var(--u2h, 0px)); }
+body.ui2:not(.u2desk) #u2mascot { bottom: var(--u2h, 0px); }
+/* the mascot peeks from behind the panel (20 px of its 48 below the edge, its eyes above) and stands up when it has something to say
+   or is asked; the padding keeps a finger's reach on the part in sight */
+body.ui2:not(.u2desk) #u2mascot canvas { box-sizing: content-box; padding-top: 18px; transition: transform .2s, clip-path .2s; }
+body.ui2:not(.u2desk) #u2mascot:not(.alert):has(#u2bubble[hidden]) canvas { transform: translateY(20px); clip-path: inset(0 0 20px); }
 /* over the photo: chips of one kind, dark enough on a white sky; the zoom is written in the chip that undoes it, shown when there is a zoom */
-body.ui2 .chip { display: inline-flex; align-items: center; min-height: 40px; padding: 0 15px; background: rgb(23 21 19 / .82); border-color: #ffffff2e; }
+body.ui2 .chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 15px; background: rgb(23 21 19 / .82); border-color: #ffffff2e; }
 body.ui2 #zoomLabel { position: static; margin-left: 7px; font-size: 12px; color: var(--soft); }
 body.ui2 #stage:not(.zoomed) #fit { display: none; } body.u2desk #stage:not(.zoomed) #fit { display: inline-flex; }
 body.ui2 #badge { top: 10px; z-index: 26; padding: 7px 14px; border-radius: 20px; background: var(--accent); color: #1a1307; font-weight: 600; }
-.u2float { width: 40px; height: 40px; display: none; place-items: center; border: 1px solid #ffffff2e; border-radius: 50%; background: rgb(23 21 19 / .82); color: var(--fg); padding: 0; }
+.u2float { width: 44px; height: 44px; display: none; place-items: center; border: 1px solid #ffffff2e; border-radius: 50%; background: rgb(23 21 19 / .82); color: var(--fg); padding: 0; }
 .u2float svg { width: 20px; height: 20px; }
-body.ui2:not(.u2desk) #histo { top: 10px; right: 10px; width: 112px; height: 49px; background: rgb(23 21 19 / .78); border-radius: 10px; pointer-events: auto; }
+/* the histogram, 88 x 32 in a finger's 44 px chip: where the channels meet it is white, a bright block on the photo's corner; dimmed to
+   a light grey (70 %, a choice by eye) it reads and does not call. A message at the top takes its place */
+body.ui2:not(.u2desk) #stage:has(#u2pill:not([hidden])) :is(#histo, #u2hist) { visibility: hidden; }
+body.ui2:not(.u2desk) #histo { top: 10px; right: 10px; width: 100px; height: 44px; padding: 6px; background: rgb(23 21 19 / .72); border-radius: 10px; pointer-events: auto; filter: brightness(.7); }
 #u2hist { top: 10px; right: 10px; }
 body.u2nohist:not(.u2desk):not(.u2empty) #u2hist { display: grid; } body.u2nohist:not(.u2desk) #histo { display: none !important; }
-/* the crop is edited: its room is the photo's (a portrait stood in a third of the width between the chips and the histogram) */
-body.u2cropping:not(.u2desk) :is(#compare, #histo, #u2hist, #u2mascot) { display: none !important; }
+/* Trasforma: the whole photo stands above the panel, in all the room there is (a portrait had a third of the width between the chips and the histogram) */
+body.u2trans:not(.u2desk) :is(#compare, #histo, #u2hist, #u2mascot) { display: none !important; }
 /* a slider on the move: its row alone, the photo in full */
-body.ui2:not(.u2desk) #u2 { transition: background .15s, border-color .15s; } #u2 :is(.u2tools, .u2nav, .u2acts) { transition: opacity .15s; }
-body.u2drag #u2 { background: transparent !important; border-color: transparent; } body.u2drag #u2 :is(.u2tools, .u2nav, .u2acts) { opacity: 0; }
+body.ui2:not(.u2desk) #u2 { transition: background .15s, border-color .15s; } #u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: opacity .15s; }
+body.u2drag #u2 { background: transparent !important; border-color: transparent; } body.u2drag #u2 :is(.u2tools, .u2nav, .u2acts > *) { opacity: 0; }
 body.u2drag .u2row::before { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { body.ui2:not(.u2desk) #u2, #u2 :is(.u2tools, .u2nav, .u2acts) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { body.ui2:not(.u2desk) :is(#u2, #u2mascot canvas), #u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: none; } }
 /* the welcome (index.html #empty) */
 body.ui2.u2empty:not(.lbon) #u2 { display: none; }
 body.ui2 #empty { justify-content: safe center; gap: 14px; overflow-y: auto; padding: 16px 0 calc(20px + env(safe-area-inset-bottom)); touch-action: pan-y; }
@@ -966,28 +969,29 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 #helloFilm .u2films { justify-content: safe center; }
 #helloFilm .u2tool { height: 104px; padding: 0; } #helloFilm .u2top { display: none; }
 @media (max-height: 560px) { #empty img, body.u2side #empty p:not(.fine) { display: none; } body.ui2 #empty { gap: 8px; padding-top: 4px; } body.u2side #empty h2 { font-size: 19px; } }
-.u2slot { position: relative; overflow: hidden; height: 204px; }
+.u2slot { position: relative; overflow: hidden; height: 210px; }
 .u2page { position: absolute; inset: 0; padding-top: 10px; display: flex; flex-direction: column; }
-.u2tool { padding: 2px 16px 0; height: 110px; position: relative; }
+/* 116 px: two rows a finger wide and a title (Bordo: name, dial, swatches), the tallest tool; the same for all, so the strip never moves */
+.u2tool { padding: 2px 16px 0; height: 116px; position: relative; }
 .u2tool.u2out { position: absolute; left: 0; right: 0; top: 10px; }
 .u2top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .u2name { font-size: 15px; font-weight: 600; }
 .u2val { font: 500 15px ui-monospace, Menlo, monospace; color: var(--accent); }
-.u2reset { justify-self: end; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13.5px; display: flex; gap: 5px; align-items: center; min-height: 44px; padding: 0 0 0 10px; }
+.u2reset { justify-self: end; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13.5px; display: flex; gap: 5px; align-items: center; min-height: 44px; padding: 0; }
 .u2reset svg { width: 16px; height: 16px; }
 .u2reset:disabled { visibility: hidden; }   /* nothing to undo: nothing to read */
-.u2auto { position: relative; border: 1px solid #4a433b; background: #24211d; color: var(--fg); border-radius: 999px; min-height: 34px; padding: 0 14px; font-size: 13.5px; font-weight: 600; }
-.u2ask { width: 34px; height: 44px; margin-left: -7px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); padding: 0; } .u2ask svg { width: 20px; height: 20px; }
-.u2steps { display: flex; gap: 8px; } .u2steps button { width: 52px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px; background: #2a2622; color: var(--fg); padding: 0; }
-.u2steps svg { width: 20px; height: 20px; } .u2steps button:active { background: #3a342e; } .u2steps button:disabled { color: #857c72; }
-.u2say { margin: 7px 2px 0; font-size: 12.5px; line-height: 1.28; color: var(--muted); }
+.u2auto { justify-self: center; width: 100%; max-width: 74px; height: 44px; border: solid transparent; border-width: 4px 0; background: #24211d padding-box; box-shadow: inset 0 0 0 1px #4a433b; color: var(--fg); border-radius: 14px; padding: 0; font-size: 13.5px; font-weight: 600; }
+.u2ask { justify-self: stretch; height: 44px; display: flex; align-items: center; gap: 5px; border: 0; background: none; color: var(--muted); padding: 0; font-size: 13.5px; } .u2ask svg { width: 18px; height: 18px; }
+.u2step { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: #2a2622; color: var(--fg); padding: 0; }
+.u2step svg { width: 20px; height: 20px; } .u2step:active { background: #3a342e; } .u2step:disabled { color: #857c72; }
+.u2say { text-wrap: balance; margin: 7px 2px 0; font-size: 12.5px; line-height: 1.28; color: var(--muted); }
 /* a slider tool in one row (user 2026-11-14: "i label tipo Esposizione a sinistra, lo slider centrato, e a destra il valore"):
    the name and value columns have fixed widths, so every tool's track starts and ends at the same x and a changing value never
-   moves it. Phone: a line under the row (beside the value they would take another ~70 px off the track): what the tool does and Auto
-   under the name, one step back / on under the track, Azzera at the right edge where it was. The name also resets on a double tap. */
-.u2row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; grid-template-areas: "name track val" "acts acts acts";
-  grid-template-rows: 50px 46px; column-gap: 10px; align-items: center; isolation: isolate; }
-.u2row::before { content: ""; position: absolute; z-index: -1; inset: 0 6px 56px; border-radius: 14px; background: rgb(23 21 19 / .86); opacity: 0; transition: opacity .15s; pointer-events: none; }
+   moves it. Phone: a line under the row (beside the value they would take another ~70 px off the track) in the same columns, each thing in its
+   place whatever the tool. The name also resets on a double tap. */
+.u2row { display: grid; grid-template-columns: 92px 44px minmax(0, 1fr) 44px auto; grid-template-areas: "name track track track val" "ask back auto on rst";
+  grid-template-rows: 54px 48px; column-gap: 8px; align-items: center; isolation: isolate; }
+.u2row::before { content: ""; position: absolute; z-index: -1; inset: 0 6px 58px; border-radius: 14px; background: rgb(23 21 19 / .86); opacity: 0; transition: opacity .15s; pointer-events: none; }
 /* 92 px at 14 px: the longest word of a name, "Temperatura", measured 86.5 px (Chromium's system-ui; ~6 % spare for SF);
    two-word names wrap (Temperatura / luce, Hyper Tone / ombre), a third line would end in … */
 .u2row .u2name { grid-area: name; font-size: 14px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -995,7 +999,7 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 .u2row .u2track { grid-area: track; }
 /* 8ch of the value's monospace (tabular) font: the longest one-word value (Standard, look.js toneName); two-word ones wrap (molto basso) */
 .u2row .u2val { grid-area: val; width: 8ch; font-size: 14px; line-height: 1.15; text-align: right; }
-.u2acts { grid-area: acts; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; } .u2al { display: flex; align-items: center; gap: 4px; }
+.u2acts { display: contents; } .u2ask { grid-area: ask; } .u2step { grid-area: back; } .u2auto { grid-area: auto; } .u2auto + .u2step, .u2step + .u2step { grid-area: on; } .u2reset { grid-area: rst; }
 .u2track { position: relative; height: 40px; --th: 28px; }
 /* the base value's tick: where the thumb's centre sits at the base (it travels th/2 .. width - th/2; --z: the base in 0..1) */
 .u2zero { position: absolute; top: 12px; width: 2px; height: 16px; margin-left: -1px; background: #9b9186; pointer-events: none;
@@ -1010,7 +1014,6 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
    (4.52) dropped the thumb sized by a custom property (no thumb: the slider looked gone). Keep them equal to --th above. */
 .u2track input::-webkit-slider-thumb, .u2sl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px;
   margin-top: -12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.5); }
-.u2none { color: var(--muted); font-size: 14px; display: grid; place-items: center; }
 /* Preset: name field + Salva on one row, the saved ones below in a scrolling list, each with its bin on the right */
 .u2pre { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 16px 8px; gap: 8px; }
 .u2pnew { display: flex; gap: 8px; flex: none; }
@@ -1028,17 +1031,19 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 .u2papply:active { color: var(--accent); }
 .u2pdel { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; }
 .u2pdel svg { width: 19px; height: 19px; }
-.u2pempty { color: var(--muted); font-size: 14px; line-height: 1.4; padding: 14px 2px; }
+.u2pempty { color: var(--soft); font-size: 14px; line-height: 1.4; padding: 14px 2px; }
 body.u2desk .u2pre { padding-top: 12px; }
-.u2tools { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 8px; scrollbar-width: none; -webkit-mask: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 20px), transparent); }
+/* 64 px a chip and 4 between: Trasforma's five fit a 360 px phone whole */
+.u2tools { display: flex; gap: 4px; overflow-x: auto; padding: 0 12px 8px; scroll-padding: 0 12px; scrollbar-width: none; -webkit-mask: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent); }
 .u2tools::-webkit-scrollbar { display: none; }
-.u2t { flex: none; position: relative; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 5px; border: 0; border-radius: 12px; background: none; color: var(--muted); font: 11.5px -apple-system, system-ui, sans-serif; }
+/* as wide as its value needs (the film's name was cut: Ultramax 4…) */
+.u2t { flex: none; position: relative; min-width: 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 5px 5px; border: 0; border-radius: 12px; background: none; color: var(--muted); font: 11.5px -apple-system, system-ui, sans-serif; }
 .u2t svg { width: 24px; height: 24px; }
 .u2t.on { background: #2a2520; color: var(--fg); }
-.u2t.mod::after { content: ""; position: absolute; top: 6px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.u2t .v { font: 500 11px/13px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--accent); height: 13px; white-space: nowrap; max-width: 66px; overflow: hidden; text-overflow: ellipsis; }
+.u2t.mod::after { content: ""; position: absolute; top: 6px; left: calc(50% + 14px); width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.u2t .v { font: 500 11px/13px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--accent); height: 13px; white-space: nowrap; }
 .u2seg { display: flex; margin: 6px 0 0; background: #0f0e0d; border-radius: 11px; padding: 3px; }
-.u2seg button { flex: 1; border: 0; background: none; color: var(--muted); padding: 0 2px; min-height: 40px; border-radius: 9px; font: 500 14px -apple-system, system-ui, sans-serif; }
+.u2seg button { flex: 1; border: 0; background: none; color: var(--muted); padding: 0 2px; min-height: 44px; border-radius: 9px; font: 500 14px -apple-system, system-ui, sans-serif; }
 .u2seg button.on { background: #40372d; color: #fff; }
 /* Pellicola: a shelf of cartridges (filmRoll). --can: a cartridge's width, --rollh its height, --film how much film the chosen one shows
    (its longest line on one row, and a neighbour still in sight on both sides). Phone: the shelf takes the title's place too (the tool's 110 px: the strip's chip
@@ -1085,19 +1090,27 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2film:focus-visible .u2can { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2desk) .u2tool:is([data-id="stock"], [data-id="scan"]) .u2top { display: none; }   /* the strip's chip names them */
 @media (prefers-reduced-motion: reduce) { .u2strip, .u2info { transition: none; } }
-.u2tr { padding-top: 0; overflow: hidden; }
-.u2tr .crop, .u2tr .griglia { padding: 0; } .u2tr .tilthead { margin: 0; min-height: 40px; } .u2tr .iconbtn { width: 40px; height: 40px; border-color: #4a433b; } .u2tr .tilthead label { color: var(--fg); font-weight: 600; }
-.u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 60px; gap: 4px; }
-.u2tr .griglia, .u2tr .tilt, .u2tr .crop, .u2tr .bordo, .u2tr .cornice { margin: 0; }
-.u2tr .bordo .tilthead, .u2tr .cornice .tilthead { min-height: 30px; } .u2tr #borderRuler { height: 38px; } .u2tr #filedRuler { height: 34px; margin-top: 2px; } .u2tr .cornice .u2seg { margin-top: 2px; padding: 2px; } .u2tr .cornice .u2seg button { min-height: 38px; } .u2tr .bordo .u2sws { margin: 0 0 0 -7px; padding: 0; gap: 0; }
-/* a 26 px dot in a finger's 42 px (the padding is the transparent border); before, the row was cut at the bottom */
-.u2tr .bordo .u2sws button, .u2tr .bordo .u2pick { width: 42px; height: 40px; border: solid transparent; border-width: 7px 8px; background-clip: padding-box !important; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #6b635a; }
-/* the holes' swatches and intera's print: one row as tall as limato's dial (34 px), so the tool keeps its height */
-.frameopts:not([hidden]) { display: flex; align-items: center; gap: 10px; height: 34px; margin-top: 2px; } .frameopts .u2sws { margin: 0; padding: 0 4px; gap: 9px; }
-.u2tr .frameopts .u2sws { gap: 0; padding: 0; margin-left: -6px; } .u2tr .frameopts .u2sws button, .u2tr .frameopts .u2pick { width: 33px; height: 34px; border: solid transparent; border-width: 6px 5.5px; background-clip: padding-box !important; box-shadow: inset 0 0 0 1.5px #6b635a; } .u2tr .frameopts .u2sws button.on { outline-offset: -4px; }
-.u2tr .cornice .frameopts .u2seg { flex: 1; margin: 0; padding: 2px; } .u2tr .cornice .frameopts .u2seg button { min-height: 30px; font-size: 13px; } .u2tr .bordo .u2sws button.on { outline-offset: -5px; } .u2tr .u2hex { font-size: 11px; color: var(--muted); }
+.u2tr { padding-top: 0; overflow: hidden; } .u2tr > div { margin: 0; padding: 0; }
+.u2tr .tilthead { min-height: 44px; } .u2tr .tilthead label { color: var(--fg); font-weight: 600; } .u2tr .tilthead output:is(#tiltOut, #cropOut, #frameOut) { font-family: -apple-system, system-ui, sans-serif; }
+/* a 40 px ring in a finger's 44 px, side by side */
+.u2tr .icons { gap: 0; margin-right: -2px; } .u2tr .iconbtn { width: 44px; height: 44px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px #4a433b; } .u2tr #cropLock[aria-pressed="true"] { border-color: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
+.u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; gap: 10px; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 60px; min-width: 44px; gap: 4px; }
+.u2tr .bordo .tilthead { min-height: 26px; } .u2tr :is(#borderRuler, #filedRuler) { height: 44px; }
+/* a colour: a 26 px dot in a finger's 44 px (the rest is its transparent border) */
+.u2sws { display: flex; align-items: center; margin-left: -9px; transition: opacity .15s; } .u2sws.off { opacity: .3; pointer-events: none; }
+.u2sws :is(button, .u2pick) { flex: none; width: 44px; height: 44px; border: 9px solid transparent; border-radius: 50%; padding: 0; position: relative; overflow: hidden; background-clip: padding-box !important; box-shadow: inset 0 0 0 1.5px #6b635a; }
+.u2sws button.on { outline: 2px solid var(--accent); outline-offset: -6px; }
+.u2pick { background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); } .u2pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+.u2hex { margin-left: auto; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); }
+/* Cornice: the styles, and under them what the chosen one has: limato's width (value and dial) or the holes' colour and intera's
+   print. The strip's chip is its title: that row's height goes to the two rows of buttons */
+.u2tr .cornice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; row-gap: 6px; } .cornice :is(#frameChips, #frameOptsRow) { grid-column: 1 / -1; }
+.cornice #frameChips button { flex: 1 1 auto; padding: 0 5px; } .cornice .tilthead { order: 1; } .cornice #filedRow { order: 1; } .cornice .tilthead label, .cornice:has(#filedRow[hidden]) .tilthead { display: none; } .cornice #frameOut { width: 72px; font-size: 13px; line-height: 1.2; }
+.frameopts:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#printAll { flex: 0 1 auto; min-width: 0; height: 44px; border: solid transparent; border-width: 3px 0; border-radius: 12px; background: #0f0e0d padding-box; color: var(--muted); padding: 0 10px; font: 500 13px/1.1 -apple-system, system-ui, sans-serif; }
+#printAll[aria-pressed="true"] { background-color: #40372d; color: #fff; }
 .u2nav { display: flex; border-top: 1px solid #ffffff14; padding: 2px 6px max(4px, calc(env(safe-area-inset-bottom) - 16px)); }
-body.ui2:not(.u2desk) #status { display: none; }   /* its messages: pill.js; its numbers: the menu's Log */
+body.ui2 #status { display: none; }   /* its messages: pill.js; its numbers: the menu's Log */
 /* the crop box's handles over the histogram (4.86: it hid the top handles), Adatta still above */
 body.ui2 #cropUI { z-index: 4; } body.ui2 #tools { z-index: 5; }
 /* desktop: the column (see DESK) */
@@ -1108,7 +1121,7 @@ body.u2desk.u2movie { grid-template-columns: minmax(0, 46vw) minmax(0, 1fr) clam
 #u2movie { display: none; } body.u2desk #u2movie { display: grid; } body.u2movie #u2movie { color: var(--accent); }
 body.u2desk.u2empty:not(.lbon) { grid-template-areas: "head head" "stage stage"; }
 /* a phone on its side (SIDE): the photo on the left, the phone's panel in a column on the right, clear of the notch and the corners */
-body.u2side { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "stage u2";
+body.u2side { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "stage u2";
   padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 body.u2side header { grid-area: head; height: 44px; } body.u2side #stage { grid-area: stage; }
 body.u2side.u2empty { grid-template-areas: "head head" "stage stage"; }
@@ -1131,13 +1144,12 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 /* desktop: the same row, tighter; Azzera an icon in a column of its own after the value, there when there is something to reset, Auto (Esposizione's) on a line under the name */
 .u2list .u2row { padding: 5px 16px; grid-template-columns: 92px minmax(0, 1fr) auto 16px; grid-template-areas: "name track val rst" "auto . . .";
   grid-template-rows: auto; column-gap: 8px; }
-.u2list .u2acts, .u2list .u2al { display: contents; } .u2list :is(.u2ask, .u2steps), .u2list .u2row::before { display: none; } .u2list .u2auto { grid-area: auto; justify-self: start; margin-bottom: 4px; min-height: 26px; padding: 0 11px; font-size: 12px; }
-.u2list .u2reset { grid-area: rst; visibility: hidden; padding: 0; min-height: 0; } .u2list .u2reset span { display: none; }
-.u2list .u2reset:not(:disabled) { visibility: visible; } .u2list .u2reset:hover { color: var(--fg); }
+.u2list :is(.u2ask, .u2step), .u2list .u2row::before { display: none; } .u2list .u2auto { justify-self: start; width: auto; height: 26px; border-width: 0; margin-bottom: 4px; padding: 0 11px; font-size: 12px; }
+.u2list .u2reset { min-height: 0; } .u2list .u2reset span { display: none; } .u2list .u2reset:hover { color: var(--fg); }
 .u2list .u2track { height: 30px; --th: 16px; } .u2list .u2zero { top: 8px; height: 14px; }
 .u2list .u2track input { height: 30px; cursor: pointer; }
 .u2list .u2track input::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; }
-.u2list .u2seg { margin: 8px 0 10px; } .u2list .u2say { margin: 0 2px 10px; font-size: 12.5px; }
+.u2list .u2seg { margin: 8px 0 10px; } .u2list .u2say { margin: 0 2px 10px; }
 /* desktop: every stock in sight, six to a row; the chosen one's film lies across the top (its strip, out of its button).
    Cartridges and names follow the column's width (25vw, 320 px at least): there Pro 400H, Phoenix and Sun-kissed just fit side by side */
 .u2list .u2shelf { --rollh: 62px; --film: 100%; --can: clamp(39px, 3vw, 44px); } .u2list .u2jump { display: none; }
@@ -1149,7 +1161,6 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 .u2list .u2film[aria-checked="true"] .u2strip { position: absolute; left: 0; top: 0; height: 62px; margin: 0; border-radius: 3px; transition: none; }
 body.u2desk #status { flex: none; order: 2; margin: 0; padding: 6px 16px; min-height: 0; color: var(--muted); font: 10.5px ui-monospace, Menlo, monospace; cursor: pointer;
   border-top: 1px solid var(--line); background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.ui2 #status:empty { display: none; }
 .u2nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; color: var(--muted); font: 11px -apple-system, system-ui, sans-serif; padding: 5px 0; }
 .u2nav button svg { width: 23px; height: 23px; }
 .u2nav button.on { color: var(--accent); font-weight: 600; }
@@ -1167,13 +1178,6 @@ body.u2desk .u2modal.in .u2sheet { transform: translateY(50%); opacity: 1; } bod
 .u2x { margin: 0 -6px 0 auto; width: 44px; height: 44px; border: 0; background: none; color: var(--soft); display: grid; place-items: center; padding: 0; } .u2x svg { width: 22px; height: 22px; }
 .u2sl { padding: 10px 0 8px; border-bottom: 1px solid #2a2622; }
 .u2sl .u2top { margin: 0; } .u2sl .u2top span:first-child { font-size: 15px; } .u2sl .u2val { margin-left: auto; }
-.u2sws { display: flex; gap: 10px; align-items: center; margin: 10px 0 4px; transition: opacity .15s; }
-.u2sws.off { opacity: .3; pointer-events: none; }
-.u2sws button, .u2pick { width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid #4a443d; padding: 0; position: relative; overflow: hidden; }
-.u2sws button.on { outline: 2px solid var(--accent); outline-offset: 3px; }
-.u2pick { background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); border: 0; }
-.u2pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
-.u2sws span { margin-left: auto; font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
 .u2go { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 10px; padding: 13px 16px; border-radius: 14px; border: 1px solid #3a342e; background: #24211d; color: var(--fg); text-align: left; font: inherit; }
 .u2go svg { width: 26px; height: 26px; flex: none; }
 .u2go b { display: block; font-size: 16px; } .u2go i { display: block; font-style: normal; font-size: 13px; opacity: .8; }

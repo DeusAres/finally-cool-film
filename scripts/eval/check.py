@@ -54,7 +54,7 @@ DEPLOY = 'origin/claude/spektrafilm-mobile-web-har40e'
 AUTO_RENDER = re.compile(r'^(web/|eval/check/|scripts/eval/(check\.py|render\.cjs)$)')
 ENGINE = re.compile(r'^engine/(Cargo\.(toml|lock)|crates/(?!spektrafilm-eval/).*\.(rs|wgsl|toml))$')
 AUTO_UI = re.compile(r'^((README|CHANGELOG)\.md|VERSION|CLAUDE\.md|eval/.*\.md|scripts/mascot/.*|web/index\.html|'
-                     r'web/lib/(ui2|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android)\.js)$')
+                     r'web/lib/(ui2|pill|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android)\.js)$')
 AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 
 
@@ -72,6 +72,9 @@ AREAS = {
                 'every slider moves the image its way and by its size (~1 min)'),
     'switch': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|films|invert|common)\.js|scripts/eval/areas/switch\.cjs)$'),
                'another scanner or stock on an open photo: the pixels of a fresh page, the film not developed again (~20 s)'),
+    'ui': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|tips|sliders|ruler|rullino|viewport|cropui|filmframe|mascot|histogram|'
+                      r'presets|library|util)\.js|scripts/eval/areas/ui\.cjs)$'),
+           'the interface driven by touch and by keys, phone upright and on its side, desktop, reduced motion (~1 min)'),
 }
 
 
@@ -102,8 +105,8 @@ def run_area(name, port, update):
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'geometry.mjs')]
     elif name == 'grain':
         cmd = [py, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'grain.py')] + (['--update'] if update else [])
-    elif name == 'switch':
-        cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'switch.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()]
+    elif name in ('switch', 'ui'):
+        cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', name + '.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()]
     else:
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'sliders.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()] + (['--update'] if update else [])
     t0 = time.time()
