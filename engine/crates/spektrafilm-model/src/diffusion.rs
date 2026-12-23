@@ -86,17 +86,14 @@ pub fn apply_gaussian_blur_um(
 /// Port of Python `apply_halation_um`.
 ///
 /// Ordering: scatter → halation.
-/// Scatter: energy-preserving mixture of Gaussian core + exponential tail.
+/// Scatter: energy-preserving mixture of two gaussians (`scatter_px`, sampled-kernel sigmas), `scatter_wide` of the wide one per channel.
 /// Halation: additive multi-bounce sum of Gaussians with sqrt(k)-spaced widths.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_halation_um(
     raw: &ImageBuf,
     pixel_size_um: f32,
-    scatter_amount: f64,
-    scatter_spatial_scale: f64,
-    scatter_core_um: [f64; 3],
-    scatter_tail_um: [f64; 3],
-    scatter_tail_weight: [f64; 3],
+    scatter_px: [f32; 2],
+    scatter_wide: [f64; 3],
     halation_amount: f64,
     halation_spatial_scale: f64,
     halation_strength: [f64; 3],
@@ -107,21 +104,7 @@ pub fn apply_halation_um(
     halation_threshold_ev: f32,
     _backend: &dyn ComputeBackend,
 ) -> ImageBuf {
-    // Per-channel implementation matching Python's `apply_halation_um`.
-    // The `_backend` argument is retained for API compat with the GPU
-    // resident path; on the CPU export path we operate channel-by-
-    // channel using `gaussian_blur_channel` and
-    // `exponential_filter_channel` so that:
-    //   * scatter blur σ is per-channel (Python passes a length-3
-    //     `sigma_c_px` array to `fast_gaussian_filter`).
-    //   * scatter tail is the proper exponential filter (3-Gaussian
-    //     mixture, matching Python `fast_exponential_filter`).
-    //   * halation σ is per-channel.
-    //   * halation strength is per-channel.
-    //   * tail weight is per-channel.
-    // i.e. every place Python takes a length-3 array, we treat it as a
-    // length-3 array, not as `(sum / 3.0)`.
-    use spektrafilm_math::gaussian::{exponential_filter_channel, gaussian_blur_channel};
+    use spektrafilm_math::gaussian::gaussian_blur_channel;
     use spektrafilm_math::halation_knee::{halation_source, halation_threshold_bounds};
 
     let w = raw.width;
@@ -133,30 +116,15 @@ pub fn apply_halation_um(
         raw.extract_channel(2),
     ];
 
-    // 1. Scatter pass — per-channel core gaussian + tail exponential.
-    // f64 sigmas/lambdas — Python casts these via
-    // `np.asarray(..., dtype=np.float64) * s_scale / pixel_size_um`.
+    // 1. Scatter pass.
     let pix_um_f64 = pixel_size_um as f64;
-    if scatter_amount > 0.0 {
-        for c in 0..3 {
-            let sigma_c_px_f64 = scatter_core_um[c] * scatter_spatial_scale / pix_um_f64;
-            let lambda_t_px_f64 = scatter_tail_um[c] * scatter_spatial_scale / pix_um_f64;
-            if sigma_c_px_f64 <= 0.0 && lambda_t_px_f64 <= 0.0 {
-                continue;
-            }
-            // gaussian_blur/exponential_filter take f32 sigma — narrow at the
-            // boundary (the kernel itself produces the same bits for any
-            // f32-representable sigma, this is just so we don't break the API).
-            let sigma_c_px = sigma_c_px_f64.max(1e-6) as f32;
-            let lambda_t_px = lambda_t_px_f64.max(1e-6) as f32;
-            let core = gaussian_blur_channel(&channels[c], w, h, sigma_c_px);
-            let tail = exponential_filter_channel(&channels[c], w, h, lambda_t_px);
-            let one = from_f64(1.0);
-            let wt = from_f64(scatter_tail_weight[c]);
-            let sa = from_f64(scatter_amount);
+    if scatter_px[1] > 0.0 {
+        for (c, ch) in channels.iter_mut().enumerate() {
+            let narrow = gaussian_blur_channel(ch, w, h, scatter_px[0].max(1e-6));
+            let wide = gaussian_blur_channel(ch, w, h, scatter_px[1]);
+            let wt = from_f64(scatter_wide[c]);
             for i in 0..n_pix {
-                let scattered = (one - wt) * core[i] + wt * tail[i];
-                channels[c][i] = (one - sa) * channels[c][i] + sa * scattered;
+                ch[i] = (from_f64(1.0) - wt) * narrow[i] + wt * wide[i];
             }
         }
     }

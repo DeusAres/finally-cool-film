@@ -194,7 +194,20 @@ fn interno(args: &Args, meta: Option<&serde_json::Value>) -> Result<Option<(f64,
     Ok(Some((under, cli_gains.or(meta_gains).unwrap_or([1.0; 3]))))
 }
 
+/// `.npy`: the values as they are (f32, HxWx3); else 8 bits.
 fn save(img: &ImageBuf, path: &Path) -> Result<(), String> {
+    if path.extension().is_some_and(|e| e == "npy") {
+        let mut head = format!("{{'descr': '<f4', 'fortran_order': False, 'shape': ({}, {}, 3), }}", img.height, img.width);
+        while (head.len() + 11) % 64 != 0 {
+            head.push(' ');
+        }
+        head.push('\n');
+        let mut out = b"\x93NUMPY\x01\x00".to_vec();
+        out.extend((head.len() as u16).to_le_bytes());
+        out.extend(head.as_bytes());
+        out.extend(img.data.iter().flat_map(|&v| (f64::from(v) as f32).to_le_bytes()));
+        return std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()));
+    }
     let bytes: Vec<u8> = img.data.iter().map(|&v| (f64::from(v).clamp(0.0, 1.0) * 255.0).round() as u8).collect();
     let rgb = RgbImage::from_raw(img.width, img.height, bytes).ok_or("output size mismatch")?;
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg")) {

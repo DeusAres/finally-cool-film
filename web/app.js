@@ -28,8 +28,8 @@ import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
-import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmOf, profileOf, stockParams } from './lib/films.js';
-import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
+import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmScatter, filmOf, profileOf, stockParams } from './lib/films.js';
+import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, LENS_BLUR_UM, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 const EXPORT_TILE = 1024;         // export tile core size (px)
 // Tile overlap (px): covers halation and the DIR core at 12 MP. The DIR tail (exponential, decay 200 um ≈ 23 px at 12 MP,
@@ -60,7 +60,7 @@ let engine = null;          // sf.Engine for the current photo (its input colour
 let engineParams = '';      // JSON last given to `engine.update` (re-sending it is a no-op)
 let engineFilm = '';        // the stock `engine` was built for
 // The app (v4, eval/V4.md): what the photo impresses on the film, shown with a neutral inversion of the negative (lib/invert.js)
-// or through a Frontier / Noritsu (Scanner tab). The earlier apps (?v3, ?v2: eval/V3.md) were removed in 5.2; their links open
+// or through a Frontier / Noritsu (Scanner tab). The earlier apps (?v3, ?v2) were removed in 5.2; their links open
 // this one.
 const QUERY = new URLSearchParams(location.search);
 // UI 2 (lib/ui2.js): the default since 4.25 (user). ?ui1 or its menu (Interfaccia classica) switches to the classic UI and
@@ -120,7 +120,7 @@ const wholeFrame = (region) => {
 };
 function renderParams(u, { noGrain = false, region = null } = {}) {
   return {
-    camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000 },
+    camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000, lens_blur_um: LENS_BLUR_UM },
     // P3 photos end up in Display P3 (same transfer curve as sRGB, so tones are
     // identical): the engine's sRGB-only gamut compression was squeezing
     // saturated reds / oranges / yellows by ~20% (measured). The engine renders
@@ -160,7 +160,8 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
         ...(region ? { origin_px: [region.x0, region.y0], frame_px: [region.fw, region.fh] } : wholeFrame(null)),
       },
       // v2-calib: strength comes from the profile's antihalation; halation_amount is a multiplier on it (Halation slider).
-      halation: { active: u.halation > 0, halation_amount: u.halation },
+      // The emulsion's spread is the film's own sharpness (films.js `scatter`): there with the slider at 0 too.
+      halation: { active: true, halation_amount: u.halation, ...filmScatter(film) },
       dir_couplers: filmDir(film),
       character: filmCharacter(film, scanner),   // the negative's own rendering, plus the lab scanner's part (lib/films.js)
     },

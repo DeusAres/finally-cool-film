@@ -94,9 +94,7 @@ fn apply_film_specific_params(film: &Profile, params: &mut RuntimeParams) {
         g.uniformity = [g.uniformity[0]; 3];
         let h = &mut params.film_render.halation;
         h.halation_strength = [h.halation_strength[0]; 3];
-        h.scatter_core_um = [h.scatter_core_um[0]; 3];
-        h.scatter_tail_um = [h.scatter_tail_um[0]; 3];
-        h.scatter_tail_weight = [h.scatter_tail_weight[0]; 3];
+        h.scatter_wide = [h.scatter_wide[0]; 3];
         h.halation_first_sigma_um = [h.halation_first_sigma_um[0]; 3];
     }
 }
@@ -1108,9 +1106,7 @@ impl Pipeline {
         let print_norm_factor = self.print_exposure_factor * print_exposure_scale;
 
         // Halation in the resident chain — only built when the halation
-        // stage is active. Mirrors `apply_halation_um`: averages the
-        // per-channel µm sigmas, converts to pixel space, and passes the
-        // resulting scalars to the shaders.
+        // stage is active. Mirrors `apply_halation_um`.
         let halation = if self.params.film_render.halation.active {
             let h = &self.params.film_render.halation;
             // GPU shaders take f32 — narrow at the boundary.
@@ -1121,16 +1117,8 @@ impl Pipeline {
                 (h.halation_strength[2] * h.halation_amount) as f32,
             ];
             Some(spektrafilm_gpu::HalationGpuParams {
-                scatter_amount: h.scatter_amount as f32,
-                scatter_core_px: (avg_f64(h.scatter_core_um) * h.scatter_spatial_scale
-                    / pix_um as f64) as f32,
-                scatter_tail_px: (avg_f64(h.scatter_tail_um) * h.scatter_spatial_scale
-                    / pix_um as f64) as f32,
-                scatter_tail_weight: [
-                    h.scatter_tail_weight[0] as f32,
-                    h.scatter_tail_weight[1] as f32,
-                    h.scatter_tail_weight[2] as f32,
-                ],
+                scatter_px: stages::filming::scatter_sigmas_px(&self.params, pix_um as f64),
+                scatter_wide: h.scatter_wide.map(|v| v as f32),
                 halation_a_tot: a_tot,
                 halation_first_sigma_px: (avg_f64(h.halation_first_sigma_um)
                     * h.halation_spatial_scale
@@ -1298,12 +1286,6 @@ impl Pipeline {
             None
         };
 
-        let camera_lens_blur_px = if self.params.camera.lens_blur_um > 0.0 {
-            Some(self.params.camera.lens_blur_um / pix_um)
-        } else {
-            None
-        };
-
         let scanner_lens_blur_px = if self.params.scanner.lens_blur > 0.0 {
             Some(self.params.scanner.lens_blur)
         } else {
@@ -1374,7 +1356,6 @@ impl Pipeline {
             glare,
             gamut: self.output_gamut.gpu_params(),
             unsharp,
-            camera_lens_blur_px,
             scanner_optics_px,
             scanner_lens_blur_px,
             highlight_boost,

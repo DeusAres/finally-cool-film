@@ -5,7 +5,7 @@ that develop or not, each leaving a dye cloud (colour) or a silver grain (black 
 
 | stage | what | where |
 |---|---|---|
-| light in the emulsion | the image spreads by scatter (core 2.2 µm + tail 9.3 µm, spektrafilm's figures, at full size since 6.6) | engine halation / scatter |
+| light in the emulsion | the image spreads by the lens and the stock's own scatter (../mtf/README.md) | engine halation / scatter |
 | crystals | per pixel and dye layer a Poisson number of crystals develops; its mean is the layer's density. Bigger crystals = fewer = stronger grain (Selwyn: RMS density ~ sqrt(area)) | `grain_hash.rs` + mirror `grain_hash.wgsl`, `crystal_area_um2` |
 | dye clouds | the deviation is blurred to the clouds' size: how fine the grain is | `cloud_um` |
 | scanner | its optics blur the density it reads, image and grain alike | `ScannerParams.optics_um`, look.js `SCANNER_OPTICS_UM` |

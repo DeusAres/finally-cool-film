@@ -76,7 +76,9 @@ pub struct CameraParams {
     #[serde(default = "default_center_weighted")]
     pub auto_exposure_method: String,
     #[serde(default)]
-    pub lens_blur_um: f32,
+/// The taking lens: gaussian sigma on the film, um; folded into the emulsion's spread (`stages::filming::scatter_sigmas_px`),
+    /// so it needs `film_render.halation.active`.
+        pub lens_blur_um: f32,
     #[serde(default = "default_35")]
     pub film_format_mm: f32,
     #[serde(default = "default_filter_uv")]
@@ -234,7 +236,7 @@ impl Default for ScannerParams {
 }
 
 /// Frontier SP-3000 scanner: operator keys (neutral defaults = lab default)
-/// plus the inferred model constants (`model`). See `eval/V2_CONTRACT.md` and
+/// plus the inferred model constants (`model`). See
 /// `eval/frontier_model.json`; `crate::frontier` documents the maths.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -580,20 +582,16 @@ pub struct HalationParams {
     // f64 to match Python's `np.asarray(..., dtype=np.float64)` —
     // f32 storage truncates ~7 decimals which shifts every sigma/lambda
     // by ~3e-8, accumulating through Gaussian/exponential kernels.
-    #[serde(default = "default_one_f64")]
-    pub scatter_amount: f64,
-    #[serde(default = "default_one_f64")]
-    pub scatter_spatial_scale: f64,
+    /// The image's spread in the emulsion: two gaussians, sigma in um, shared by the layers; each layer (R, G, B) takes
+    /// `scatter_wide` of the wide one. Fitted per stock on the data sheets' MTF (eval/mtf); the defaults are Portra 400's.
+    #[serde(default = "default_scatter_um")]
+    pub scatter_um: [f64; 2],
+    #[serde(default = "default_scatter_wide")]
+    pub scatter_wide: [f64; 3],
     #[serde(default = "default_one_f64")]
     pub halation_amount: f64,
     #[serde(default = "default_one_f64")]
     pub halation_spatial_scale: f64,
-    #[serde(default = "default_scatter_core_f64")]
-    pub scatter_core_um: [f64; 3],
-    #[serde(default = "default_scatter_tail_f64")]
-    pub scatter_tail_um: [f64; 3],
-    #[serde(default = "default_scatter_tail_weight_f64")]
-    pub scatter_tail_weight: [f64; 3],
     #[serde(default)]
     pub boost_ev: f32,
     #[serde(default = "default_03")]
@@ -632,14 +630,11 @@ fn default_one_f64() -> f64 {
 fn default_half_f64() -> f64 {
     0.5
 }
-fn default_scatter_core_f64() -> [f64; 3] {
-    [2.2, 2.0, 1.6]
+fn default_scatter_um() -> [f64; 2] {
+    [2.0, 6.0]
 }
-fn default_scatter_tail_f64() -> [f64; 3] {
-    [9.3, 9.7, 9.1]
-}
-fn default_scatter_tail_weight_f64() -> [f64; 3] {
-    [0.78, 0.65, 0.67]
+fn default_scatter_wide() -> [f64; 3] {
+    [0.9, 0.6, 0.6]
 }
 fn default_halation_strength_f64() -> [f64; 3] {
     [0.05, 0.015, 0.0]
@@ -652,13 +647,10 @@ impl Default for HalationParams {
     fn default() -> Self {
         Self {
             active: true,
-            scatter_amount: 1.0,
-            scatter_spatial_scale: 1.0,
+            scatter_um: default_scatter_um(),
+            scatter_wide: default_scatter_wide(),
             halation_amount: 1.0,
             halation_spatial_scale: 1.0,
-            scatter_core_um: [2.2, 2.0, 1.6],
-            scatter_tail_um: [9.3, 9.7, 9.1],
-            scatter_tail_weight: [0.78, 0.65, 0.67],
             boost_ev: 0.0,
             boost_range: 0.3,
             protect_ev: 4.0,

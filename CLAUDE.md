@@ -9,11 +9,10 @@ The user writes Italian; answer in Italian, short, human bullet points.
   nothing needs the user's review (a look change to judge, an open design question). Do not ask for an OK (user,
   2026-11-14: "pusha e basta"); ask only when something needs their review. Notify once GitHub Pages serves it (~3-4 min
   after the push).
-- v4 is the default app since 4.0 (user's decision, without the planned blind test); v3 stays at `index.html?v3`.
-  Work on `claude/v4`.
+- v4 is the default app since 4.0 (user's decision, without the planned blind test); v3 was removed in 5.2.
 
 ## How to change existing code
-1. Read it all first (code, comments, `eval/*.md`, README entry). Many numbers have a measured reason; find it.
+1. Read it all first (code, comments, `eval/*.md`, CHANGELOG.md entry). Many numbers have a measured reason; find it.
 2. Understand why it is the way it is, and what it was fixing.
 3. Say what is wrong with it (bug, duplication, dead path, number without a source) before changing it.
 4. Fix while rewriting: no copy-paste of a broken pattern next to the fixed one.
@@ -24,7 +23,7 @@ The user writes Italian; answer in Italian, short, human bullet points.
 - No magic numbers: every tuned constant gets a comment with what it does and where the value came from (measurement,
   datasheet, user choice). Unverified values are marked as such.
 - Stage boundaries: scene → film conversion → film + grain → lab → scanner look → output. A control belongs to exactly
-  one stage; do not let a slider act in two stages (v3 has documented exceptions, eval/V3.md: do not extend them).
+  one stage; do not let a slider act in two stages (v3 did: do not go back).
 - Match the surrounding style (comment density, naming); small functions over flags; delete dead code instead of
   commenting it out.
 - Prefer measuring to guessing: `scripts/eval/check.py` (browser, ~5 min), `engine/target/release/sf-eval` (CPU, fast).

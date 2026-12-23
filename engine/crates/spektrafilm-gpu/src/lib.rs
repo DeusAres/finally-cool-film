@@ -213,13 +213,10 @@ pub struct FilmChainParams<'a> {
     /// before readback). Blur σ in pixels + amount scalar; both come
     /// from `scanner.unsharp_mask`.
     pub unsharp: Option<UnsharpGpuParams>,
-    /// Optional camera lens Gaussian blur on the raw film exposure buffer,
-    /// after camera diffusion and before halation.
-    pub camera_lens_blur_px: Option<f32>,
-    /// Optional scanner lens Gaussian blur on the final RGB buffer, after
-    /// glare/gamut compression and before unsharp.
     /// The scanner's optics on the film density, before the scan (core ScannerParams `optics_um`).
     pub scanner_optics_px: Option<f32>,
+    /// Optional scanner lens Gaussian blur on the final RGB buffer, after
+    /// glare/gamut compression and before unsharp.
     pub scanner_lens_blur_px: Option<f32>,
     /// Optional highlight reconstruction on the raw film exposure buffer,
     /// immediately after the front pass and before optical scatter.
@@ -402,18 +399,12 @@ pub struct GlareGpuParams {
 }
 
 /// Halation parameters for the GPU-resident scatter + multi-bounce pass.
-/// Mirrors the field layout of the CPU `apply_halation_um`, but pre-converts
-/// the per-channel µm sigmas to a single pixel-space sigma (the GPU path
-/// uses the average across channels, matching the existing CPU impl).
+/// CPU equivalent: `apply_halation_um`.
 #[derive(Debug, Clone, Copy)]
 pub struct HalationGpuParams {
-    pub scatter_amount: f32,
-    pub scatter_core_px: f32,
-    pub scatter_tail_px: f32,
-    /// Per-channel tail weight. Python applies these per channel
-    /// (Portra 0.78 / 0.65 / 0.67); averaging is a noticeable
-    /// chromatic drift.
-    pub scatter_tail_weight: [f32; 3],
+    /// The emulsion's spread: sampled-kernel sigmas (px) of the narrow and the wide gaussian, and each channel's share of the wide.
+    pub scatter_px: [f32; 2],
+    pub scatter_wide: [f32; 3],
     /// Per-channel `halation_strength[c] * halation_amount`: the bounces' per-channel weight when added onto the image, and
     /// the renormalisation's (`halation_renormalize`).
     pub halation_a_tot: [f32; 3],

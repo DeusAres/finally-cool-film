@@ -53,7 +53,7 @@ DEPLOY = 'origin/claude/spektrafilm-mobile-web-har40e'
 # harness, and the case photos. Docs, other scripts and unused samples cannot.
 AUTO_RENDER = re.compile(r'^(web/|eval/check/|scripts/eval/(check\.py|render\.cjs)$)')
 ENGINE = re.compile(r'^engine/(Cargo\.(toml|lock)|crates/(?!spektrafilm-eval/).*\.(rs|wgsl|toml))$')
-AUTO_UI = re.compile(r'^(README\.md|VERSION|CLAUDE\.md|eval/.*\.md|scripts/mascot/.*|web/index\.html|'
+AUTO_UI = re.compile(r'^((README|CHANGELOG)\.md|VERSION|CLAUDE\.md|eval/.*\.md|scripts/mascot/.*|web/index\.html|'
                      r'web/lib/(ui2|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android)\.js)$')
 AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 

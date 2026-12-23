@@ -323,7 +323,7 @@ pub fn expose(
         rgb
     };
 
-    // Order mirrors Python filming: boost → diffusion → lens_blur → halation.
+    // Order mirrors Python filming: boost → diffusion → scatter (with the lens) → halation.
 
     // Highlight boost: reconstruct pre-clip highlight irradiance before the
     // optical-scatter effects. No-op when boost_ev == 0.
@@ -355,27 +355,14 @@ pub fn expose(
         };
     }
 
-    // Lens blur
-    if params.camera.lens_blur_um > 0.0 {
-        raw = spektrafilm_model::diffusion::apply_gaussian_blur_um(
-            &raw,
-            params.camera.lens_blur_um,
-            pix_um,
-            backend,
-        );
-    }
-
     // Halation (on linear raw)
     let halation = &params.film_render.halation;
     if halation.active {
         raw = spektrafilm_model::diffusion::apply_halation_um(
             &raw,
             pix_um,
-            halation.scatter_amount,
-            halation.scatter_spatial_scale,
-            halation.scatter_core_um,
-            halation.scatter_tail_um,
-            halation.scatter_tail_weight,
+            scatter_sigmas_px(params, pix_um as f64),
+            halation.scatter_wide,
             halation.halation_amount,
             halation.halation_spatial_scale,
             halation.halation_strength,
@@ -558,6 +545,35 @@ fn discrete_matched_sigma(s: f64) -> f64 {
     0.5 * (lo + hi)
 }
 
+/// The scatter's two sampled-kernel sigmas, px: the emulsion's (`scatter_um`) with the taking lens' blur (`lens_blur_um`) added in
+/// quadrature. Each keeps the continuous gaussian's variance, so a pixel coarser than the blur (the preview) still softens by
+/// its share: a kernel sampled at the plain sigma leaves such an image untouched, and the preview came out sharper than the export.
+pub(crate) fn scatter_sigmas_px(params: &RuntimeParams, pix_um: f64) -> [f32; 2] {
+    let lens = params.camera.lens_blur_um as f64;
+    params.film_render.halation.scatter_um.map(|s| variance_matched_sigma(s.hypot(lens) / pix_um) as f32)
+}
+
+/// Sampled-kernel sigma whose kernel (radius ceil(3 sigma)) has the variance s^2 (bisection).
+fn variance_matched_sigma(s: f64) -> f64 {
+    if s <= 0.0 {
+        return 0.0;
+    }
+    let var = |m: f64| {
+        let r = (3.0 * m).ceil().max(1.0) as i32;
+        let (sum, sq) = (-r..=r).fold((0.0, 0.0), |(a, b), k| {
+            let (x, w) = ((k * k) as f64, (-(k * k) as f64 / (2.0 * m * m)).exp());
+            (a + w, b + w * x)
+        });
+        sq / sum
+    };
+    let (mut lo, mut hi) = (0.01, s + 1.0);
+    for _ in 0..50 {
+        let m = 0.5 * (lo + hi);
+        if var(m) < s * s { lo = m } else { hi = m }
+    }
+    0.5 * (lo + hi)
+}
+
 /// Full filming stage: expose + develop.
 pub fn process(
     image: &ImageBuf,
@@ -598,7 +614,7 @@ mod tests {
     fn halate(img: &ImageBuf, amount: f64, thr_ev: f32) -> ImageBuf {
         let backend = spektrafilm_gpu::cpu_backend::CpuBackend;
         spektrafilm_model::diffusion::apply_halation_um(
-            img, 10.0, 0.0, 1.0, [2.2; 3], [9.3; 3], [0.7; 3], amount, 1.0,
+            img, 10.0, [0.0; 2], [0.0; 3], amount, 1.0,
             [0.05, 0.015, 0.0], [65.0; 3], 3, 0.5, false, thr_ev, &backend,
         )
     }

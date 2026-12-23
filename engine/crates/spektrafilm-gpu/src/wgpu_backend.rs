@@ -435,7 +435,7 @@ fn fir_blur_radius(sigma: f32) -> u32 {
 
 /// Below this σ (px) a Gaussian blur leaves the image as it is, and its passes are skipped: the 3-tap kernel's side taps weigh
 /// exp(-1/(2σ²)) < 1/510, under half an 8-bit step on a full-scale edge (σ = 1/sqrt(2 ln 510); derived, not measured). At the
-/// 2000 px preview the scatter's core (0.12 px) and the reduced preview's DIR core (0.2 px) are under it.
+/// reduced preview the DIR core (0.2 px) is under it.
 const IDENTITY_BLUR_SIGMA: f32 = 0.283;
 
 #[inline]
@@ -2237,21 +2237,6 @@ impl WgpuBackend {
             build_diffusion_state(&self.device, plan, image.width, image.height, &buf_b, self)
         });
 
-        let camera_lens_blur_state = p.camera_lens_blur_px.filter(|_| !skip_exposure).and_then(|sigma| {
-            (sigma > 0.0).then(|| {
-                build_simple_blur_state(
-                    &self.device,
-                    sigma,
-                    image.width,
-                    image.height,
-                    &buf_b,
-                    &buf_a,
-                    "camera_lens",
-                    self,
-                )
-            })
-        });
-
         // ── Unsharp mask state ───────────────────────────────────────────
         // Last pass before readback. Blurs buf_b → buf_c (via buf_a mid),
         // then combines: buf_b_out = (1+amount)*buf_b - amount*buf_c.
@@ -2410,11 +2395,6 @@ impl WgpuBackend {
         //     halation — mirrors the CPU filming order.
         if let Some(ds) = diffusion_state.as_ref() {
             ds.encode_passes(&mut encoder, &buf_b);
-        }
-        // 1b. Camera lens blur on raw, after camera diffusion and before halation.
-        if let Some(bs) = camera_lens_blur_state.as_ref() {
-            let wg_xy = (image.width.div_ceil(16), image.height.div_ceil(16));
-            bs.encode_passes(&mut encoder, wg_xy, &buf_b);
         }
         // 1b. Halation in-place on buf_b. Uses buf_a as blur scratch (the
         //     input RGB image is no longer needed), buf_c / buf_d for the
@@ -3182,14 +3162,12 @@ fn build_halation_state(
         BlurJob { _kernel_buf: kernel_buf, _params_buf: params_buf, bg_h, bg_v }
     };
 
-    // ── Scatter: result = (1-sa)*result + sa*((1-atw)*core + atw*tail); skipped when both blurs leave the image as it is
-    // (then the mix is the identity too).
-    let scatter_visible = !(blur_is_identity(hp.scatter_core_px) && blur_is_identity(hp.scatter_tail_px));
-    let scatter = (hp.scatter_amount != 0.0 && scatter_visible).then(|| {
+    // ── Scatter: result = (1-w)*narrow + w*wide per channel; skipped when the wide blur leaves the image as it is.
+    let scatter = (!blur_is_identity(hp.scatter_px[1])).then(|| {
         let (buf_c, buf_d) = (mk_buf("halation_c"), mk_buf("halation_d"));
         let blurs = [
-            make_blur_job(hp.scatter_core_px, buf_b, &buf_c, "scatter_core"),
-            make_blur_job(hp.scatter_tail_px, buf_b, &buf_d, "scatter_tail"),
+            make_blur_job(hp.scatter_px[0], buf_b, &buf_c, "scatter_narrow"),
+            make_blur_job(hp.scatter_px[1], buf_b, &buf_d, "scatter_wide"),
         ];
         let pipeline = backend.cached_pipeline(
             include_str!("../../spektrafilm-shaders/wgsl/scatter_mix.wgsl"),
@@ -3204,21 +3182,16 @@ fn build_halation_state(
         #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
         struct ScatterMixParams {
             n_pixels: u32,
-            scatter_amount: f32,
-            _pad0: u32,
-            _pad1: u32,
-            // vec4<f32>: per-channel tail weights, .w padding for 16-byte alignment
-            tail_weight: [f32; 4],
+            _pad: [u32; 3],
+            wide: [f32; 4],
         }
-        let tw = hp.scatter_tail_weight;
+        let w = hp.scatter_wide;
         let params = uniform(
             "halation_scatter_mix_params",
             bytemuck::bytes_of(&ScatterMixParams {
                 n_pixels: n_pixels as u32,
-                scatter_amount: hp.scatter_amount,
-                _pad0: 0,
-                _pad1: 0,
-                tail_weight: [tw[0], tw[1], tw[2], 0.0],
+                _pad: [0; 3],
+                wide: [w[0], w[1], w[2], 0.0],
             }),
         );
         let bg = bind("halation_scatter_mix_bg", &pipeline, &[&params, &buf_c, &buf_d, buf_b]);
@@ -3230,7 +3203,7 @@ fn build_halation_state(
     let n = hp.halation_n_bounces as usize;
     let decay: Vec<f32> = (0..n).map(|k| hp.halation_bounce_decay.powi(k as i32)).collect();
     let decay_sum: f32 = decay.iter().sum();
-    let bounces = (n > 0).then(|| {
+    let bounces = (n > 0 && hp.halation_a_tot != [0.0; 3]).then(|| {
         // Threshold pass: buf_b → buf_e, src = E * smoothstep(lo, hi, E). Only this light feeds the halation blurs (CPU:
         // `halation_source`).
         let thr_pipe = backend.cached_pipeline(

@@ -17,5 +17,4 @@ spektrafilm-gpu.workspace = true
 rayon.workspace = true
 rand.workspace = true
 rand_distr.workspace = true
-thiserror.workspace = true
 tracing.workspace = true

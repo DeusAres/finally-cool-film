@@ -14,24 +14,18 @@
 // carry the stocks' look as real lab scans show it: until 6.0 the stocks came out near copies of Gold (user 2026-12-20:
 // "nessuna prende mai la sua caratteristica"). Since 6.0 each stock's measured character (`character`, below) is put back
 // after the setup, so every scanner adds its own look on top of the stock's, as a real lab does. The scanners' and the lab's
-// fits (look.js) are Gold's (its character is the reference, none); the fits of Gold's own profile (V4_STOCK) stay Gold's,
-// and the grain is brought to Gold's (`grain`, below).
+// fits (look.js) are Gold's (its character is the reference, none); the fits of Gold's own profile (V4_STOCK) stay Gold's.
 import { GRAIN, GRAIN_BW, V4_DIR, V4_STOCK } from './look.js';
 
 export const FILM_DEFAULT = 'kodak_gold_200';
 // id: the profile's name (web/data/profiles/<id>.json); name: its info.name (export metadata; here too: a profile is fetched
 // only when chosen); short: the chip's label; tag: the exported file's suffix.
-// grain: multiplier on the grain amount that brings the stock's grain to Gold 200's measured one (V4_GRAIN_SCALE). The
-// engine's grain (spektrafilm's model) has one crystal size for every stock and grows with the profile's density range, so
-// the other profiles came out 1.2-1.5x grainier than Gold in the wrong order (Ektar 100 over Gold 200, Portra 160 = Portra
-// 800). Measured 5.0 on scripts/eval/areas/grain.py's grey wedge at 2000 px, L* std of the high-pass on patches 2-7 (L* 17-79),
-// stock / Gold, mean of Nessuno and Frontier (within 0.08 of each other): Ultramax 1.23 / 1.22, Portra 160 1.26 / 1.19,
-// Portra 400 1.35 / 1.32, Portra 800 1.26 / 1.24, Ektar 1.32 / 1.23, C200 1.44 / 1.43, X-Tra 1.53 / 1.55, Pro 400H 1.25 /
-// 1.24; grain = 1 / that. Per-stock graininess is not modelled: Kodak's Print Grain Index (Portra 400 37, Ultramax 400 46 on
-// their datasheets; the others only from secondary sources, in conflict; Fuji publishes another measure) is not enough for it.
-// The black-and-white stocks instead carry their own graininess (6.5): the real one against Gold's on the Color Precision charts, the same on
-// both scanners within ~15 % (L* std at 23 um: T-Max 100 1.15, T-Max 400 1.6, Tri-X 2.0, FP4 2.0, HP5 2.65, Delta 3200 4.15), over the engine's.
-// Phoenix ~1.7x Gold's (the smoothest areas of 14 real scans: a rough measure), Sun-kissed 1.25x (its chart against Kodacolor 100's).
+// grain: the stock's own crystals and clouds (filmGrain below): area, the developed crystal's effective area in um2 (how strong the grain is),
+// cloud, the dye cloud's (or silver's) size in um (how coarse), bw: silver. Fitted on real lab scans, eval/grain/README.md; Phoenix and
+// Sun-kissed are estimates.
+// scatter: how the emulsion spreads light, so the stock's own sharpness (filmScatter below): two gaussians' sigma in um and the share each
+// layer (R, G, B) takes of the wide one. Fitted on the data sheets' MTF, eval/mtf/README.md; no sheet publishes one for Gold, Ultramax (from the
+// real charts' edges, against Portra 400's), the Ilfords, Phoenix and Sun-kissed (a like stock's: estimates).
 // interimage: the share of Gold's interimage effect the film has (none given: 1).
 // iso: the box speed (ISO, as each stock is named), what a film camera's meter is set to: app.js cameraEv.
 // character: the stock's own rendering as real lab scans show it, relative to Gold 200 (engine FilmCharacter: contrast and
@@ -45,23 +39,23 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // photos instead, to the same real differences from Gold (6.4, eval/xtra/README.md); since 6.5 each lab has its own on the Kodaks
 // and Pro 400H (on C200 and X-Tra both keep 6.4's: their targets are estimates, the fit gained 0.1-0.3). Values: FILM_CHARACTER below.
 export const FILMS = [
-  { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: { area: 0.28, cloud: 3.2 }, iso: 200 },
-  { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: { area: 0.15, cloud: 2.6 }, iso: 400 },
-  { id: 'kodak_portra_160', name: 'Kodak Portra 160', short: 'Portra 160', tag: 'portra160', grain: { area: 0.095, cloud: 2.5 }, iso: 160 },
-  { id: 'kodak_portra_400', name: 'Kodak Portra 400', short: 'Portra 400', tag: 'portra400', grain: { area: 0.11, cloud: 2.6 }, iso: 400 },
-  { id: 'kodak_portra_800', name: 'Kodak Portra 800', short: 'Portra 800', tag: 'portra800', grain: { area: 0.235, cloud: 3.5 }, iso: 800 },
-  { id: 'kodak_ektar_100', name: 'Kodak Ektar 100', short: 'Ektar 100', tag: 'ektar100', grain: { area: 0.046, cloud: 1.7 }, iso: 100 },
-  { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: { area: 0.13, cloud: 3.6 }, iso: 200 },
-  { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: { area: 0.145, cloud: 4 }, iso: 400 },
-  { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: { area: 0.177, cloud: 2.5 }, iso: 400 },
-  { id: 'harman_phoenix_200', name: 'Harman Phoenix 200', short: 'Phoenix 200', tag: 'phoenix200', grain: { area: 0.84, cloud: 3.2 }, iso: 200, interimage: 0 },
-  { id: 'lomochrome_92_sunkissed', name: "LomoChrome Color '92 Sun-kissed", short: 'Sun-kissed', tag: 'sunkissed', grain: { area: 0.43, cloud: 3.2 }, iso: 400, profile: 'kodak_gold_200' },
-  { id: 'kodak_trix_400', name: 'Kodak Tri-X 400', short: 'Tri-X 400', tag: 'trix400', grain: { area: 0.5, cloud: 2.4, bw: true }, iso: 400 },
-  { id: 'kodak_tmax_100', name: 'Kodak T-Max 100', short: 'T-Max 100', tag: 'tmax100', grain: { area: 0.113, cloud: 1.7, bw: true }, iso: 100 },
-  { id: 'kodak_tmax_400', name: 'Kodak T-Max 400', short: 'T-Max 400', tag: 'tmax400', grain: { area: 0.325, cloud: 2.2, bw: true }, iso: 400 },
-  { id: 'ilford_hp5', name: 'Ilford HP5 Plus', short: 'HP5 Plus', tag: 'hp5', grain: { area: 0.9, cloud: 1.8, bw: true }, iso: 400 },
-  { id: 'ilford_fp4', name: 'Ilford FP4 Plus', short: 'FP4 Plus', tag: 'fp4', grain: { area: 0.58, cloud: 1.7, bw: true }, iso: 125 },
-  { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: { area: 6.6, cloud: 2.6, bw: true }, iso: 3200 },
+  { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: { area: 0.28, cloud: 3.2 }, scatter: [[4.8, 7.8], [0.75, 0.55, 0.53]], iso: 200 },
+  { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: { area: 0.15, cloud: 2.6 }, scatter: [[4.2, 7.4], [0.75, 0.55, 0.53]], iso: 400 },
+  { id: 'kodak_portra_160', name: 'Kodak Portra 160', short: 'Portra 160', tag: 'portra160', grain: { area: 0.095, cloud: 2.5 }, scatter: [[2.37, 7.54], [0.75, 0.4, 0.55]], iso: 160 },
+  { id: 'kodak_portra_400', name: 'Kodak Portra 400', short: 'Portra 400', tag: 'portra400', grain: { area: 0.11, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 400 },
+  { id: 'kodak_portra_800', name: 'Kodak Portra 800', short: 'Portra 800', tag: 'portra800', grain: { area: 0.235, cloud: 3.5 }, scatter: [[2.47, 7.44], [0.76, 0.46, 0.37]], iso: 800 },
+  { id: 'kodak_ektar_100', name: 'Kodak Ektar 100', short: 'Ektar 100', tag: 'ektar100', grain: { area: 0.046, cloud: 1.7 }, scatter: [[2.06, 6.91], [0.82, 0.67, 0.64]], iso: 100 },
+  { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: { area: 0.13, cloud: 3.6 }, scatter: [[2.34, 7.82], [0.76, 0.53, 0.5]], iso: 200 },
+  { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: { area: 0.145, cloud: 4 }, scatter: [[2.43, 8.03], [0.76, 0.53, 0.49]], iso: 400 },
+  { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: { area: 0.177, cloud: 2.5 }, scatter: [[2.35, 8.83], [0.77, 0.56, 0.55]], iso: 400 },
+  { id: 'harman_phoenix_200', name: 'Harman Phoenix 200', short: 'Phoenix 200', tag: 'phoenix200', grain: { area: 0.84, cloud: 3.2 }, scatter: [[4.8, 7.8], [0.75, 0.55, 0.53]], iso: 200, interimage: 0 },
+  { id: 'lomochrome_92_sunkissed', name: "LomoChrome Color '92 Sun-kissed", short: 'Sun-kissed', tag: 'sunkissed', grain: { area: 0.43, cloud: 3.2 }, scatter: [[4.8, 7.8], [0.75, 0.55, 0.53]], iso: 400, profile: 'kodak_gold_200' },
+  { id: 'kodak_trix_400', name: 'Kodak Tri-X 400', short: 'Tri-X 400', tag: 'trix400', grain: { area: 0.5, cloud: 2.4, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 400 },
+  { id: 'kodak_tmax_100', name: 'Kodak T-Max 100', short: 'T-Max 100', tag: 'tmax100', grain: { area: 0.113, cloud: 1.7, bw: true }, scatter: [[1.76, 3], [0.06, 0.06, 0.06]], iso: 100 },
+  { id: 'kodak_tmax_400', name: 'Kodak T-Max 400', short: 'T-Max 400', tag: 'tmax400', grain: { area: 0.325, cloud: 2.2, bw: true }, scatter: [[0.2, 3.5], [0.72, 0.72, 0.72]], iso: 400 },
+  { id: 'ilford_hp5', name: 'Ilford HP5 Plus', short: 'HP5 Plus', tag: 'hp5', grain: { area: 0.9, cloud: 1.8, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 400 },
+  { id: 'ilford_fp4', name: 'Ilford FP4 Plus', short: 'FP4 Plus', tag: 'fp4', grain: { area: 0.58, cloud: 1.7, bw: true }, scatter: [[0.2, 3.5], [0.72, 0.72, 0.72]], iso: 125 },
+  { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: { area: 6.6, cloud: 2.6, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 3200 },
 ];
 const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
 // The fitted characters (engine FilmCharacter fields; density units). Written from eval/character
@@ -126,6 +120,8 @@ export const filmGrain = (id) => {
   const { area, cloud, bw } = filmOf(id).grain;
   return { ...GRAIN, ...(bw ? GRAIN_BW : null), crystal_area_um2: area, cloud_um: cloud };
 };
+/** The emulsion's spread of stock `id` (engine HalationParams scatter_um, scatter_wide). */
+export const filmScatter = (id) => { const [um, wide] = filmOf(id).scatter; return { scatter_um: um, scatter_wide: wide }; };
 /** The engine profile of stock `id`: its own, or the one it borrows (`profile`: a film without a data sheet). */
 export const profileOf = (id) => filmOf(id).profile ?? filmOf(id).id;
 /** The profile's data file, as the engine looks it up (spektrafilm-wasm register_file). */

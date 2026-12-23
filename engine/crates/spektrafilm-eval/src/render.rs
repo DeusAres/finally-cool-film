@@ -68,11 +68,11 @@ fn app_params() -> Value {
             "scan_film": true
         },
         "enlarger": { "m_filter_shift": 0, "y_filter_shift": 0 },
-        "camera": { "auto_exposure": false, "film_format_mm": 35 },
+        "camera": { "auto_exposure": false, "film_format_mm": 36 },
         "scanner": { "model": "frontier", "black_correction": false, "white_correction": false, "unsharp_mask": [0, 0] },
         "film_render": {
             "grain": { "active": false },
-            "halation": { "active": true, "halation_amount": 1.0, "scatter_spatial_scale": 0.5 },
+            "halation": { "active": true, "halation_amount": 1.0 },
             "glare": { "roughness": 0 }
         },
         "print_render": { "glare": { "roughness": 0 } }
@@ -92,7 +92,10 @@ fn merge(dst: &mut Value, src: Value) {
 }
 
 /// App params + `overrides` (a JSON file's content, or `{}`) on the engine defaults.
-pub fn build(overrides: Value, data_dir: &Path) -> Result<EngineRenderer, String> {
+/// `overrides["film"]` (optional): the stock's profile name, Gold 200 without it.
+pub fn build(mut overrides: Value, data_dir: &Path) -> Result<EngineRenderer, String> {
+    let film = overrides.as_object_mut().and_then(|o| o.remove("film"));
+    let film = film.as_ref().and_then(Value::as_str).unwrap_or(FILM);
     let mut params = serde_json::to_value(RuntimeParams::default()).map_err(|e| e.to_string())?;
     merge(&mut params, app_params());
     merge(&mut params, overrides);
@@ -101,7 +104,7 @@ pub fn build(overrides: Value, data_dir: &Path) -> Result<EngineRenderer, String
     if !(space.eq_ignore_ascii_case("srgb") || space == "ITU-R BT.2020") || !params.io.output_cctf_encoding {
         return Err("the harness measures sRGB or BT.2020 primaries with the sRGB transfer (io.output_color_space)".into());
     }
-    let film = profile::load_profile_by_name(data_dir, FILM).map_err(|e| e.to_string())?;
+    let film = profile::load_profile_by_name(data_dir, film).map_err(|e| e.to_string())?;
     let print = profile::load_profile_by_name(data_dir, PAPER).map_err(|e| e.to_string())?;
     let pipeline = Pipeline::new_with_spectral(film, print, params, data_dir)?;
     Ok(EngineRenderer(pipeline))

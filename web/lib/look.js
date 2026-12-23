@@ -149,6 +149,10 @@ export const V4_NORITSU = { ...LAB_SHARED, sensor_peak_nm: [650, 540, 450], grad
 // constants", V4_NORITSU_AUTO.
 export const V4_NORITSU_AUTO = { strength: 1.0, target_offset: 0.10, highlight_margin: -0.08, k_col: 1.15, clamp_colour: 0.3, clamp_density_dense: 1.0,
   ref_d_per_ev: 0.16102 };
+/** The film camera's lens: gaussian sigma, µm on the film (engine CameraParams lens_blur_um). With each stock's emulsion from its data sheet,
+ * the real charts' edges ask for one more blur of 8 µm, the same on four Kodaks and both scanners; the phone's own sharpest edges already
+ * measure 5-8 µm (three sample raws), so 4 brings the sum there (eval/mtf/README.md). */
+export const LENS_BLUR_UM = 4;
 /** The scanner's own softness (optics and sensor, less its sharpening): sigma (µm on the film) of its blur on the film it reads, image and
  * grain alike (engine ScannerParams optics_um). Measured on the grain of the same negatives on both machines (eval/grain/README.md): the
  * Noritsu's is as fine as its pixels, the Frontier's falls off as through this. */

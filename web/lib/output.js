@@ -1,7 +1,7 @@
 // Output pass of the engine's process_frame: Rec.2020 -> Display P3 or sRGB (soft gamut
 // compression) when the engine renders wide, a soft floor at black, and the 8-bit pack (rounded once: until 4.83 an
 // identity LUT quantised to 8 bits first, then the floor, then the rounding again).
-// Film grain is NOT here any more: it is the engine's (film_render.grain, rng 'hash',
+// Film grain is NOT here any more: it is the engine's (film_render.grain,
 // see eval/grain/README.md), so it is the same on GPU, CPU and every export tile.
 
 import { wf, wv3 } from './util.js';

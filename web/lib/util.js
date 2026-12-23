@@ -9,8 +9,8 @@ export const store = {
   set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
 };
 
-/** Long side of the 36 mm film frame, µm: every JS spatial effect (dust, clarity, lens) is defined on it, never in px. The
- * engine's grain uses app.js FILM_FORMAT_MM (35 mm; see there why they differ). */
+/** Long side of the 36 mm film frame, µm: every JS spatial effect (dust, clarity, lens) is defined on it, never in px,
+ * and the engine's film_format_mm (grain, halation) is it too. */
 export const FRAME_UM = 36000;
 
 /** Long side of the preview render, px (display canvas cap: bigger canvases make iOS compositing crash when zoomed). */
