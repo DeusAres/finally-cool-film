@@ -26,14 +26,18 @@ The user writes Italian; answer in Italian, short, human bullet points.
   one stage; do not let a slider act in two stages (v3 did: do not go back).
 - Match the surrounding style (comment density, naming); small functions over flags; delete dead code instead of
   commenting it out.
-- Prefer measuring to guessing: `scripts/eval/check.py` (browser, ~5 min), `engine/target/release/sf-eval` (CPU, fast).
+- Prefer measuring to guessing: `scripts/eval/check.py` (browser), `engine/target/release/sf-eval` (CPU, fast).
 
 ## Verification
-- `python3 scripts/eval/check.py --auto` before every publish. It runs the checks of the areas the changes touch (user
-  2026-11-12: grain changes check the grain, crop changes the geometry, slider changes the sliders; scripts/eval/areas,
-  check.py AREAS): geometry always (< 1 s), grain (~1 min), sliders (~3 min); the photo cases only for what can move the
-  look: a smoke set (~1 min) unless something that renders changed beyond the interface (AUTO_RENDER / AUTO_UI; engine
-  sources count once rebuilt into web/pkg), the full set (~14 min) then. One area alone: `--area NAME --area-only`. It shows what changed; an intended change is fine, an
-  unexplained one is a bug. Never `--update` blindly; never `--cases __none__`.
+- `python3 scripts/eval/check.py --auto --no-build` before every publish (after `scripts/build-web.sh` if the engine changed; ~3.5 min for
+  everything: run it in the background). It runs the areas the changes touch beside the photo cases (scripts/eval/areas, check.py
+  AREAS): geometry always, grain, sliders, switch; the photo cases only for what can move the look: a smoke set unless something that
+  renders changed beyond the interface (AUTO_RENDER / AUTO_UI / ENGINE), the full set then. One area alone: `--area NAME --area-only`.
+  It shows what changed; an intended change is fine, an unexplained one is a bug. Never `--update` blindly (only `--update --cases
+  NAMES` / `--area NAME --area-only --update` for the explained ones); never `--cases __none__`.
+- Engine tests: `cargo test --release --workspace --exclude spektrafilm-wasm --features spektrafilm-gpu/wgpu-backend` in engine/, with
+  VK_ICD_FILENAMES on Playwright's vk_swiftshader_icd.json (else the GPU tests skip silently) and LD_LIBRARY_PATH as
+  scripts/eval/build-sf-eval.sh prints it.
+- Quick measures of one thing: `eval/mtf/bench.py` (a stock's sharpness, 2 s), `eval/grain/ours.py` (grain and edges, 5 s a render).
 - Show the user before/after images for any look change; numbers alone are not enough.
 - Long jobs: check progress periodically and keep the user posted.

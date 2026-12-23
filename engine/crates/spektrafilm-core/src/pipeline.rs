@@ -226,7 +226,8 @@ impl Pipeline {
     }
 
     /// Everything the film stage (input → exposure → halation → density → DIR → grain) depends on, hashed: the params with
-    /// the scanner and the output's fields reset (they act after it), and this engine (`instance`: film, paper, calibration).
+    /// the scanner, the stock's character and the output's fields reset (they act after it: the character is baked into the
+    /// scanners' setup), and this engine (`instance`: film, paper, calibration).
     /// More than it needs is safe (a needless re-run); less is not. With it the GPU backend keeps the developed film between
     /// renders whose input and film are unchanged (a scanner, lab or output control moved: the film stage is skipped).
     fn film_stage_key(&self) -> u64 {
@@ -244,6 +245,7 @@ impl Pipeline {
     fn film_key_of(&self, mut p: RuntimeParams) -> u64 {
         use std::hash::{Hash, Hasher};
         p.scanner = Default::default();
+        p.film_render.character = Default::default();
         let d = crate::params::IoParams::default();
         p.io.output_color_space = d.output_color_space;
         p.io.output_cctf_encoding = d.output_cctf_encoding;

@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.8**: **Cambio scanner quasi immediato, primo avvio più leggero.**
+  - Passare da uno scanner all'altro non risviluppa più la pellicola: si rilegge lo stesso negativo, come nella realtà. Nelle prove
+    l'attesa scende da circa 8,6 secondi a meno di uno. L'immagine è identica, pixel per pixel, a quella di una pagina appena aperta.
+  - Il primo avvio scarica circa 3 MB in meno (tabella dei colori compressa senza perdite: da 4,8 a 1,8 MB).
+  - Un controllo nuovo verifica che cambiando scanner o pellicola non resti nulla di quelli di prima.
 - **v6.7**: **Ogni pellicola con la sua nitidezza.** Prima la luce si diffondeva uguale in tutte. Ora ognuna segue la curva MTF della
   sua scheda tecnica, strato per strato (il rosso è sempre il più morbido): Kodak professionali, Tri-X, T-Max e le Fuji. Gold e Ultramax non
   hanno la curva pubblicata: ricavata dalle stesse tavole vere scansionate su Frontier e Noritsu. Ilford, Phoenix e Sun-kissed: stime.

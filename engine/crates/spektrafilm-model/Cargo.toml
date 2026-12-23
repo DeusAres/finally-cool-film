@@ -18,3 +18,7 @@ rayon.workspace = true
 rand.workspace = true
 rand_distr.workspace = true
 tracing.workspace = true
+
+# rand on wasm32: the browser's crypto random source
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }

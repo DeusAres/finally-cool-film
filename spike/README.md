@@ -108,16 +108,7 @@ wasm-bindgen --target web   --out-dir pkg-web  target/wasm32-unknown-unknown/rel
 wasm-bindgen --target nodejs --out-dir pkg-node target/wasm32-unknown-unknown/release/spektrafilm_wasm.wasm
 ```
 
-Harness: `bench/run.mjs` (CPU, Node + sharp), `bench/browser.mjs` + `web/index.html`
-(Chromium headless con WebGPU/SwiftShader), `bench/jpegli-probe.cjs`.
-I path nei bench sono relativi al layout della sessione di spike: da adattare.
-
-## Prossimi passi
-
-1. **Gate hardware**: pagina di test su iPhone (Safari, WebGPU) → misurare ms/frame a 1–2 MP.
-2. Decidere come integrare upstream (fork con patch / submodule / vendoring).
-3. Input P3 + HEIC, preview su canvas, 3–4 slider, export jpegli (streaming, in Worker).
-4. Ottimizzazioni: niente readback in preview (render diretto da buffer GPU a canvas), readback solo in export.
+Harness e prototipi (`bench/`, `parity/`, `tone/`, `web/`) tolti nella 6.8: non giravano più sull'app di oggi, restano nella storia di git.
 
 ## ⚠️ Input display-referred (problema aperto, priorità alta)
 

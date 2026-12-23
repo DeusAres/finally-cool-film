@@ -52,38 +52,40 @@ fn dgemm_no_transpose(a: &[f64], b: &[f64], c: &mut [f64], m: usize, n: usize, k
     }
 }
 
-/// Load the spectra LUT from the .npy file.
+/// Load the spectra LUT, packed by scripts/pack-lut.py.
 /// Shape: (size, size, 81) — maps tc coordinates → 81-wavelength spectra.
 pub fn load_spectra_lut(data_dir: &Path) -> Result<SpectraLut, String> {
     let path = data_dir
         .join("luts")
         .join("spectral_upsampling")
-        .join("irradiance_xy_tc.npy");
+        .join("irradiance_xy_tc.f16p");
 
     let file = crate::vfs::read(&path)
         .map_err(|e| format!("opening spectra LUT {}: {e}", path.display()))?;
-    let reader = std::io::Cursor::new(file);
+    unpack_spectra_lut(&file).ok_or_else(|| format!("spectra LUT {}: bad length {}", path.display(), file.len()))
+}
 
-    let (shape, data) =
-        npy::load_npy_f32(reader).map_err(|e| format!("loading spectra LUT: {e}"))?;
-
-    if shape.len() != 3 || shape[2] != N_WAVELENGTHS {
-        return Err(format!(
-            "spectra LUT shape mismatch: expected (N, N, {N_WAVELENGTHS}), got {shape:?}"
-        ));
+/// Undo scripts/pack-lut.py: the low bytes then the high ones of float16 bits, each minus its prediction from the neighbours
+/// (up + left - up-left, mod 2^16). `None`: not the length of an (N, N, 81) table.
+fn unpack_spectra_lut(bytes: &[u8]) -> Option<SpectraLut> {
+    let n = bytes.len() / 2;
+    let size = ((n / N_WAVELENGTHS) as f64).sqrt().round() as usize;
+    if size == 0 || size * size * N_WAVELENGTHS * 2 != bytes.len() {
+        return None;
     }
-    if shape[0] != shape[1] {
-        return Err(format!(
-            "spectra LUT must be square, got {}x{}",
-            shape[0], shape[1]
-        ));
+    let (lo, hi) = bytes.split_at(n);
+    let mut v: Vec<u16> = lo.iter().zip(hi).map(|(&l, &h)| u16::from_le_bytes([l, h])).collect();
+    let row = size * N_WAVELENGTHS;
+    for k in row..n {
+        v[k] = v[k].wrapping_add(v[k - row]);
     }
-
-    Ok(SpectraLut {
-        size: shape[0],
-        n_wavelengths: shape[2],
-        data,
-    })
+    for r in v.chunks_exact_mut(row) {
+        for k in N_WAVELENGTHS..row {
+            r[k] = r[k].wrapping_add(r[k - N_WAVELENGTHS]);
+        }
+    }
+    let data = v.into_iter().map(|b| half::f16::from_bits(b).to_f32()).collect();
+    Some(SpectraLut { size, n_wavelengths: N_WAVELENGTHS, data })
 }
 
 /// Load the arctic2026alpha02 effective-reflectance LUT.
@@ -386,4 +388,30 @@ fn eval_erf4_bandpass(params: &[f64]) -> Vec<[f64; 3]> {
 #[inline]
 fn erf(x: f64) -> f64 {
     libm::erf(x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A table packed as scripts/pack-lut.py does comes back bit for bit; a wrong length is refused.
+    #[test]
+    fn spectra_lut_unpacks() {
+        let (n, w) = (3usize, N_WAVELENGTHS);
+        let v: Vec<u16> = (0..n * n * w).map(|k| half::f16::from_f32((k * 7919 % 1000) as f32 * 0.016).to_bits()).collect();
+        let at = |i: isize, j: isize, l: usize| if i < 0 || j < 0 { 0 } else { v[(i as usize * n + j as usize) * w + l] };
+        let mut d = Vec::new();
+        for i in 0..n as isize {
+            for j in 0..n as isize {
+                for l in 0..w {
+                    d.push(at(i, j, l).wrapping_sub(at(i - 1, j, l)).wrapping_sub(at(i, j - 1, l)).wrapping_add(at(i - 1, j - 1, l)));
+                }
+            }
+        }
+        let bytes: Vec<u8> = d.iter().map(|x| x.to_le_bytes()[0]).chain(d.iter().map(|x| x.to_le_bytes()[1])).collect();
+        let lut = unpack_spectra_lut(&bytes).unwrap();
+        assert_eq!(lut.size, n);
+        assert!(lut.data.iter().zip(&v).all(|(a, &b)| *a == half::f16::from_bits(b).to_f32()));
+        assert!(unpack_spectra_lut(&bytes[2..]).is_none());
+    }
 }

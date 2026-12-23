@@ -11,7 +11,7 @@ export const PAPER = 'kodak_portra_endura';
 const DATA_FILES = [
   profilePath(FILM_DEFAULT),
   'profiles/kodak_portra_endura.json',
-  'luts/spectral_upsampling/irradiance_xy_tc.npy',
+  'luts/spectral_upsampling/irradiance_xy_tc.f16p',
   'filters/neutral_print_filters.json',
 ];
 // LUT mode for the spectral scan: ~3x faster, max 1/255 off the full spectral path. It acts only on the CPU fallback (no

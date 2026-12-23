@@ -107,8 +107,8 @@ pub fn default_params() -> String {
 #[wasm_bindgen]
 pub struct Engine {
     pipeline: Option<Pipeline>,
-    /// Full params as JSON (defaults + every override applied so far).
-    params: serde_json::Value,
+    /// The construction's params as JSON (defaults + its overrides): what every `update` starts from.
+    base: serde_json::Value,
 }
 
 #[wasm_bindgen]
@@ -126,10 +126,12 @@ impl Engine {
         let print = profile::load_profile_by_name(data_dir, paper)?;
         let pipeline = Pipeline::new_with_spectral(film, print, params, data_dir)
             .map_err(|e| JsError::new(&e))?;
-        Ok(Engine { pipeline: Some(pipeline), params: base })
+        Ok(Engine { pipeline: Some(pipeline), base })
     }
 
-    /// Merge render-time overrides (print exposure, contrast morph, grain,
+    /// Set the render-time params: the construction's with `overrides_json` on top. Not on top of the last update's: a key
+    /// this one does not send goes back to the construction's value (until 6.7 it stayed: a scanner's keys leaked into the
+    /// next one, so the app built a new engine at each switch). Overrides (print exposure, contrast morph, grain,
     /// halation, scanner…) without re-running calibration. Calibration inputs
     /// (enlarger filters/illuminant, camera EV, `rgb_to_raw_method`, `input_gamut_compress`,
     /// `development_time`, `normalize_print_exposure`, print exposure compensation,
@@ -137,12 +139,11 @@ impl Engine {
     /// ignores them silently.
     pub fn update(&mut self, overrides_json: &str) -> Result<(), JsError> {
         let overrides: serde_json::Value = serde_json::from_str(overrides_json)?;
-        let mut next = self.params.clone();
+        let mut next = self.base.clone();
         merge(&mut next, overrides);
-        let params: RuntimeParams = serde_json::from_value(next.clone())?;
+        let params: RuntimeParams = serde_json::from_value(next)?;
         let pipeline = self.pipeline.take().expect("pipeline present");
         self.pipeline = Some(pipeline.with_params(params));
-        self.params = next;
         Ok(())
     }
 

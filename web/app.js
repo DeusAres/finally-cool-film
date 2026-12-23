@@ -182,7 +182,7 @@ function renderParamsJson(u, noGrain = false, tileMm = 0, region = null, filmCac
 // The engine's output gamut compression stays off (renderParams). Also at construction: the engine would otherwise build its
 // default compressor's table first (~0.55 s of desktop wasm, once per session), which the first update then drops.
 const NO_GAMUT = { algorithm: 'off' };
-/** Give the engine up (another photo, stock or scanner builds a new one). After a panic it is still borrowed and free() throws:
+/** Give the engine up (another photo or stock builds a new one). After a panic it is still borrowed and free() throws:
  * it is left where it is, a reload clears it. */
 function dropEngine() {
   if (!enginePanicked) engine?.free();
@@ -1049,17 +1049,15 @@ function showScanner(s) {
   $('labRows').hidden = neutralScan();   // the operator's keys of a lab scanner (Frontier, Noritsu)
   $('neutralRows').hidden = !neutralScan();   // Luminosità: the neutral inversion's mid grey
 }
-/** A change of stock or scanner (`change`: sets them): applied once the engine is idle, then a fresh engine, the scanner's
- * measurements of the photo for it, a render. A fresh engine: updates are merged, so the last scanner's keys that this one
- * does not send stayed in (Frontier -> Noritsu kept V4_AUTO's highlight_weight / highlight_max_channel: AutoSetup put a
- * backlit sunset at L* 18 instead of 62); a stock is fixed at construction. */
+/** A change of stock or scanner (`change`: sets them): applied once the engine is idle, then the scanner's measurements of the
+ * photo for it, a render. A scanner keeps the engine (each update is complete, spektrafilm-wasm Engine.update) and so the developed
+ * film: only the scan runs again. A stock is fixed at construction: syncEngine builds its engine. */
 async function switchEngine(change) {
   engineBusy++;   // an export waits for the switch
   try {
     while (rendering || exporting) await sleep(20);   // the engine is shared
     change();
     if (!photo || loadingPhoto) return;   // a photo still loading measures for them in its own runAuto (syncEngine: the stock)
-    dropEngine();
     prepareScanner();
   } finally { engineBusy--; }
   render();

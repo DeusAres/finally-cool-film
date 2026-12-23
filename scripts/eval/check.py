@@ -70,6 +70,8 @@ AREAS = {
     'sliders': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|lens|lens-gpu|hypertone|invert|output|color|sliders)\.js|'
                            r'scripts/eval/areas/sliders\.cjs|eval/check/sliders_baseline\.json)$'),
                 'every slider moves the image its way and by its size (~1 min)'),
+    'switch': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|films|invert|common)\.js|scripts/eval/areas/switch\.cjs)$'),
+               'another scanner or stock on an open photo: the pixels of a fresh page, the film not developed again (~20 s)'),
 }
 
 
@@ -100,6 +102,8 @@ def run_area(name, port, update):
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'geometry.mjs')]
     elif name == 'grain':
         cmd = [py, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'grain.py')] + (['--update'] if update else [])
+    elif name == 'switch':
+        cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'switch.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()]
     else:
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'sliders.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()] + (['--update'] if update else [])
     t0 = time.time()
@@ -304,10 +308,13 @@ def main():
     try:
         time.sleep(1)
         t0 = time.time()
+        # the areas, one after the other, beside the photo cases (6.8: two Chromiums, ~4 GB in all; ~3.5 min instead of ~5)
+        side = ThreadPoolExecutor(1)
+        todo = {n: side.submit(run_area, n, port, a.update) for n in areas}
         with ThreadPoolExecutor(a.jobs) as ex:
             res = dict(zip(cases, ex.map(lambda kv: render(port, kv[1]['photo'], kv[1]['ui'], os.path.join(OUT, kv[0] + '.png'), kv[1].get('query', ''), kv[1].get('export')), cases.items())))
         print(f'renders: {len(cases)} in {time.time() - t0:.0f} s')
-        area_bad = {n: r for n in areas if (r := run_area(n, port, a.update))}
+        area_bad = {n: r for n, f in todo.items() if (r := f.result())}
     finally:
         srv.terminate()
 
