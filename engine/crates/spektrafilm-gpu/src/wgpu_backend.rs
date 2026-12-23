@@ -329,7 +329,7 @@ impl FilmCache {
 /// A frame texture's bytes (`WgpuBackend::alloc_frame_as`: one level, 4 or 8 bytes a pixel).
 #[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
 fn texture_bytes(t: &wgpu::Texture) -> u64 {
-    t.width() as u64 * t.height() as u64 * t.format().block_copy_size(None).unwrap_or(0) as u64
+    t.width() as u64 * t.height() as u64 * pixel_bytes(t.format()) as u64
 }
 
 /// Free a frame texture (on the web dropping it does nothing, see `TrackedCreate`).
@@ -349,19 +349,133 @@ fn destroy_frame(t: wgpu::Texture) {
 ///   PACK_WGSL or a caller-supplied shader with the same bindings (e.g. one
 ///   that also adds procedural grain), with caller params.
 /// `input` and `pack` apply to the next `run_film_chain` only.
-/// Photo texture slots of `WebIo`: 0 the preview, 1 the full-resolution frame (web/app.js).
+/// Photo slots of `WebIo`: PREVIEW a texture, FULL the full-resolution frame of the export and the zoomed tiles
+/// (web/app.js), a `FullFrame`.
 #[cfg(feature = "wgpu-backend")]
 pub const FRAME_SLOTS: usize = 2;
+#[cfg(feature = "wgpu-backend")]
+const PREVIEW: usize = 0;
+
+/// The full-resolution photo: its pixels in plain buffers, whole rows padded to `stride` bytes, of which a tile's input pass
+/// samples a small texture, `WebIo::window`, that holds the part of the frame it reads (`encode_window`).
+///
+/// Until 6.12 it was a texture of the whole frame (80 MB of half floats at 10 MP), made and destroyed by every export. WebKit
+/// keeps a destroyed texture for as long as a bind group that used it waits for the garbage collector (see `alloc_frame_as`);
+/// these buffers are only ever copied from, no bind group holds them, so they should go when destroyed (inferred from the
+/// bug's description, not measured on a device). The window is kept from one export to the next.
+#[cfg(feature = "wgpu-backend")]
+struct FullFrame {
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    stride: u32,
+    /// `chunk_rows` rows each (the last one: what is left).
+    chunks: Vec<wgpu::Buffer>,
+    chunk_rows: u32,
+}
+
+/// A chunk's size at most: under the 256 MB every WebGPU device allows a buffer (maxBufferSize's default). A 48 MP raw cropped
+/// to a quarter is exported from all of its pixels, 390 MB.
+#[cfg(feature = "wgpu-backend")]
+const FULL_CHUNK_BYTES: u32 = 128 << 20;
+
+#[cfg(feature = "wgpu-backend")]
+impl FullFrame {
+    fn new(device: &wgpu::Device, width: u32, height: u32, format: wgpu::TextureFormat) -> Self {
+        // a buffer <-> texture copy takes rows aligned to 256 bytes
+        let stride = (width * pixel_bytes(format)).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let chunk_rows = (FULL_CHUNK_BYTES / stride).min(height);
+        let chunks = (0..height.div_ceil(chunk_rows))
+            .map(|i| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("full_frame"),
+                    size: stride as u64 * chunk_rows.min(height - i * chunk_rows) as u64,
+                    usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            })
+            .collect();
+        Self { width, height, format, stride, chunks, chunk_rows }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn bytes(&self) -> u64 {
+        self.stride as u64 * self.height as u64
+    }
+
+    fn destroy(self) {
+        #[cfg(target_arch = "wasm32")]
+        POOL.with(|p| p.borrow_mut().freed += self.bytes());
+        self.chunks.iter().for_each(|b| b.destroy());
+    }
+
+    /// Rows y0.. until y1 by chunk: (chunk, its first row, y, rows).
+    fn spans(&self, y0: u32, y1: u32) -> impl Iterator<Item = (&wgpu::Buffer, u32, u32, u32)> {
+        let n = self.chunk_rows;
+        self.chunks.iter().enumerate().filter_map(move |(i, b)| {
+            let first = i as u32 * n;
+            let (from, to) = (y0.max(first), y1.min(first + n));
+            (from < to).then(|| (b, first, from, to - from))
+        })
+    }
+
+    /// Write whole rows (tightly packed) from row `y0`.
+    fn write_rows(&self, queue: &wgpu::Queue, bytes: &[u8], y0: u32) {
+        let row = (self.width * pixel_bytes(self.format)) as usize;
+        let rows = ((bytes.len() / row) as u32).min(self.height - y0);
+        for (buf, first, y, n) in self.spans(y0, y0 + rows) {
+            let part = &bytes[(y - y0) as usize * row..][..n as usize * row];
+            let at = (y - first) as u64 * self.stride as u64;
+            if row == self.stride as usize {
+                queue.write_buffer(buf, at, part);
+                continue;
+            }
+            let mut padded = vec![0u8; n as usize * self.stride as usize];
+            for (dst, src) in padded.chunks_exact_mut(self.stride as usize).zip(part.chunks_exact(row)) {
+                dst[..row].copy_from_slice(src);
+            }
+            queue.write_buffer(buf, at, &padded);
+        }
+    }
+
+    /// Copy the frame's pixels from (x, y) on into `window`: as many as it holds, or as the frame has.
+    fn encode_window(&self, encoder: &mut wgpu::CommandEncoder, window: &wgpu::Texture, x: u32, y: u32) {
+        let width = window.width().min(self.width - x);
+        for (buf, first, from, rows) in self.spans(y, self.height.min(y + window.height())) {
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: buf,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: (from - first) as u64 * self.stride as u64 + x as u64 * pixel_bytes(self.format) as u64,
+                        bytes_per_row: Some(self.stride),
+                        rows_per_image: Some(rows),
+                    },
+                },
+                wgpu::TexelCopyTextureInfo { texture: window, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: from - y, z: 0 }, aspect: wgpu::TextureAspect::All },
+                wgpu::Extent3d { width, height: rows, depth_or_array_layers: 1 },
+            );
+        }
+    }
+}
+
+/// Bytes a pixel of a frame's format (Rgba8UnormSrgb 4, Rgba16Float 8).
+#[cfg(feature = "wgpu-backend")]
+fn pixel_bytes(format: wgpu::TextureFormat) -> u32 {
+    format.block_copy_size(None).unwrap_or(0)
+}
 
 #[cfg(feature = "wgpu-backend")]
 #[derive(Default)]
 struct WebIo {
-    /// The photo textures (`FRAME_SLOTS`): the app's preview and its full-resolution frame (zoomed tiles, export), both kept
-    /// so a tile does not replace the preview's upload; `active` is the one the input pass samples (`use_frame`).
-    frames: [Option<wgpu::Texture>; FRAME_SLOTS],
-    /// The preview's texture before a quarter turn, kept for the next turn or photo of that shape (`alloc_frame_as`).
-    turned: Option<wgpu::Texture>,
-    active: usize,
+    /// The photo: the app's preview and its full-resolution frame (zoomed tiles, export), both kept so a tile does not replace
+    /// the preview's upload. The input pass samples the preview, or with `at` the full frame's window from that pixel on
+    /// (`use_frame`, `use_full_window`).
+    preview: Option<wgpu::Texture>,
+    /// The preview's size in its texture, from the top left corner (`square_texture`).
+    preview_size: (u32, u32),
+    full: Option<FullFrame>,
+    window: Option<wgpu::Texture>,
+    at: Option<(u32, u32)>,
     input: Option<InputPass>,
     pack: Option<OutputPass>,
     /// The caller-supplied shaders' pipelines, by source, most recent first (`caller_pipeline`).
@@ -369,8 +483,8 @@ struct WebIo {
     pack_pipes: Vec<(String, wgpu::ComputePipeline)>,
     /// Linear clamp sampler of the input pass (stateless: made once).
     sampler: Option<wgpu::Sampler>,
-    /// Per slot, bumped by every (re)allocation or upload: the frame's content, for the film cache key.
-    frame_gen: [u64; FRAME_SLOTS],
+    /// Bumped by every (re)allocation or upload of the preview: its content, for the film cache key.
+    frame_gen: u64,
     film: FilmCache,
 }
 
@@ -686,7 +800,7 @@ impl WgpuBackend {
     #[cfg(target_arch = "wasm32")]
     pub fn memory(&self) -> (u64, u64) {
         let io = self.io.lock().unwrap();
-        let textures: u64 = io.frames.iter().chain([&io.turned]).flatten().map(texture_bytes).sum();
+        let textures: u64 = [&io.preview, &io.window].into_iter().flatten().map(texture_bytes).sum::<u64>() + io.full.as_ref().map_or(0, FullFrame::bytes);
         let films: u64 = io.film.developed.iter().chain(&io.film.exposed).map(|(_, b)| b.size()).sum();
         let statics: u64 = self.static_bufs.lock().unwrap().values().map(|e| e.buf.size()).sum();
         POOL.with(|p| {
@@ -697,7 +811,10 @@ impl WgpuBackend {
     }
 
     /// Storage buffer holding `bytes`, reused from an earlier frame when the
-    /// contents under `label` are byte-identical (exact comparison).
+    /// contents under `label` are byte-identical (exact comparison), rewritten
+    /// when only they changed (the scanner's LUT, 1.4 MB, changes with every
+    /// photo, turn and scanner slider: a new buffer each time was one more for
+    /// WebKit to hold on to, `alloc_preview`). One content per label a frame.
     fn static_storage(&self, label: &'static str, bytes: &[u8]) -> wgpu::Buffer {
         self.static_storage_by(label, bytes.len(), |old| old == bytes, || bytes.to_vec())
     }
@@ -722,16 +839,18 @@ impl WgpuBackend {
     ) -> wgpu::Buffer {
         use wgpu::util::DeviceExt;
         let mut cache = self.static_bufs.lock().unwrap();
-        if let Some(e) = cache.get(label) {
-            if e.bytes.len() == len && same(&e.bytes) {
-                return e.buf.clone();
+        if let Some(e) = cache.get_mut(label).filter(|e| e.bytes.len() == len) {
+            if !same(&e.bytes) {
+                e.bytes = make();
+                self.queue.write_buffer(&e.buf, 0, &e.bytes);
             }
+            return e.buf.clone();
         }
         let bytes = make();
         let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
             contents: &bytes,
-            usage: wgpu::BufferUsages::STORAGE,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         if let Some(old) = cache.insert(label, StaticBuf { bytes, buf: buf.clone() }) {
             // Buffer drop is a no-op on WebGPU: free the replaced one explicitly.
@@ -743,7 +862,7 @@ impl WgpuBackend {
         buf
     }
 
-    /// New (zeroed) width × height frame texture in `slot`, filled by `set_frame_rows`: 8-bit RGBA, sRGB-encoded (Display P3
+    /// New width × height frame in `slot`, filled by `set_frame_rows`: 8-bit RGBA, sRGB-encoded (Display P3
     /// shares the curve), decoded to linear by the sampler.
     pub fn alloc_frame(&self, slot: usize, width: u32, height: u32) {
         self.alloc_frame_as(slot, width, height, wgpu::TextureFormat::Rgba8UnormSrgb);
@@ -755,41 +874,52 @@ impl WgpuBackend {
         self.alloc_frame_as(slot, width, height, wgpu::TextureFormat::Rgba16Float);
     }
 
-    /// The preview's textures (slot 0) are reused, one per orientation: WebKit keeps a destroyed texture's memory for as long
-    /// as a bind group that used it waits for the JS garbage collector (WebKit bug 326687, fixed in its sources in October
-    /// 2026), and WebGPU cannot free a bind group. A new texture per photo and per turn left ~23 MB behind each time (a
-    /// 2000x1500 half-float frame; the user's iPhone log 2026-12: tab killed at the second turn). One more texture held, at
-    /// most, instead of one lost each time. A reused texture is not zeroed: the app uploads the whole preview before rendering.
     fn alloc_frame_as(&self, slot: usize, width: u32, height: u32, format: wgpu::TextureFormat) {
         let mut io = self.io.lock().unwrap();
-        let io = &mut *io;
-        io.frame_gen[slot] += 1;
-        let is = |t: &wgpu::Texture, w, h| t.width() == w && t.height() == h && t.format() == format;
-        let old = io.frames[slot].take();
-        if slot == 0 {
-            // The films of the old frame are useless (their key holds `frame_gen`), but at the same pixel count the next
-            // render rewrites their buffers (`FilmCache::slot`), ~69 MB not destroyed and created again on a turn.
-            if !old.as_ref().is_some_and(|t| t.width() * t.height() == width * height) {
-                io.film.clear();
-            }
-            let kept = [old, io.turned.take()].into_iter().flatten();
-            for t in kept {
-                if io.frames[0].is_none() && is(&t, width, height) {
-                    io.frames[0] = Some(t);
-                } else if io.turned.is_none() && is(&t, height, width) {
-                    io.turned = Some(t);
-                } else {
-                    destroy_frame(t);
-                }
-            }
-            if io.frames[0].is_some() {
-                return;
-            }
-        } else if let Some(t) = old {
+        if slot == PREVIEW {
+            return self.alloc_preview(&mut io, width, height, format);
+        }
+        if let Some(f) = io.full.take() {
+            f.destroy();
+        }
+        io.full = Some(FullFrame::new(&self.device, width, height, format));
+    }
+
+    /// The preview's texture is kept from photo to photo and turn to turn: WebKit keeps a destroyed texture's memory for as long
+    /// as a bind group that used it waits for the JS garbage collector (WebKit bug 326687, fixed in its sources in October
+    /// 2026), and WebGPU cannot free a bind group. A new texture per photo and per turn left ~23 MB behind each time (a
+    /// 2000x1500 half-float frame; the user's iPhone log 2026-12: tab killed at the second turn). It is not zeroed: the app
+    /// uploads the whole preview before rendering.
+    fn alloc_preview(&self, io: &mut WebIo, width: u32, height: u32, format: wgpu::TextureFormat) {
+        io.frame_gen += 1;
+        // The films of the old frame are useless (their key holds `frame_gen`), but at the same pixel count the next
+        // render rewrites their buffers (`FilmCache::slot`), ~69 MB not destroyed and created again on a turn.
+        if io.preview_size.0 * io.preview_size.1 != width * height {
+            io.film.clear();
+        }
+        io.preview_size = (width, height);
+        self.square_texture(&mut io.preview, "frame", width.max(height), format);
+    }
+
+    /// The square texture `slot` with room for `long` px a side: the one there, or a new one when it is too small or of another
+    /// format. Its side is a power of two, so one texture takes a frame in both orientations (it was one per orientation until
+    /// 6.12) and the input shader's division by the side is exact in f32: a photo's pixel lands on the same sampling position
+    /// whatever texture holds it (web/lib/lens-gpu.js `at`). With sides of any size up to 0.07 % of an export's values changed
+    /// (the grain amplifies the last bit).
+    fn square_texture(&self, slot: &mut Option<wgpu::Texture>, label: &str, long: u32, format: wgpu::TextureFormat) {
+        if slot.as_ref().is_some_and(|t| t.width() >= long && t.format() == format) {
+            return;
+        }
+        if let Some(t) = slot.take() {
             destroy_frame(t);
         }
-        io.frames[slot] = Some(self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("frame"),
+        let side = long.next_power_of_two();
+        *slot = Some(self.frame_texture(label, side, side, format));
+    }
+
+    fn frame_texture(&self, label: &str, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -797,21 +927,38 @@ impl WgpuBackend {
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
-        }));
+        })
     }
 
-    /// Free `slot`'s texture (the full frame when it is no longer shown).
+    /// Free `slot`'s frame (the full one when it is no longer shown; its window stays for the next).
     pub fn free_frame(&self, slot: usize) {
         let mut io = self.io.lock().unwrap();
-        if let Some(t) = io.frames[slot].take() {
-            destroy_frame(t);
+        if slot == PREVIEW {
+            io.frame_gen += 1;
+            if let Some(t) = io.preview.take() {
+                destroy_frame(t);
+            }
+        } else if let Some(f) = io.full.take() {
+            f.destroy();
         }
-        io.frame_gen[slot] += 1;
     }
 
-    /// The slot the next input passes sample.
-    pub fn use_frame(&self, slot: usize) {
-        self.io.lock().unwrap().active = slot;
+    /// The next input passes sample the preview.
+    pub fn use_frame(&self) {
+        self.io.lock().unwrap().at = None;
+    }
+
+    /// The next input passes sample the part of the full frame from (x, y) on, `side` px a side (less at the frame's end), as a
+    /// texture of that. False (and nothing changed) when there is no full frame or (x, y) is not in it.
+    pub fn use_full_window(&self, x: u32, y: u32, side: u32) -> bool {
+        let mut io = self.io.lock().unwrap();
+        let io = &mut *io;
+        let Some(f) = io.full.as_ref().filter(|f| x < f.width && y < f.height) else {
+            return false;
+        };
+        self.square_texture(&mut io.window, "full_window", side, f.format);
+        io.at = Some((x, y));
+        true
     }
 
     /// Write whole rows of `slot`'s frame from row `y0` on (as many as `rgba`
@@ -827,20 +974,25 @@ impl WgpuBackend {
 
     fn write_frame_rows(&self, slot: usize, bytes: &[u8], px_bytes: u32, y0: u32) {
         let mut io = self.io.lock().unwrap();
-        io.frame_gen[slot] += 1;
-        // No texture: the slot was freed while a decode still streamed into it (the app stops that decode); nothing to write.
-        let Some(tex) = io.frames[slot].as_ref() else { return };
-        let width = tex.width();
-        let rows = (bytes.len() / (width * px_bytes) as usize) as u32;
-        if rows == 0 {
-            return;
+        // No frame: the slot was freed while a decode still streamed into it (the app stops that decode); nothing to write.
+        if slot != PREVIEW {
+            let Some(f) = io.full.as_ref() else { return };
+            f.write_rows(&self.queue, bytes, y0);
+        } else {
+            io.frame_gen += 1;
+            let width = io.preview_size.0;
+            let Some(tex) = io.preview.as_ref() else { return };
+            let rows = (bytes.len() / (width * px_bytes) as usize) as u32;
+            if rows == 0 {
+                return;
+            }
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All },
+                &bytes[..(rows * width * px_bytes) as usize],
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * px_bytes), rows_per_image: Some(rows) },
+                wgpu::Extent3d { width, height: rows, depth_or_array_layers: 1 },
+            );
         }
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All },
-            &bytes[..(rows * width * px_bytes) as usize],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * px_bytes), rows_per_image: Some(rows) },
-            wgpu::Extent3d { width, height: rows, depth_or_array_layers: 1 },
-        );
         // Flush per strip: several queued writes to the same texture lost strip 0 on some drivers.
         self.queue.submit(std::iter::empty());
     }
@@ -882,7 +1034,12 @@ impl WgpuBackend {
             }));
         }
         let sampler = io.sampler.as_ref().unwrap();
-        let frame = io.frames[io.active].as_ref().expect("alloc_frame before an input pass");
+        let frame = match (io.at, io.full.as_ref()) {
+            (None, _) => io.preview.as_ref(),
+            (Some((x, y)), Some(full)) => io.window.as_ref().inspect(|t| full.encode_window(encoder, t, x, y)),
+            (Some(_), None) => None,
+        }
+        .expect("alloc_frame before an input pass");
         let view = frame.create_view(&Default::default());
         let uni = self.device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
             label: Some("input_uniform"),
@@ -907,22 +1064,27 @@ impl WgpuBackend {
         pass.dispatch_workgroups(w.div_ceil(16), h.div_ceil(16), 1);
     }
 
-    /// Encode the RGBA8 pack of `src` (n pixels); returns the packed buffer.
-    fn encode_pack_pass(&self, encoder: &mut wgpu::CommandEncoder, req: &OutputPass, src: &wgpu::Buffer, n: u32) -> wgpu::Buffer {
+    /// The size of the chain's full-frame buffers for a width × height render (H*W*3 f32), at least what a smooth field keeps in
+    /// one of them: two copies of the frame shrunk 2x (`build_smooth_field`), more than the frame itself only for a frame a few
+    /// pixels wide.
+    fn chain_buf_bytes(&self, width: u32, height: u32) -> u64 {
+        let half = width.div_ceil(2) as u64 * height.div_ceil(2) as u64 * 12;
+        (width as u64 * height as u64 * 12).max(self.binding_offset(half) + half)
+    }
+
+    /// `bytes` rounded up to an offset a storage binding may start at.
+    fn binding_offset(&self, bytes: u64) -> u64 {
+        bytes.next_multiple_of(self.device.limits().min_storage_buffer_offset_alignment as u64)
+    }
+
+    /// Encode the RGBA8 pack of `src` (n pixels) into the first n words of `dst`.
+    fn encode_pack_pass(&self, encoder: &mut wgpu::CommandEncoder, req: &OutputPass, src: &wgpu::Buffer, dst: &wgpu::Buffer, n: u32) {
         let mut io = self.io.lock().unwrap();
         let wgsl = req.wgsl.as_deref().unwrap_or(PACK_WGSL);
         let pipe = caller_pipeline(&self.device, &mut io.pack_pipes, wgsl, "pack_rgba8");
         let groups = n.div_ceil(256);
         let gx = groups.min(65535);
         let gy = groups.div_ceil(gx);
-        // Every pixel of `dst` is written by the pack pass. COPY_DST: poolable
-        // (`TrackedCreate`); without it a new one was created every frame.
-        let dst = self.device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
-            label: Some("packed"),
-            size: n as u64 * 4,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let mut params = vec![n as f32, (gx * 256) as f32, 0.0, 0.0];
         params.extend_from_slice(&req.params);
         let dims = self.device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
@@ -943,8 +1105,6 @@ impl WgpuBackend {
         pass.set_pipeline(&pipe);
         pass.set_bind_group(0, &bg, &[]);
         pass.dispatch_workgroups(gx, gy, 1);
-        drop(pass);
-        dst
     }
 
     /// Await a packed (`set_output_pack`) readback and hand `out` the mapped
@@ -1589,12 +1749,16 @@ impl WgpuBackend {
         let img_bytes = n_pixels as usize * 3 * 4;
         pool_batching(true);
 
-        // Ping-pong image buffers (each holds H*W*3 f32 values).
+        // The chain's full-frame buffers (each holds H*W*3 f32 values): the ping-pong pair buf_a / buf_b and one scratch, buf_c.
+        // Every stage works in these three, whatever it needs beyond its input: it writes a scratch whole before it reads it and
+        // leaves nothing there for a later stage. Until 6.12 each stage had its own (halation three, the smooth fields' six shrunk
+        // copies, the packed output, in the export the grain, with Hyper Sharpness two more): 258 MB of frame buffers at the
+        // 2000x1500 preview against 120 with the readback (measured 2026-12-23), though no two stages run at the same time.
         let make_img_buf = |label: &str| {
             // Fully written (input pass / front pass / upload) before any read.
             self.device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
                 label: Some(label),
-                size: img_bytes as u64,
+                size: self.chain_buf_bytes(image.width, image.height),
                 usage: wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::COPY_DST
                     | wgpu::BufferUsages::COPY_SRC,
@@ -1621,11 +1785,11 @@ impl WgpuBackend {
         let film_keys = match (p.film_key, input_req.as_ref()) {
             (Some(keys), Some(req)) if p.scan_film => {
                 let io = self.io.lock().unwrap();
-                io.frames[io.active].as_ref().map(|_| {
+                io.preview.as_ref().filter(|_| io.at.is_none()).map(|_| {
                     use std::hash::{Hash, Hasher};
                     let key = |k: u64| {
                         let mut h = std::collections::hash_map::DefaultHasher::new();
-                        (k, io.active, io.frame_gen[io.active], image.width, image.height, &req.wgsl).hash(&mut h);
+                        (k, io.frame_gen, image.width, image.height, &req.wgsl).hash(&mut h);
                         req.uniform.iter().chain(&req.gain_lut).for_each(|v| v.to_bits().hash(&mut h));
                         h.finish()
                     };
@@ -1656,14 +1820,14 @@ impl WgpuBackend {
         } else if mappable {
             let buf = self.device.create_buffer_t(&wgpu::BufferDescriptor {
                 label: Some("img_a"),
-                size: img_bytes as u64,
+                size: self.chain_buf_bytes(image.width, image.height),
                 usage: wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::COPY_DST
                     | wgpu::BufferUsages::COPY_SRC
                     | wgpu::BufferUsages::MAP_WRITE,
                 mapped_at_creation: true,
             });
-            buf.used_slice()
+            buf.slice(..img_bytes as u64)
                 .get_mapped_range_mut()
                 .copy_from_slice(bytemuck::cast_slice(&input_f32));
             buf.unmap();
@@ -1692,6 +1856,8 @@ impl WgpuBackend {
                 mapped_at_creation: false,
             })
         };
+
+        let buf_c = make_img_buf("img_c");
 
         // Static (LUT) buffers — uploaded once.
         let mk_storage = |label: &'static str, bytes: &[u8]| self.static_storage(label, bytes);
@@ -2272,10 +2438,8 @@ impl WgpuBackend {
         });
 
         // ── Halation auxiliary buffers + bind groups (only if active) ────
-        // Allocated up-front so they live for the encoder. The two ping-pong
-        // buffers `buf_a` / `buf_b` are reused as blur input/mid; the new
-        // `buf_c` and `buf_d` hold the scatter outputs and the halation
-        // accumulator. None of this is touched when `p.halation` is `None`.
+        // In place on buf_b, with buf_a (the RGB input, spent) and buf_c as scratch. None of this is touched when `p.halation` is
+        // `None`.
         let halation_state = p.halation.as_ref().filter(|_| !skip_exposure).map(|hp| {
             build_halation_state(
                 &self.device,
@@ -2284,6 +2448,7 @@ impl WgpuBackend {
                 image.height,
                 &buf_a,
                 &buf_b,
+                &buf_c,
                 self,
             )
         });
@@ -2304,9 +2469,8 @@ impl WgpuBackend {
 
         // ── Unsharp mask state ───────────────────────────────────────────
         // Last pass before readback. Blurs buf_b → buf_c (via buf_a mid),
-        // then combines: buf_b_out = (1+amount)*buf_b - amount*buf_c.
-        // Since the combine writes back to buf_b in-place we need to
-        // route via a temporary buffer to satisfy wgpu aliasing rules.
+        // then combines: buf_a = (1+amount)*buf_b - amount*buf_c, copied
+        // back to buf_b (wgpu aliasing rules: not in place).
         let unsharp_state = p.unsharp.as_ref().map(|up| {
             build_unsharp_state(
                 &self.device,
@@ -2315,6 +2479,7 @@ impl WgpuBackend {
                 image.height,
                 &buf_a,
                 &buf_b,
+                &buf_c,
                 self,
             )
         });
@@ -2349,7 +2514,7 @@ impl WgpuBackend {
         // The scanner's optics on the density in buf_a just before the scan (after the film cache's copy: the machine is not the
         // film's); buf_b is free there.
         let scanner_optics_state = p.scanner_optics_px.map(|sigma| {
-            build_simple_blur_state(&self.device, sigma, image.width, image.height, &buf_a, &buf_b, "scanner_optics", self)
+            build_simple_blur_state(&self.device, sigma, image.width, image.height, &buf_a, &buf_b, &buf_c, "scanner_optics", self)
         });
 
         let scanner_lens_blur_state = p.scanner_lens_blur_px.and_then(|sigma| {
@@ -2361,6 +2526,7 @@ impl WgpuBackend {
                     image.height,
                     &buf_b,
                     &buf_a,
+                    &buf_c,
                     "scanner_lens",
                     self,
                 )
@@ -2380,15 +2546,15 @@ impl WgpuBackend {
                 image.height,
                 &buf_a,
                 &buf_b,
+                &buf_c,
                 self,
             )
         });
 
         // ── DIR couplers state ────────────────────────────────────────────
         // Allocated lazily when the DIR stage is active. Reads buf_a (density_cmy from the film density curve), subtracts
-        // the correction's diffusion from buf_b (log_raw) and re-interpolates `density_curves_0` back into buf_a. Its one
-        // full-frame scratch (the correction) is halation's spent one when halation is active
-        // (`HalationState::spent_scratch`), else its own; buf_a is reused as blur scratch once the matmul has read it.
+        // the correction's diffusion from buf_b (log_raw) and re-interpolates `density_curves_0` back into buf_a. The
+        // correction is in buf_c; buf_a is reused as blur scratch once the matmul has read it.
         let dir_state = p.dir_couplers.as_ref().filter(|_| !skip_exposure).map(|dp| {
             build_dir_state(
                 &self.device,
@@ -2397,7 +2563,7 @@ impl WgpuBackend {
                 image.height,
                 &buf_a,
                 &buf_b,
-                halation_state.as_ref().map(HalationState::spent_scratch),
+                &buf_c,
                 self,
             )
         });
@@ -2461,9 +2627,8 @@ impl WgpuBackend {
         if let Some(ds) = diffusion_state.as_ref() {
             ds.encode_passes(&mut encoder, &buf_b);
         }
-        // 1b. Halation in-place on buf_b. Uses buf_a as blur scratch (the
-        //     input RGB image is no longer needed), buf_c / buf_d for the
-        //     scatter outputs and halation accumulator.
+        // 1b. Halation in-place on buf_b. Uses buf_a (the input RGB image
+        //     is no longer needed) and buf_c as scratch.
         if let Some(hs) = halation_state.as_ref() {
             let wg_xy = (image.width.div_ceil(16), image.height.div_ceil(16));
             hs.encode_passes(&mut encoder, n_pixels, workgroup_size, wg_xy);
@@ -2530,7 +2695,7 @@ impl WgpuBackend {
         }
         // 5b. The scanner's optics (scan_film only).
         if let Some(bs) = scanner_optics_state.as_ref() {
-            bs.encode_passes(&mut encoder, (image.width.div_ceil(16), image.height.div_ceil(16)), &buf_a);
+            bs.encode_passes(&mut encoder, (image.width.div_ceil(16), image.height.div_ceil(16)), &buf_c, &buf_a);
         }
         // 6. Scan spectral: buf_a → buf_b (final rgb, clamped, NOT sRGB-encoded)
         if let (Some(pipe), Some(bg)) = (scan_lut_pipe.as_ref(), bg_scan_lut.as_ref()) {
@@ -2551,7 +2716,7 @@ impl WgpuBackend {
         // 6d. Scanner lens blur — after glare/gamut, before unsharp.
         if let Some(bs) = scanner_lens_blur_state.as_ref() {
             let wg_xy = (image.width.div_ceil(16), image.height.div_ceil(16));
-            bs.encode_passes(&mut encoder, wg_xy, &buf_b);
+            bs.encode_passes(&mut encoder, wg_xy, &buf_c, &buf_b);
         }
         // 6d. Unsharp mask — last in-flight pass. Writes the final image
         //     back to buf_b so the readback path below is unchanged.
@@ -2562,6 +2727,7 @@ impl WgpuBackend {
                 n_pixels,
                 workgroup_size,
                 wg_xy,
+                &buf_a,
                 &buf_b,
                 img_bytes as u64,
             );
@@ -2576,9 +2742,15 @@ impl WgpuBackend {
         // Zero-copy path: when buf_b is mappable, skip the blit and map it
         // directly below. Otherwise stage it into the MAP_READ readback buffer.
         // With an output pack, the packed RGBA8 is what gets staged.
-        let packed = pack_req.as_ref().map(|req| self.encode_pack_pass(&mut encoder, req, &buf_b, n_pixels));
+        // Packed into buf_a, whose density the scan has read.
+        let staged = if let Some(req) = pack_req.as_ref() {
+            self.encode_pack_pass(&mut encoder, req, &buf_b, &buf_a, n_pixels);
+            &buf_a
+        } else {
+            &buf_b
+        };
         if let Some(rb) = readback.as_ref() {
-            encoder.copy_buffer_to_buffer(packed.as_ref().unwrap_or(&buf_b), 0, rb, 0, readback_bytes);
+            encoder.copy_buffer_to_buffer(staged, 0, rb, 0, readback_bytes);
         }
         // Everything since function entry: CPU-side param prep, buffer
         // creation/uploads, and command encoding.
@@ -3103,8 +3275,9 @@ impl ComputeBackend for WgpuBackend {
 /// Pre-built halation passes — owns the kernel, params and scratch buffers and the bind groups so they live long enough for
 /// the encoder. The CPU equivalent is `spektrafilm_model::diffusion::apply_halation_um`. All passes work on the resident
 /// image (`buf_b`, the raw exposure), in place:
-/// - scatter (when its blurs are wider than IDENTITY_BLUR_SIGMA): core and tail blurs into two scratch buffers, mixed back;
-/// - halation: the thresholded light (`buf_e`) blurred once per bounce and added onto buf_b at a_tot[c] x the bounce's
+/// - scatter (when its blurs are wider than IDENTITY_BLUR_SIGMA): the core blur into `buf_c`, then the tail blur mixed with it
+///   back into buf_b as its vertical pass goes (scatter_mix_v.wgsl);
+/// - halation: the thresholded light (in `buf_c` too) blurred once per bounce and added onto buf_b at a_tot[c] x the bounce's
 ///   decay weight (a `SmoothField`: on a shrunk copy when the bounces are wide, as at the 2000 px preview), then the
 ///   optional renormalisation. The CPU accumulates the bounces and adds them once: the same sum, in another order.
 #[cfg(feature = "wgpu-backend")]
@@ -3112,19 +3285,16 @@ struct HalationState {
     scatter: Option<ScatterJobs>,
     /// The bounces: threshold, the blurs added onto buf_b, the renormalisation. None without bounces.
     bounces: Option<(DispatchJob, SmoothField, Option<DispatchJob>)>,
-    /// The thresholded light: a full-frame scratch, spent once the bounces are added (`spent_scratch`).
-    buf_e: wgpu::Buffer,
     blur_pipe_h: CachedPipelineRef,
     blur_pipe_v: CachedPipelineRef,
 }
 
-/// The halation scatter: core blur → `_buf_c`, tail blur → `_buf_d`, then the mix into buf_b.
+/// The halation scatter: the core blur → buf_c; the tail blur, whose vertical pass (`mix_pipe`) mixes it with the core → buf_b.
 #[cfg(feature = "wgpu-backend")]
 struct ScatterJobs {
-    blurs: [BlurJob; 2],
-    mix: DispatchJob,
-    _buf_c: wgpu::Buffer,
-    _buf_d: wgpu::Buffer,
+    narrow: BlurJob,
+    wide: BlurJob,
+    mix_pipe: CachedPipelineRef,
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -3150,22 +3320,11 @@ fn build_halation_state(
     height: u32,
     buf_a: &wgpu::Buffer,
     buf_b: &wgpu::Buffer,
+    buf_c: &wgpu::Buffer,
     backend: &WgpuBackend,
 ) -> HalationState {
     let n_pixels = (width as usize) * (height as usize);
-    let img_bytes = (n_pixels * 3 * 4) as u64;
 
-    // Each is written whole before it is read (a blur's V pass, the threshold), so none needs zeroing.
-    let mk_buf = |label: &str| {
-        device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size: img_bytes,
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        })
-    };
     let uniform = |label: &str, bytes: &[u8]| {
         device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
@@ -3197,8 +3356,10 @@ fn build_halation_state(
         blur_layout,
     );
 
-    // A single H/V blur job from source → output, using buf_a (the freed RGB input) as the H pass's output.
-    let make_blur_job = |sigma: f32, src: &wgpu::Buffer, out: &wgpu::Buffer, label: &str| -> BlurJob {
+    let w = hp.scatter_wide;
+    // An H/V blur job of buf_b, using buf_a (the freed RGB input) as the H pass's output; the V pass is `pipe_v` on `outs`: its
+    // output, after the core blur when it mixes with it. `wide` (the mix's weights) is read by that one only.
+    let make_blur_job = |sigma: f32, pipe_v: &CachedPipelineRef, outs: &[&wgpu::Buffer], label: &str| -> BlurJob {
         let sigma = sigma.max(0.01);
         let radius = fir_blur_radius(sigma);
         let two_sigma_sq = 2.0 * (sigma as f64) * (sigma as f64);
@@ -3217,59 +3378,42 @@ fn build_halation_state(
             height: u32,
             radius: u32,
             _pad: u32,
+            wide: [f32; 4],
         }
         let params_buf = uniform(
             &format!("halation_blur_params_{label}"),
-            bytemuck::bytes_of(&BlurParams { width, height, radius, _pad: 0 }),
+            bytemuck::bytes_of(&BlurParams { width, height, radius, _pad: 0, wide: [w[0], w[1], w[2], 0.0] }),
         );
-        let bg_h = bind(&format!("halation_blur_h_{label}"), &blur_pipe_h, &[&params_buf, src, &kernel_buf, buf_a]);
-        let bg_v = bind(&format!("halation_blur_v_{label}"), &blur_pipe_v, &[&params_buf, buf_a, &kernel_buf, out]);
+        let bg_h = bind(&format!("halation_blur_h_{label}"), &blur_pipe_h, &[&params_buf, buf_b, &kernel_buf, buf_a]);
+        let bg_v = bind(&format!("halation_blur_v_{label}"), pipe_v, &[&[&params_buf, buf_a, &kernel_buf], outs].concat());
         BlurJob { _kernel_buf: kernel_buf, _params_buf: params_buf, bg_h, bg_v }
     };
 
     // ── Scatter: result = (1-w)*narrow + w*wide per channel; skipped when the wide blur leaves the image as it is.
     let scatter = (!blur_is_identity(hp.scatter_px[1])).then(|| {
-        let (buf_c, buf_d) = (mk_buf("halation_c"), mk_buf("halation_d"));
-        let blurs = [
-            make_blur_job(hp.scatter_px[0], buf_b, &buf_c, "scatter_narrow"),
-            make_blur_job(hp.scatter_px[1], buf_b, &buf_d, "scatter_wide"),
-        ];
-        let pipeline = backend.cached_pipeline(
-            include_str!("../../spektrafilm-shaders/wgsl/scatter_mix.wgsl"),
+        let mix_pipe = backend.cached_pipeline(
+            include_str!("../../spektrafilm-shaders/wgsl/scatter_mix_v.wgsl"),
             &[
                 wgpu::BufferBindingType::Uniform,
+                wgpu::BufferBindingType::Storage { read_only: true },
                 wgpu::BufferBindingType::Storage { read_only: true },
                 wgpu::BufferBindingType::Storage { read_only: true },
                 wgpu::BufferBindingType::Storage { read_only: false },
             ],
         );
-        #[repr(C)]
-        #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-        struct ScatterMixParams {
-            n_pixels: u32,
-            _pad: [u32; 3],
-            wide: [f32; 4],
+        ScatterJobs {
+            narrow: make_blur_job(hp.scatter_px[0], &blur_pipe_v, &[buf_c], "scatter_narrow"),
+            wide: make_blur_job(hp.scatter_px[1], &mix_pipe, &[buf_c, buf_b], "scatter_wide"),
+            mix_pipe,
         }
-        let w = hp.scatter_wide;
-        let params = uniform(
-            "halation_scatter_mix_params",
-            bytemuck::bytes_of(&ScatterMixParams {
-                n_pixels: n_pixels as u32,
-                _pad: [0; 3],
-                wide: [w[0], w[1], w[2], 0.0],
-            }),
-        );
-        let bg = bind("halation_scatter_mix_bg", &pipeline, &[&params, &buf_c, &buf_d, buf_b]);
-        ScatterJobs { blurs, mix: DispatchJob { _params_buf: params, pipeline, bg }, _buf_c: buf_c, _buf_d: buf_d }
     });
 
     // ── Halation bounces: bounce k blurs the thresholded light at σ_k = σ_1·√(k+1), weighted by the normalised decay.
-    let buf_e = mk_buf("halation_e");
     let n = hp.halation_n_bounces as usize;
     let decay: Vec<f32> = (0..n).map(|k| hp.halation_bounce_decay.powi(k as i32)).collect();
     let decay_sum: f32 = decay.iter().sum();
     let bounces = (n > 0 && hp.halation_a_tot != [0.0; 3]).then(|| {
-        // Threshold pass: buf_b → buf_e, src = E * smoothstep(lo, hi, E). Only this light feeds the halation blurs (CPU:
+        // Threshold pass: buf_b → buf_c, src = E * smoothstep(lo, hi, E). Only this light feeds the halation blurs (CPU:
         // `halation_source`).
         let thr_pipe = backend.cached_pipeline(
             include_str!("../../spektrafilm-shaders/wgsl/halation_threshold.wgsl"),
@@ -3291,7 +3435,7 @@ fn build_halation_state(
             "halation_threshold_params",
             bytemuck::bytes_of(&ThresholdParams { n_pixels: n_pixels as u32, _pad: [0; 3], bounds: [thr_lo, thr_hi, 0.0, 0.0] }),
         );
-        let thr_bg = bind("halation_threshold_bg", &thr_pipe, &[&thr_params, buf_b, &buf_e]);
+        let thr_bg = bind("halation_threshold_bg", &thr_pipe, &[&thr_params, buf_b, buf_c]);
         let threshold = DispatchJob { _params_buf: thr_params, pipeline: thr_pipe, bg: thr_bg };
 
         // result[c] += a_tot[c] · Σ_k w_k · G(σ_k) ∗ src: per channel, because halation_strength varies dramatically across
@@ -3300,7 +3444,7 @@ fn build_halation_state(
         let comps: Vec<(f32, [f32; 3])> = (0..n)
             .map(|k| (hp.halation_first_sigma_px * ((k as f32) + 1.0).sqrt(), hp.halation_a_tot.map(|a| a * w(k))))
             .collect();
-        let field = build_smooth_field(device, backend, "halation", &comps, &buf_e, buf_a, buf_b, width, height);
+        let field = build_smooth_field(device, backend, "halation", &comps, buf_c, buf_a, buf_b, width, height);
 
         // Per-channel renormalize: `result[c] /= 1 + a_tot[c]`, with the pre-computed inverse factor in `inv_factor.xyz`.
         let renormalize = hp.halation_renormalize.then(|| {
@@ -3334,17 +3478,11 @@ fn build_halation_state(
         (threshold, field, renormalize)
     });
 
-    HalationState { scatter, bounces, buf_e, blur_pipe_h, blur_pipe_v }
+    HalationState { scatter, bounces, blur_pipe_h, blur_pipe_v }
 }
 
 #[cfg(feature = "wgpu-backend")]
 impl HalationState {
-    /// Its thresholded-light buffer. Halation runs on the raw exposure, first in the chain, and leaves its result in buf_b:
-    /// a later stage of the same frame may write it (DIR does, saving a full-frame buffer).
-    fn spent_scratch(&self) -> &wgpu::Buffer {
-        &self.buf_e
-    }
-
     fn encode_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -3352,8 +3490,8 @@ impl HalationState {
         workgroup_size: u32,
         wg_xy: (u32, u32),
     ) {
-        let dispatch_blur = |enc: &mut wgpu::CommandEncoder, job: &BlurJob| {
-            for (pipe, bg) in [(&self.blur_pipe_h, &job.bg_h), (&self.blur_pipe_v, &job.bg_v)] {
+        let dispatch_blur = |enc: &mut wgpu::CommandEncoder, job: &BlurJob, pipe_v: &CachedPipelineRef| {
+            for (pipe, bg) in [(&self.blur_pipe_h, &job.bg_h), (pipe_v, &job.bg_v)] {
                 let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("halation_blur"),
                     timestamp_writes: None,
@@ -3374,10 +3512,8 @@ impl HalationState {
         };
 
         if let Some(s) = &self.scatter {
-            for j in &s.blurs {
-                dispatch_blur(encoder, j);
-            }
-            dispatch_linear(encoder, &s.mix);
+            dispatch_blur(encoder, &s.narrow, &self.blur_pipe_v);
+            dispatch_blur(encoder, &s.wide, &s.mix_pipe);
         }
         if let Some((threshold, field, renormalize)) = &self.bounces {
             dispatch_linear(encoder, threshold);
@@ -3882,20 +4018,22 @@ impl DiffusionState {
 /// is all low-frequency (the halation bounces, the DIR tail): blurred on a copy shrunk `factor` times (`smooth_factor` of
 /// the narrowest σ, each σ narrowed by `shrunk_sigma`), accumulated there and upsampled back onto `dst` in one pass; at
 /// factor 1 (a narrow σ, e.g. the reduced preview's halation) each blur adds straight into `dst` at full size.
+/// The shrunk copies live in `mid` (the copy, then its accumulator after it) and, once it has been shrunk, in `src`: both are
+/// spent afterwards.
 #[cfg(feature = "wgpu-backend")]
 struct SmoothField {
     small_w: u32,
     small_h: u32,
-    /// Shrunk: the downsample, its accumulator (cleared each frame) and the upsample-add. None at factor 1.
-    shrink: Option<(GridJob, wgpu::Buffer, GridJob)>,
+    /// Shrunk: the downsample, its accumulator (cleared each frame: buffer, offset, bytes) and the upsample-add. None at factor 1.
+    shrink: Option<(GridJob, (wgpu::Buffer, u64, u64), GridJob)>,
     blurs: Vec<BlurJob>,
     blur_pipe_h: CachedPipelineRef,
     blur_pipe_v: CachedPipelineRef,
     _owned: Vec<wgpu::Buffer>,
 }
 
-/// `comps`: (σ px at full size, per-channel scale) of each blur. `mid`: a full-size scratch (the H pass's output at factor
-/// 1; unused otherwise). `label`: the pooled buffers' role prefix.
+/// `comps`: (σ px at full size, per-channel scale) of each blur. `mid`: a full-size scratch of `chain_buf_bytes` (the H pass's
+/// output at factor 1, two shrunk images otherwise).
 #[cfg(feature = "wgpu-backend")]
 #[allow(clippy::too_many_arguments)]
 fn build_smooth_field(
@@ -3911,31 +4049,27 @@ fn build_smooth_field(
 ) -> SmoothField {
     let (blur_pipe_h, blur_pipe_v) = blur_add_pipes(backend);
     let f = smooth_factor(comps.iter().map(|c| c.0).fold(f32::INFINITY, f32::min));
-    let blur = |sigma: f32, scale: [f32; 3], src: &wgpu::Buffer, mid: &wgpu::Buffer, dst: &wgpu::Buffer, w: u32, h: u32| {
+    let blur = |sigma: f32, scale: [f32; 3], src: wgpu::BindingResource<'_>, mid: wgpu::BindingResource<'_>, dst: wgpu::BindingResource<'_>, w: u32, h: u32| {
         let s = shrunk_sigma(sigma, f);
         blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, scale, src, mid, dst, w, h)
     };
     if f == 1 {
-        let blurs = comps.iter().map(|&(s, k)| blur(s, k, src, mid, dst, width, height)).collect();
+        let blurs = comps.iter().map(|&(s, k)| blur(s, k, src.used_binding(), mid.used_binding(), dst.used_binding(), width, height)).collect();
         return SmoothField { small_w: width, small_h: height, shrink: None, blurs, blur_pipe_h, blur_pipe_v, _owned: Vec::new() };
     }
     let (small_w, small_h) = (width.div_ceil(f), height.div_ceil(f));
-    let small = |role: &str| {
-        // written whole before any read: the downsample, the H pass, the clear at the head of `encode_passes`
-        device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
-            label: Some(&format!("{label}_{role}")),
-            size: (small_w * small_h * 3 * 4) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        })
-    };
-    let (small_in, small_mid, small_acc) = (small("small_in"), small("small_mid"), small("small_acc"));
+    let bytes = small_w as u64 * small_h as u64 * 12;
+    let acc_at = backend.binding_offset(bytes);
+    let part = |buffer, offset| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer, offset, size: wgpu::BufferSize::new(bytes) });
+    // A dispatch may not read and write the same buffer, even at different places: each step goes from one of the two to the other
+    // (src → mid, the H pass mid → src, the V pass src → mid, the upsample mid → dst).
+    let (small_in, small_mid, small_acc) = (part(mid, 0), part(src, 0), part(mid, acc_at));
     let grid_layout = &[
         wgpu::BufferBindingType::Uniform,
         wgpu::BufferBindingType::Storage { read_only: true },
         wgpu::BufferBindingType::Storage { read_only: false },
     ];
-    let grid = |shader: &'static str, params: &[u8], input: &wgpu::Buffer, output: &wgpu::Buffer, out_w: u32, out_h: u32| {
+    let grid = |shader: &'static str, params: &[u8], input: wgpu::BindingResource<'_>, output: wgpu::BindingResource<'_>, out_w: u32, out_h: u32| {
         let pipeline = backend.cached_pipeline(shader, grid_layout);
         let pb = device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
@@ -3947,8 +4081,8 @@ fn build_smooth_field(
             layout: &pipeline.layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: pb.used_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: input.used_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: output.used_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: input },
+                wgpu::BindGroupEntry { binding: 2, resource: output },
             ],
         });
         (GridJob { pipeline, bg, out_w, out_h }, pb)
@@ -3956,28 +4090,28 @@ fn build_smooth_field(
     let (down, down_pb) = grid(
         include_str!("../../spektrafilm-shaders/wgsl/downsample_area.wgsl"),
         bytemuck::bytes_of(&DownParams { in_w: width, in_h: height, out_w: small_w, out_h: small_h, factor: f, _p0: 0, _p1: 0, _p2: 0 }),
-        src,
-        &small_in,
+        src.used_binding(),
+        small_in.clone(),
         small_w,
         small_h,
     );
     let (up, up_pb) = grid(
         include_str!("../../spektrafilm-shaders/wgsl/upsample_bilinear.wgsl"),
         bytemuck::bytes_of(&UpParams { in_w: small_w, in_h: small_h, out_w: width, out_h: height, inv_factor: 1.0 / f as f32, add: 1, _p1: 0, _p2: 0 }),
-        &small_acc,
-        dst,
+        small_acc.clone(),
+        dst.used_binding(),
         width,
         height,
     );
-    let blurs = comps.iter().map(|&(s, k)| blur(s, k, &small_in, &small_mid, &small_acc, small_w, small_h)).collect();
+    let blurs = comps.iter().map(|&(s, k)| blur(s, k, small_in.clone(), small_mid.clone(), small_acc.clone(), small_w, small_h)).collect();
     SmoothField {
         small_w,
         small_h,
-        shrink: Some((down, small_acc, up)),
+        shrink: Some((down, (mid.clone(), acc_at, bytes), up)),
         blurs,
         blur_pipe_h,
         blur_pipe_v,
-        _owned: vec![small_in, small_mid, down_pb, up_pb],
+        _owned: vec![down_pb, up_pb],
     }
 }
 
@@ -3990,8 +4124,8 @@ impl SmoothField {
             pass.set_bind_group(0, &g.bg, &[]);
             pass.dispatch_workgroups(g.out_w.div_ceil(16), g.out_h.div_ceil(16), 1);
         };
-        if let Some((down, acc, _)) = &self.shrink {
-            encoder.clear_buffer(acc, 0, None);
+        if let Some((down, (acc, at, bytes), _)) = &self.shrink {
+            encoder.clear_buffer(acc, *at, Some(*bytes));
             grid(encoder, down);
         }
         let wg = (self.small_w.div_ceil(16), self.small_h.div_ceil(16));
@@ -4011,7 +4145,6 @@ impl SmoothField {
 
 #[cfg(feature = "wgpu-backend")]
 struct SimpleBlurState {
-    _dst: wgpu::Buffer,
     blur: BlurJob,
     blur_pipe_h: CachedPipelineRef,
     blur_pipe_v: CachedPipelineRef,
@@ -4026,17 +4159,11 @@ fn build_simple_blur_state(
     height: u32,
     src: &wgpu::Buffer,
     mid: &wgpu::Buffer,
+    dst: &wgpu::Buffer,
     label: &str,
     backend: &WgpuBackend,
 ) -> SimpleBlurState {
     let n_bytes = (width as u64) * (height as u64) * 3 * 4;
-    // Every pixel is written by the V pass. COPY_DST: poolable (`TrackedCreate`).
-    let dst = device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
-        label: Some(&format!("{label}_blur_dst")),
-        size: n_bytes,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
 
     let blur_layout = &[
         wgpu::BufferBindingType::Uniform,
@@ -4134,7 +4261,6 @@ fn build_simple_blur_state(
     });
 
     SimpleBlurState {
-        _dst: dst,
         blur: BlurJob {
             _kernel_buf: kernel_buf,
             _params_buf: params_buf,
@@ -4149,10 +4275,12 @@ fn build_simple_blur_state(
 
 #[cfg(feature = "wgpu-backend")]
 impl SimpleBlurState {
+    /// `dst`: the scratch the blur was built on, copied back to `dst_main` (the blurred image).
     fn encode_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         wg_xy: (u32, u32),
+        dst: &wgpu::Buffer,
         dst_main: &wgpu::Buffer,
     ) {
         {
@@ -4173,7 +4301,7 @@ impl SimpleBlurState {
             pass.set_bind_group(0, &self.blur.bg_v, &[]);
             pass.dispatch_workgroups(wg_xy.0, wg_xy.1, 1);
         }
-        encoder.copy_buffer_to_buffer(&self._dst, 0, dst_main, 0, self.n_bytes);
+        encoder.copy_buffer_to_buffer(dst, 0, dst_main, 0, self.n_bytes);
     }
 }
 
@@ -4544,7 +4672,6 @@ fn build_post_scan_state(
 /// then re-interpolates `density_curves_0` (buf_b → buf_a).
 #[cfg(feature = "wgpu-backend")]
 struct DirState {
-    _buf_correction: wgpu::Buffer,
     matmul: DispatchJob,
     core: DirCore,
     tail: SmoothField,
@@ -4570,11 +4697,10 @@ fn build_dir_state(
     height: u32,
     buf_a: &wgpu::Buffer,
     buf_b: &wgpu::Buffer,
-    scratch: Option<&wgpu::Buffer>,
+    buf_correction: &wgpu::Buffer,
     backend: &WgpuBackend,
 ) -> DirState {
     let n_pixels = (width as usize) * (height as usize);
-    let img_bytes = (n_pixels * 3 * 4) as u64;
     let uniform = |label: &str, bytes: &[u8]| {
         device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
@@ -4597,17 +4723,6 @@ fn build_dir_state(
             .collect();
         device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &pipe.layout, entries: &entries })
     };
-
-    // The correction: written whole by the matmul before it is read, so it needs no zeroing and can be an earlier stage's
-    // spent full-frame `scratch` (halation's).
-    let buf_correction = scratch.cloned().unwrap_or_else(|| {
-        device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
-            label: Some("dir_correction"),
-            size: img_bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        })
-    });
 
     // ── 1. dir_matmul: buf_a (density) → correction ──────────────────
     let matmul_pipe = backend.cached_pipeline(
@@ -4644,7 +4759,7 @@ fn build_dir_state(
             m_row2: [m[2][0], m[2][1], m[2][2], 0.0],
         }),
     );
-    let matmul_bg = bind("dir_matmul_bg", &matmul_pipe, &[&matmul_params, buf_a, &buf_correction]);
+    let matmul_bg = bind("dir_matmul_bg", &matmul_pipe, &[&matmul_params, buf_a, buf_correction]);
     let matmul = DispatchJob { _params_buf: matmul_params, pipeline: matmul_pipe, bg: matmul_bg };
 
     // ── 2. The diffusion, subtracted from buf_b ──────────────────────
@@ -4672,17 +4787,17 @@ fn build_dir_state(
             "dir_core_params",
             bytemuck::bytes_of(&AddScaledParams { n_pixels: n_pixels as u32, scale: w - 1.0, clear_first: 0, _pad: 0 }),
         );
-        let bg = bind("dir_core_bg", &pipeline, &[&params, &buf_correction, buf_b]);
+        let bg = bind("dir_core_bg", &pipeline, &[&params, buf_correction, buf_b]);
         DirCore::Identity(DispatchJob { _params_buf: params, pipeline, bg })
     } else {
         let s = dp.diffusion_size_px;
-        DirCore::Blur(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, [w - 1.0; 3], &buf_correction, buf_a, buf_b, width, height))
+        DirCore::Blur(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, [w - 1.0; 3], buf_correction.used_binding(), buf_a.used_binding(), buf_b.used_binding(), width, height))
     };
     let tail_comps: Vec<(f32, [f32; 3])> = spektrafilm_math::gaussian::EXPONENTIAL_GAUSSIAN_FIT
         .iter()
         .map(|&(amp, ratio)| ((ratio * dp.diffusion_tail_px as f64) as f32, [-w * amp as f32; 3]))
         .collect();
-    let tail = build_smooth_field(device, backend, "dir_tail", &tail_comps, &buf_correction, buf_a, buf_b, width, height);
+    let tail = build_smooth_field(device, backend, "dir_tail", &tail_comps, buf_correction, buf_a, buf_b, width, height);
 
     // ── 3. Final density curve re-interp using density_curves_0: buf_b (corrected log_raw) → buf_a ──
     let density_pipe = backend.cached_pipeline(
@@ -4728,7 +4843,6 @@ fn build_dir_state(
     let density_curve_0 = DispatchJob { _params_buf: density_params, pipeline: density_pipe, bg: density_bg };
 
     DirState {
-        _buf_correction: buf_correction,
         matmul,
         core,
         tail,
@@ -4780,17 +4894,16 @@ impl DirState {
 /// Pre-built unsharp mask pass — owns the blur and the combine dispatch.
 ///
 /// CPU equivalent: `spektrafilm_model::diffusion::apply_unsharp_mask`.
-/// The combine shader writes to a temp buffer (avoids same-pass
-/// aliasing); `encode_passes` then `copy_buffer_to_buffer`s the result
-/// back into buf_b so the rest of the pipeline doesn't need to know
-/// about the temporary.
+/// buf_b is blurred into buf_c through buf_a; the combine shader writes to
+/// buf_a (avoids same-pass aliasing), and `encode_passes` then
+/// `copy_buffer_to_buffer`s the result back into buf_b so the rest of the
+/// pipeline doesn't need to know about the temporary.
 #[cfg(feature = "wgpu-backend")]
 struct UnsharpState {
     blur: BlurJob,
     combine: DispatchJob,
     blur_pipe_h: CachedPipelineRef,
     blur_pipe_v: CachedPipelineRef,
-    out_buf: wgpu::Buffer, // combine target; copied back to buf_b at the end
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -4801,26 +4914,12 @@ fn build_unsharp_state(
     height: u32,
     buf_a: &wgpu::Buffer,
     buf_b: &wgpu::Buffer,
+    buf_c: &wgpu::Buffer,
     backend: &WgpuBackend,
 ) -> UnsharpState {
     let n_pixels = (width as usize) * (height as usize);
-    let img_bytes = (n_pixels * 3 * 4) as u64;
 
-    // Output buffer for the combine pass; only used between the combine
-    // dispatch and the copy_buffer.
-    let out_buf = device.create_buffer_t(&wgpu::BufferDescriptor {
-        label: Some("unsharp_out"),
-        size: img_bytes,
-        usage: wgpu::BufferUsages::STORAGE
-            | wgpu::BufferUsages::COPY_DST
-            | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-
-    // ── Blur (buf_b → buf_a (mid) → out_buf as the blurred destination
-    // tmp). We re-use out_buf for two purposes: it first holds the
-    // blurred image, then the combine overwrites it with the final
-    // sharpened image.
+    // ── Blur: buf_b → buf_a (mid) → buf_c
     let blur_layout = &[
         wgpu::BufferBindingType::Uniform,
         wgpu::BufferBindingType::Storage { read_only: true },
@@ -4874,14 +4973,6 @@ fn build_unsharp_state(
         contents: bytemuck::bytes_of(&params),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    // Need a separate buffer for blur output since out_buf is the
-    // combine destination. Use a small fresh allocation.
-    let blur_dst = device.create_buffer_t(&wgpu::BufferDescriptor {
-        label: Some("unsharp_blur_dst"),
-        size: img_bytes,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
     let bg_h = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("unsharp_blur_h_bg"),
         layout: &blur_pipe_h.layout,
@@ -4922,7 +5013,7 @@ fn build_unsharp_state(
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: blur_dst.used_binding(),
+                resource: buf_c.used_binding(),
             }, // blurred output
         ],
     });
@@ -4975,11 +5066,11 @@ fn build_unsharp_state(
             }, // a = original
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: blur_dst.used_binding(),
+                resource: buf_c.used_binding(),
             }, // b = blurred
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: out_buf.used_binding(),
+                resource: buf_a.used_binding(),
             }, // out = sharpened
         ],
     });
@@ -4989,14 +5080,7 @@ fn build_unsharp_state(
         bg: combine_bg,
     };
 
-    let state = UnsharpState {
-        blur,
-        combine,
-        blur_pipe_h,
-        blur_pipe_v,
-        out_buf,
-    };
-    state
+    UnsharpState { blur, combine, blur_pipe_h, blur_pipe_v }
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -5007,6 +5091,7 @@ impl UnsharpState {
         n_pixels: u32,
         workgroup_size: u32,
         wg_xy: (u32, u32),
+        buf_a: &wgpu::Buffer,
         buf_b: &wgpu::Buffer,
         img_bytes: u64,
     ) {
@@ -5041,7 +5126,7 @@ impl UnsharpState {
         }
         // Copy sharpened result back into buf_b so the downstream
         // readback sees it without needing to know we used a temp.
-        encoder.copy_buffer_to_buffer(&self.out_buf, 0, buf_b, 0, img_bytes);
+        encoder.copy_buffer_to_buffer(buf_a, 0, buf_b, 0, img_bytes);
     }
 }
 
@@ -5470,7 +5555,6 @@ impl GamutState {
 #[cfg(feature = "wgpu-backend")]
 struct GrainState {
     grain: DispatchJob,
-    _grain_dev: wgpu::Buffer,
     blur: Option<BlurAddState>,
 }
 
@@ -5506,9 +5590,9 @@ fn blur_add_job(
     pipe_v: &CachedPipelineRef,
     sigma: f32,
     scale: [f32; 3],
-    src: &wgpu::Buffer,
-    mid: &wgpu::Buffer,
-    dst: &wgpu::Buffer,
+    src: wgpu::BindingResource<'_>,
+    mid: wgpu::BindingResource<'_>,
+    dst: wgpu::BindingResource<'_>,
     width: u32,
     height: u32,
 ) -> BlurJob {
@@ -5538,19 +5622,19 @@ fn blur_add_job(
         contents: bytemuck::bytes_of(&BlurParams { width, height, radius, _pad: 0, scale: [scale[0], scale[1], scale[2], 0.0] }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg = |label, layout: &wgpu::BindGroupLayout, input: &wgpu::Buffer, out: &wgpu::Buffer| {
+    let bg = |label, layout: &wgpu::BindGroupLayout, input: wgpu::BindingResource<'_>, out: wgpu::BindingResource<'_>| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: params_buf.used_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: input.used_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: input },
                 wgpu::BindGroupEntry { binding: 2, resource: kernel_buf.used_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: out.used_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: out },
             ],
         })
     };
-    let bg_h = bg("blur_add_h_bg", &pipe_h.layout, src, mid);
+    let bg_h = bg("blur_add_h_bg", &pipe_h.layout, src, mid.clone());
     let bg_v = bg("blur_add_v_bg", &pipe_v.layout, mid, dst);
     BlurJob { _kernel_buf: kernel_buf, _params_buf: params_buf, bg_h, bg_v }
 }
@@ -5563,18 +5647,12 @@ fn build_grain_state(
     height: u32,
     buf_a: &wgpu::Buffer,
     buf_b: &wgpu::Buffer,
+    grain_dev: &wgpu::Buffer,
     backend: &WgpuBackend,
 ) -> GrainState {
     let g = &gp.hash;
+    // `grain_dev` is written whole by the grain pass before the blur reads it; bound but untouched when the pass adds.
     let blurred = gp.cloud_px > 0.0;
-    // Written whole by the grain pass before the blur reads it; unused (a stand-in for the binding) when the pass adds.
-    // COPY_DST: poolable (`TrackedCreate`).
-    let grain_dev = device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
-        label: Some("grain_dev"),
-        size: if blurred { width as u64 * height as u64 * 12 } else { 16 },
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
     let pipeline = backend.cached_pipeline(
         include_str!("../../spektrafilm-shaders/wgsl/grain_hash.wgsl"),
         &[
@@ -5637,9 +5715,9 @@ fn build_grain_state(
     });
     let blur = blurred.then(|| {
         let (pipe_h, pipe_v) = blur_add_pipes(backend);
-        BlurAddState { job: blur_add_job(device, &pipe_h, &pipe_v, gp.cloud_px, [1.0; 3], &grain_dev, buf_b, buf_a, width, height), pipe_h, pipe_v }
+        BlurAddState { job: blur_add_job(device, &pipe_h, &pipe_v, gp.cloud_px, [1.0; 3], grain_dev.used_binding(), buf_b.used_binding(), buf_a.used_binding(), width, height), pipe_h, pipe_v }
     });
-    GrainState { grain: DispatchJob { _params_buf: params_buf, pipeline, bg }, _grain_dev: grain_dev, blur }
+    GrainState { grain: DispatchJob { _params_buf: params_buf, pipeline, bg }, blur }
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -5709,10 +5787,14 @@ mod grain_hash_shader_tests {
 
 #[cfg(test)]
 mod blur_add_shader_tests {
-    /// No adapter in CI: at least check the adding blur shader parses and validates.
+    /// No adapter in CI: at least check the blur shaders that add or mix parse and validate.
     #[test]
     fn blur_add_wgsl_validates() {
-        for src in [include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_h.wgsl"), include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_v_add.wgsl")] {
+        for src in [
+            include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_h.wgsl"),
+            include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_v_add.wgsl"),
+            include_str!("../../spektrafilm-shaders/wgsl/scatter_mix_v.wgsl"),
+        ] {
             let module = wgpu::naga::front::wgsl::parse_str(src).expect("wgsl parse");
             wgpu::naga::valid::Validator::new(
                 wgpu::naga::valid::ValidationFlags::all(),

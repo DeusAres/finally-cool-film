@@ -186,6 +186,13 @@ export function hyperArray(lut, hyper, kHi, kLo) {
   return out;
 }
 
+/** The most the map `hyper` lifts anywhere, EV (WGSL hyperLift's maximum), at the shadows' strength `kLo`. */
+export function hyperMaxLift(hyper, kLo) {
+  let low = 0;
+  for (let i = 0; i < hyper.map.length; i += 2) low = Math.min(low, hyper.map[i]);
+  return -low * kLo;
+}
+
 /** WGSL over the header + map in `arr` at `at0`, positions in output-frame px of a frame `frame` (a vec2 expression):
  * hyperEv (the area's move, EV of light: > 0 a lift), hyperLift (its lift alone) and hyperGain (a pixel's RGB gains). */
 export const hyperWGSL = (arr, at0, frame) => /* wgsl */`

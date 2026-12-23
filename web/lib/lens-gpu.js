@@ -162,6 +162,8 @@ struct P {
   tilt: vec4<f32>,                             // Raddrizza (tilt.js): x = k cos, y = k sin, z = 1 on (0: no turn)
   xf: vec4<f32>,                               // Ritaglia (tilt.js): xy = the crop's offset in the turned frame, zw = the source frame size (px)
   nr: vec4<f32>,                               // the frame's sensor noise floor at this pitch, sigma of: x luminance, yzw R G B (0: unknown, JPEG)
+  held: vec4<f32>,                             // the frame as the engine holds it: xy = its size (px; the reduced preview reads it as a smaller one)
+  win: vec4<f32>,                              // xy = the texture's first pixel in it; z = the texture's least side, for the engine (sourceWindow)
 };
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
@@ -199,7 +201,9 @@ fn inGamut(c: vec3<f32>) -> vec3<f32> {
 }
 fn chromaLift(pos: vec2<f32>) -> f32 { return 0.0; }   // EV of light added here (INPUT_WGSL_HT: Hyper Tone's), for the colour-noise rings
 fn at(pos: vec2<f32>) -> vec4<f32> {           // pos in (output) frame pixel coords (pixel centres at integers)
-  return textureSampleLevel(tex, smp, (src(pos) + 0.5) / p.xf.zw, 0.0);
+  // the position in the held frame, px from its corner; past the frame: its edge. The texture is square, a power of two a side.
+  let q = clamp((src(pos) + 0.5) / p.xf.zw * p.held.xy, vec2<f32>(0.5), p.held.xy - 0.5) - p.win.xy;
+  return textureSampleLevel(tex, smp, q / vec2<f32>(textureDimensions(tex)), 0.0);
 }
 fn box4(q: vec2<f32>, o: f32) -> vec3<f32> {   // four diagonal bilinear taps at ±o, averaged
   return 0.25 * (at(q + vec2<f32>(o, o)).rgb + at(q + vec2<f32>(-o, o)).rgb
@@ -388,7 +392,35 @@ export const INPUT_WGSL_HT = patch(patch(INPUT_WGSL, 'fn chromaLift(pos: vec2<f3
   '\n  c *= p.expo;\n', `\n  c *= hyperGain(pos, dot(c, p.luma.xyz) + max(${wf(NOISE_FLOOR_SIGMAS)} * p.nr.x, ${wf(NR_Y_MIN)}));\n  c *= p.expo;\n`);
 
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-const UNIFORM_FLOATS = 64;
+const UNIFORM_FLOATS = 72;
+/** Where INPUT_WGSL's `win` (x, y, side) sits in its uniform. */
+export const WINDOW_AT = 68;
+
+// The part of a full-resolution frame an export tile reads (INPUT_WGSL `win`): the engine keeps the frame in a buffer and copies
+// this much of it into a texture for each tile (wgpu_backend.rs FullFrame).
+/** How far (px) from its own position the pass samples: the farthest tap of the stages above, whichever are on, and the bilinear
+ * footprint. `lift`: Hyper Tone's largest lift (EV), which widens the colour-noise rings. */
+function tapReach(geo, kpx, { clarity, texture, sharp, jpeg, lift }) {
+  const rs = Math.max(1, kpx / PREVIEW_KPX), rings = 0.5 + 0.65 * 2, box = 0.35 * Math.SQRT2;   // Texture / Chiarezza: 3 rings + box4
+  const ringed = (um) => Math.max(um * kpx, 1) * (rings + box) + 1;
+  return 2 + Math.max(
+    (Math.max(geo.dR, Math.abs(geo.dB)) + geo.blur / 2) * ANISO_Y,
+    CHROMA_R2 * rs * (jpeg ? CHROMA_JPEG : 1) + 2 * lift * CHROMA_LIFT_UM * kpx,
+    lift > 0 ? ((NR_GRID - 1) / 2 * NR_PITCH * rs + 0.5) * Math.SQRT2 : 0,
+    sharp ? 2 * Math.max(SHARP_UM * kpx, 0.7) : 0,
+    texture ? ringed(MICRO_UM) : 0,
+    clarity ? ringed(CLAR_UM) : 0);
+}
+/** The window [x, y, side] of the W×H source frame for the tile (x0, y0, w, h) of its output frame, the largest tile being
+ * `span` px a side: all of the frame the tile's taps (`reach` px away at most) fall on. The side is the same for every tile. */
+function sourceWindow(W, H, tilt, { ox, oy }, x0, y0, w, h, span, reach) {
+  const [a, b] = tiltCoef(W, H, tilt) || [1, 0], cx = (W - 1) / 2, cy = (H - 1) / 2;
+  const side = Math.ceil((Math.abs(a) + Math.abs(b)) * span + 2 * reach);
+  // the tile's centre in the source (tilt.js frameMap)
+  const dx = x0 + (w - 1) / 2 + ox - cx, dy = y0 + (h - 1) / 2 + oy - cy, mx = cx + a * dx + b * dy, my = cy + a * dy - b * dx;
+  const at = (m, max) => Math.max(0, Math.min(max - side, Math.round(m - (side - 1) / 2)));
+  return [at(mx, W), at(my, H), side];
+}
 
 /**
  * Uniforms of INPUT_WGSL for the region (x0, y0, w, h) of a W×H frame, scaled by `scale`
@@ -396,13 +428,16 @@ const UNIFORM_FLOATS = 64;
  * 'srgb' | 'p3' | 'rec2020' (a raw frame, already scene-linear: no display→scene inverse).
  * `expo`: scene exposure gain; `light`: the scene's light, a 3x3 in the engine input space (rows); `vibrance`: Vividezza 0..1;
  * `tilt`: Raddrizza angle in degrees (tilt.js; 0: no transform); `crop`: Ritaglia (tilt.js; FULL: the whole frame). W×H is the
- * source frame, the region and the lens are in the output frame (the crop).
+ * source frame, the region and the lens are in the output frame (the crop). `held`: the size of the frame the engine
+ * holds, when W×H reads it as a smaller one (the reduced preview). `tile`: null when the texture holds the whole frame (the
+ * preview), or { span, lift } for a tile of the full-resolution one (sourceWindow, tapReach): the window it needs is at WINDOW_AT.
  */
-export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, light = IDENTITY, sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0]) {
+export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, light = IDENTITY, sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0], held = { w: W, h: H }, tile = null) {
   // W×H: the source frame; the output frame (lens, region, µm scale) is its crop (tilt.js)
   const { ox, oy, w: OW, h: OH } = cropPx(W, H, crop);
   const kpx = Math.max(OW, OH) / FRAME_UM;   // frame px per µm
   const geo = lensGeometry(OW, OH, lens), M = space === 'p3' ? P3_TO_REC2020 : IDENTITY, ab = tiltCoef(W, H, tilt);
+  const win = tile ? sourceWindow(W, H, tilt, { ox, oy }, x0, y0, w, h, tile.span, tapReach(geo, kpx, { clarity, texture, sharp, jpeg: space !== 'rec2020' || noise[0] === 0, lift: tile.lift })) : [0, 0, 0];
   const u = new Float32Array([
     OW, OH, x0, y0,
     geo.cx, geo.cy, geo.rMax, geo.falloff,
@@ -416,6 +451,8 @@ export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clari
     ...(ab ? [ab[0], ab[1], 1, 0] : [0, 0, 0, 0]),
     ox, oy, W, H,
     ...noise,
+    held.w, held.h, 0, 0,
+    ...win, 0,
   ]);
   if (u.length !== UNIFORM_FLOATS) throw new Error('inputUniform: layout drift');
   return u;

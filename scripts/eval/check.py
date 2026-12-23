@@ -75,6 +75,8 @@ AREAS = {
     'ui': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|tips|sliders|ruler|rullino|viewport|cropui|filmframe|mascot|histogram|'
                       r'presets|library|util)\.js|scripts/eval/areas/ui\.cjs)$'),
            'the interface driven by touch and by keys, phone upright and on its side, desktop, reduced motion (~1 min)'),
+    'memory': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(common|raw|lens-gpu)\.js|scripts/eval/areas/memory\.cjs)$'),
+               'opens, turns, sliders, exports destroy no big GPU buffer, and hold only the known ones (~50 s)'),
 }
 
 
@@ -105,7 +107,7 @@ def run_area(name, port, update):
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'geometry.mjs')]
     elif name == 'grain':
         cmd = [py, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'grain.py')] + (['--update'] if update else [])
-    elif name in ('switch', 'ui'):
+    elif name in ('switch', 'ui', 'memory'):
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', name + '.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()]
     else:
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'sliders.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()] + (['--update'] if update else [])
