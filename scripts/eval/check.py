@@ -69,7 +69,7 @@ AREAS = {
               'a wedge with edges, Gold and Tri-X on the scanners: grain strength, colour, size, sharpness (~30 s)'),
     'sliders': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|lens|lens-gpu|hypertone|invert|output|color|sliders)\.js|'
                            r'scripts/eval/areas/sliders\.cjs|eval/check/sliders_baseline\.json)$'),
-                'every slider moves the image its way and by its size (~3 min)'),
+                'every slider moves the image its way and by its size (~1 min)'),
 }
 
 

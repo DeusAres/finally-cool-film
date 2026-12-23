@@ -53,10 +53,10 @@ export const labModel = (u, model) => (u.labBright === 0 ? model
 // Hyper Sharpness (Scanner, Frontier; slider 0 = off): the engine's unsharp mask on the scan, gated by relative detail
 // (ScannerParams.unsharp_threshold) so the grain is left alone and only structure is sharpened (the real machine's version
 // fried the grain). Radius HS_UM on the film: about one Frontier scanner pixel (36 mm / ~3000 px; a choice). Amount at the
-// slider's top HS_MAX (a choice). Gate t0 / t1 measured at the preview pitch on the v4 Frontier rock (grain 3.1x): relative
+// slider's top HS_MAX (a choice: 1.0 until 6.5; 1.8 gives the same effect on the softer scan the Frontier's optics now leave). Gate t0 / t1 measured at the preview pitch on the v4 Frontier rock (grain 3.1x): relative
 // detail at HS_UM in flat sky (grain) p99 0.032, on rock structure p50 0.085; scaled with the pixel pitch as Nitidezza's
 // (finer export pixels carry stronger per-pixel grain).
-export const HS_UM = 12, HS_MAX = 1.0, HS_T0 = 0.03, HS_T1 = 0.08;
+export const HS_UM = 12, HS_MAX = 1.8, HS_T0 = 0.03, HS_T1 = 0.08;
 
 // v4: the film alone. Pre-film modifiers that are not the film (Texture, the lens) start at 0, the user can still add them;
 // grain and halation are the film's own and start (and reset, Azzera) at its values: Grana 2.2× (user 2026-12-06; since 6.6

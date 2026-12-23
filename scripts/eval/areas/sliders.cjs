@@ -1,5 +1,5 @@
 // Area check: the sliders. One photo loaded once in the app (headless Chromium, WebGPU on SwiftShader), each slider moved from its
-// default to a test value and back; per move, from the canvas: mean L*, a*, b*, chroma, the 5th / 95th L* percentiles,
+// default to a test value (the one before goes back in the same render); per move, from the canvas: mean L*, a*, b*, chroma, the 5th / 95th L* percentiles,
 // high-frequency energy (|L - box3(L)|), corner / centre L. Every slider must move the image the way its name says (DIRECTION)
 // and by the size it did (the baseline eval/check/sliders_baseline.json, written with --update).
 //   node scripts/eval/areas/sliders.cjs <baseUrl> <photo> [--update]
@@ -31,6 +31,7 @@ const DIRECTION = [
   ['vignette', 1, 'none', 'corner', -1],       // Vignettatura: darker corners
   ['halation', 3, 'none', 'a', +1],            // Halation: red glow around the lights
 ];
+const QUIET = 500;   // ms without a new render = settled (the rest render follows a reduced one at once)
 const METRICS = () => {
   const c = document.getElementById('view'), x = c.getContext('2d'), { width: w, height: h } = c;
   const d = x.getImageData(0, 0, w, h, { colorSpace: 'srgb' }).data, S = 2;   // every other pixel
@@ -59,42 +60,39 @@ const METRICS = () => {
   const t0 = Date.now(), browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(baseUrl);
+  await page.goto(baseUrl + '?preview=1000');   // a quarter of the full preview's pixels
   // a render or (4.76) a frame from the cache (app.js frames): both end with the status line `(render | cache N ms ...`
   await page.evaluate(() => { window.__n = 0; new MutationObserver(() => { if (/\((render|cache) \d+/.test(document.getElementById('status').textContent)) window.__n++; }).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
+  await page.evaluate(() => { window.__set = (id, v) => { const e = document.getElementById(id); e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }; });
   await page.setInputFiles('#pick', photo);
   await page.waitForFunction(() => !document.querySelector('#export')?.disabled, null, { timeout: 900000 });
   // (4.76) a library open holds its renders (app.js quietly) and renders once at its end: the buttons are enabled before that
   // render lands, so the first full-size status line is awaited too
   await page.waitForFunction(() => /^\d+×\d+ /.test(document.getElementById('status').textContent), null, { timeout: 900000 });
-  let seen = await page.evaluate(() => window.__n);
   // the full preview's size (the status line reads `${w}×${h} · ...`): a reduced render while a slider moves (app.js LOW_SCALE)
   // shows a smaller size, and its rest render (full) follows; the metrics are read only once a full-size render is the last one
+  // and the app is idle (fcf_busy, its crash marker, is set while it renders)
   const full = await page.evaluate(() => document.getElementById('status').textContent.split(' ')[0]);
-  const settle = async () => {
+  const settled = async (seen) => {
+    await page.waitForFunction((s) => window.__n > s, seen, { timeout: 900000, polling: 30 });
     for (;;) {
-      await page.waitForTimeout(1500);
-      const [n, st] = await page.evaluate(() => [window.__n, document.getElementById('status').textContent]);
-      if (n === seen && st.startsWith(full + ' ')) break;
-      seen = n;
+      const n = await page.evaluate(() => window.__n); await page.waitForTimeout(QUIET);
+      if (await page.evaluate(([n, full]) => window.__n === n && localStorage.getItem('fcf_busy') === null && document.getElementById('status').textContent.startsWith(full + ' '), [n, full])) return;
     }
   };
-  const set = async (id, v) => { await page.evaluate(([id, v]) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]); await page.waitForFunction((s) => window.__n > s, seen, { timeout: 900000 }).catch(() => {}); await settle(); };
-  // the canvas read only once it stops changing: two reads 2 s apart equal (a late render, e.g. a rest render after a
-  // reduced one or the scanner's own re-read, otherwise lands between the 'before' and the move: runs differed by 4 L*)
-  const stable = async () => {
-    let m = await page.evaluate(METRICS);
-    for (;;) { await page.waitForTimeout(2000); const n = await page.evaluate(METRICS); if (JSON.stringify(n) === JSON.stringify(m)) return n; m = n; }
-  };
-  // the switch's own render awaited, as in `set`: on a loaded machine it came after a fixed wait, and the first slider's 'before' was
-  // the last scanner's image (nbBright 6.8 -> 15.2 L*)
-  const scan = async (s) => { await page.evaluate((b) => document.getElementById(b).click(), s === 'none' ? 'scanNone' : 'scanFrontier'); await page.waitForFunction((n) => window.__n > n, seen, { timeout: 900000 }); await settle(); };
-  const got = {}; let cur = null;
+  const act = async (fn, a) => { const n = await page.evaluate(() => window.__n); await page.evaluate(fn, a); await settled(n); };
+  const got = {}; let cur = null, base0, prev = null;
   for (const [id, v, s, m] of DIRECTION) {
-    if (s !== cur) { await scan(s); cur = s; }
+    if (s !== cur) {
+      // the scanner with every slider at its default: the 'before' of all its moves
+      await act(([b, p]) => { if (p) window.__set(...p); document.getElementById(b).click(); }, [s === 'none' ? 'scanNone' : 'scanFrontier', prev]);
+      cur = s; prev = null; base0 = await page.evaluate(METRICS);
+    }
     const def = await page.evaluate((id) => document.getElementById(id).value, id);
-    const a = await stable(); await set(id, v); const b = await stable(); await set(id, def);
-    got[`${id}@${s}`] = Object.fromEntries(Object.keys(a).map((k) => [k, +(b[k] - a[k]).toFixed(4)]));
+    // the last slider back and this one moved, in one render
+    await act(([p, q]) => { if (p) window.__set(...p); window.__set(...q); }, [prev, [id, v]]);
+    const b = await page.evaluate(METRICS); prev = [id, def];
+    got[`${id}@${s}`] = Object.fromEntries(Object.keys(b).map((k) => [k, +(b[k] - base0[k]).toFixed(4)]));
   }
   await browser.close();
   let bad = 0;

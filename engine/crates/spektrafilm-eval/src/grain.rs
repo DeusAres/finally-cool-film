@@ -1,4 +1,4 @@
-//! Grain statistics of a uniform patch (eval/GRAIN.md, Acceptance) and the `sf-eval grain` driver.
+//! Grain statistics of a uniform patch and the `sf-eval grain` driver.
 use serde::Serialize;
 use serde_json::{Value, json};
 use spektrafilm_math::image::ImageBuf;
