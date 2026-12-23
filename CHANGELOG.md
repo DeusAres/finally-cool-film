@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.13**: **Molta meno memoria video, soprattutto in esportazione.**
+  - Con un raw da 10 MP: circa 280 MB a riposo dopo un export (prima 450-525), picco in esportazione circa 360 (prima 530-620). Foto identiche.
+  - **Lente 1:1**: se la foto intera non si decodifica lo dice e si ferma (prima riprovava senza fine); aprire un'altra foto ferma la decodifica in corso.
+  - Da provare su iPhone: la chiusura improvvisa della pagina non è ancora confermata come risolta.
 - **v6.12**: **iPhone: molta meno memoria video buttata aprendo, ruotando e ritoccando le foto.**
   - Texture e memorie di lavoro ora si riusano: prima ne venivano buttate circa 80 MB a ogni foto o rotazione, e Safari le libera in ritardo. È la causa più probabile
     della chiusura improvvisa della pagina su iPhone 15, non ancora confermata sul telefono.
