@@ -1089,7 +1089,8 @@ async function setFilm(id) {
   log(`film ${id}`);
   return true;
 }
-$('stock').innerHTML = FILMS.map((f) => `<option value="${f.id}">${f.short}</option>`).join('');
+$('stock').innerHTML = [['Colore', false], ['Bianco e nero', true]].map(([name, bw]) => `<optgroup label="${name}">${
+  FILMS.filter((f) => !!f.grain.bw === bw).map((f) => `<option value="${f.id}">${f.short}</option>`).join('')}</optgroup>`).join('');
 $('stock').value = film;
 // a choice of the user's own commits to UI 2's undo once applied (the profile may need a fetch first); restore does not
 $('stock').addEventListener('change', async () => { if ($('stock').value !== film && await setFilm($('stock').value)) ui2?.edited?.(); });

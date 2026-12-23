@@ -101,6 +101,42 @@ const FILM_CHARACTER = {
   lomochrome_92_sunkissed: { matrix: [[-0.373, 0.364, 0.009], [-0.054, 0.081, -0.027], [-0.125, 0.639, -0.514]] },
 };
 
+// How the interface shows each stock (filmCard, ui2.js Base > Pellicola).
+// label: the drawn cartridge's colour: ours, by family (the Portras' pinks, the Fujis' greens, greys for silver), never a maker's artwork,
+// and light enough for the label's dark ink (4.5:1 at least).
+// grain: how strong its grain is as rendered: L* std on the Frontier, mean of the tones L* 20-80 (eval/grain/ours.py). Measured, not the
+// crystals' area above: a contrasty film shows the same crystals more (Ultramax's area is half Gold's, its grain comes out stronger).
+// line: its rendering in a few words (at most ~26 characters: one line of the drawn film), from what this project measured
+// (FILM_CHARACTER, `scatter`, the data sheets) or the film's common reputation.
+// edge: the name written on the film, where the full one is too long. base: the bare film's colour, where it is not its group's (FILM_BASE).
+// estimate: a rendering not backed by a full data sheet (eval/newfilms/README.md). The rest (group, ISO, the grain's step) is derived.
+const FILM_CARD = {
+  kodak_gold_200: { label: '#e9b63a', grain: 1.9, line: 'Calda e solare' },
+  kodak_ultramax_400: { label: '#ec8a3c', grain: 2.6, line: 'Contrastata, colori pieni' },
+  kodak_portra_160: { label: '#eec0b6', grain: 1.4, line: 'Naturale, ombre fresche' },
+  kodak_portra_400: { label: '#dd9c98', grain: 1.8, line: 'Morbida, pelle calda' },
+  kodak_portra_800: { label: '#c47f8c', grain: 2.3, line: 'Calda, per la poca luce' },
+  kodak_ektar_100: { label: '#e8604c', grain: 1.2, line: 'Satura e molto nitida' },
+  fujifilm_c200: { label: '#8cc06a', grain: 2.0, line: 'Delicata, contrasto dolce' },
+  fujifilm_xtra_400: { label: '#4faa78', grain: 2.3, line: 'Dolce, ombre verdi' },
+  fujifilm_pro_400h: { label: '#93cdbd', grain: 1.7, line: 'Pastello, contrasto dolce' },
+  harman_phoenix_200: { label: '#b48ad6', grain: 3.3, line: 'Contrastata, forti aloni', base: '#a58fc0', estimate: true },
+  lomochrome_92_sunkissed: { label: '#d98a6a', grain: 2.4, edge: "Color '92 Sun-kissed", line: 'Smorzata, magenta mattone', estimate: true },
+  kodak_trix_400: { label: '#d8d0c4', grain: 3.2, line: 'Il classico del reportage' },
+  kodak_tmax_100: { label: '#b5aea4', grain: 1.6, line: 'Nitida e dettagliata' },
+  kodak_tmax_400: { label: '#a39c92', grain: 2.3, line: 'Nitida e veloce' },
+  ilford_hp5: { label: '#dfe2e4', grain: 4.1, line: 'Versatile, contrasto medio' },
+  ilford_fp4: { label: '#b9bfc4', grain: 3.1, line: 'Da pieno giorno, classica' },
+  ilford_delta_3200: { label: '#8f969c', grain: 6.9, line: 'Per la notte e i concerti' },
+};
+// The developed film's own colour: the orange mask of a colour negative, the grey base of a black-and-white one (drawn, not measured).
+// Phoenix has no mask and a purple base (its sheet's D-min: eval/newfilms/README.md).
+const FILM_BASE = { color: '#dc8a4c', bw: '#b4afa8' };
+// The grain's five steps, fine to coarse: the first up to GRAIN_STEP1 (L* std), each next one 1.5x as strong. Chosen so that the 17 stocks
+// spread over all five.
+const GRAIN_STEP1 = 1.3, GRAIN_RATIO = 1.5;
+export const GRAIN_STEPS = 5;
+
 /** The stock `id` names, or the default one for an unknown / missing id (an old setting, a removed stock). */
 export const filmOf = (id) => BY_ID.get(id) ?? BY_ID.get(FILM_DEFAULT);
 /** The stock's character (engine film_render.character; {} = none, Gold 200) as `scanner` reads it: the negative's own ('none'), to which
@@ -112,6 +148,13 @@ export const filmCharacter = (id, scanner) => {
   const { lab, ...character } = FILM_CHARACTER[filmOf(id).id] ?? {};
   const plus = (a, b) => (Array.isArray(b) ? b.map((v, i) => v + (a?.[i] ?? 0)) : b + (a ?? 0));
   return { ...character, ...Object.fromEntries(Object.entries(lab?.[scanner] ?? {}).map(([k, v]) => [k, plus(character[k], v)])) };
+};
+/** What the interface shows of stock `id`: its FILM_CARD, the group (kind: 'color' / 'bw'), the ISO, the name under the cartridge (the short one
+ * without the ISO already on the label) and the grain's step (step: 1, fine, .. GRAIN_STEPS). */
+export const filmCard = (id) => {
+  const { id: key, short, name, iso, grain: { bw } } = filmOf(id), kind = bw ? 'bw' : 'color', { grain, ...card } = FILM_CARD[key];
+  const step = 1 + Math.ceil(Math.log(grain / GRAIN_STEP1) / Math.log(GRAIN_RATIO));
+  return { base: FILM_BASE[kind], edge: name, ...card, kind, name, iso, under: short.replace(new RegExp(` ${iso}$`), ''), step: Math.min(GRAIN_STEPS, Math.max(1, step)) };
 };
 /** The DIR couplers of stock `id`: Gold's fitted ones (look.js V4_DIR), scaled between the layers by its `interimage` (none on Phoenix). */
 export const filmDir = (id) => ({ ...V4_DIR, inhibition_interlayer: V4_DIR.inhibition_interlayer * (filmOf(id).interimage ?? 1) });
