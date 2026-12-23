@@ -3,3 +3,4 @@ web/pkg/
 node_modules/
 eval/out/
 __pycache__/
+.claude/worktrees/

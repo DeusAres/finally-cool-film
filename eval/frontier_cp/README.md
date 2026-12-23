@@ -242,3 +242,12 @@ The same frames on the tool's Noritsu, with the same method; the Frontier's scan
   negatives (scanner stage: a thin-negative tone boost keyed on AutoSetup's lift, chroma ~0.75-0.8 at the extremes). Left: one
   frame per exposure is not enough to fit it.
 
+
+## Dark colours (6.9)
+dark.py renders the SG for the six Kodaks (their own character) at -1 / 0 / +1 EV on both machines, the operator's four keys fitted on the greys,
+and compares every patch. Mids and lights sat within dE00 ~3-6; the chart's dark patches (real L* < 42) were off the same way on every stock and
+machine: too light (+2..+11 L*), chroma 1.2-1.8 of the real, dark teals and blues 7-38 deg too violet. The greys there were right, so no tone
+curve does it. `deep_colour` (engine DeepColour) prints them deeper and duller below a luma; the two dark violets were already deep enough
+and keep their light. dE00 on the dark patches Frontier 6.38 -> 5.10, Noritsu 7.07 -> 5.25, on all colours 4.23 -> 4.05 / 4.81 -> 4.56 (prototype on
+the renders). A simpler version (violets not left out) fitted on Gold, Portra 400, Ultramax and tested on Portra 160 / 800, Ektar, and the other way
+round: 6.81 -> 5.69 / 5.96 -> 5.37 and 7.45 -> 5.90 / 6.68 -> 5.67, with near-equal parameters. Why the machines do it is not known.

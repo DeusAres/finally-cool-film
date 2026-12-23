@@ -46,7 +46,7 @@ use rayon::prelude::*;
 use spektrafilm_math::pchip3d::{PreparedPchip3d, pchip_interp, prepare_pchip_3d};
 use spektrafilm_math::spectral::N_WAVELENGTHS;
 
-use crate::params::{CHARACTER_TINT_EV, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams};
+use crate::params::{CHARACTER_TINT_EV, DeepColour, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams};
 use crate::profile::Profile;
 
 /// Highlights key, as functions of the output level above mid grey (u: 0 = mid grey, 1 = white).
@@ -522,6 +522,7 @@ impl FrontierBase {
             hue_shift: m.hue_shift,
             hue_light: m.hue_lightness.map(|g| g.max(0.0)),
             hue_sat: m.hue_saturation.map(|g| g.max(0.0)),
+            deep: m.deep_colour,
             whites: (keys.whites as f64).clamp(-1.0, 1.0),
             whites_x0: Gradation::solve(m.gradation_a, sh, m).knee_x() - WHITES_REACH,
             out: IDENTITY,
@@ -828,6 +829,8 @@ pub struct Stage {
     hue_light: [f64; 6],
     /// Saturation gain per hue (see `FrontierModelParams::hue_saturation`).
     hue_sat: [f64; 6],
+    /// Dark colours (see `FrontierModelParams::deep_colour`).
+    deep: DeepColour,
     /// Encoded slope of the gradation at mid grey (the film's mid-tone density -> level slope).
     mid_slope: f64,
     /// Linear sRGB (the model's working primaries) -> linear output primaries.
@@ -1026,7 +1029,7 @@ impl Stage {
             self.sat
         } * (1.0 + self.sat_warm * ww)
             * if self.hue_sat == [1.0; 6] { 1.0 } else { opp_hue(&lin).map_or(1.0, |h| knots(h, &self.hue_sat)) };
-        let lin = lin.map(|v| (l + sat * (v - l)).clamp(0.0, 1.0));
+        let lin = deep_colour(lin.map(|v| (l + sat * (v - l)).clamp(0.0, 1.0)), &self.deep);
         // Working space = sRGB primaries, whatever the output: only this last matrix
         // (and the sRGB transfer) knows the output space.
         let o = |r: &[f64; 3]| (r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2]).clamp(0.0, 1.0);
@@ -1056,6 +1059,26 @@ fn knots(h: f64, g: &[f64; 6]) -> f64 {
         sg += w * gi;
     }
     if sw > 0.0 { sg / sw } else { 0.0 }
+}
+
+/// Dark colours (`DeepColour`): cyans and blues turned towards cyan, saturated colours darker, all duller. The hue bands (opponent
+/// hue, `opp_hue`) end between blue and magenta: the chart's dark violets, unlike its other dark patches, are not too light.
+fn deep_colour(lin: [f64; 3], d: &DeepColour) -> [f64; 3] {
+    let luma = |v: &[f64; 3]| LUMA[0] * v[0] + LUMA[1] * v[1] + LUMA[2] * v[2];
+    let l = luma(&lin);
+    if l >= d.luma[1] {
+        return lin;
+    }
+    let Some(h) = opp_hue(&lin) else { return lin };
+    let w = 1.0 - smooth(d.luma[0], d.luma[1], l);
+    let mut lin = rotate_hue(&lin, l, -d.blue_shift * w * smooth(198.0, 223.0, h) * (1.0 - smooth(275.0, 300.0, h)));
+    if let Some(h) = opp_hue(&lin) {
+        let magenta = smooth(275.0, 300.0, h) * (1.0 - smooth(345.0, 360.0, h));
+        let c = smooth(HUE_LIGHT_CHROMA.0, HUE_LIGHT_CHROMA.1, rel_chroma(&lin, l));
+        lin = lin.map(|v| v * (1.0 + (d.lightness - 1.0) * w * c * (1.0 - magenta)));
+    }
+    let l = luma(&lin);
+    lin.map(|v| (l + (1.0 + (d.saturation - 1.0) * w) * (v - l)).clamp(0.0, 1.0))
 }
 
 /// Linear-luma ramp (full below, none above) of the `blue_hue_shift` rotation.

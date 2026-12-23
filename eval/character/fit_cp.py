@@ -47,7 +47,7 @@ def params(stock, scan, char):
     ov = {'scanner': {'frontier': {'model': m}}, 'film_render': {'character': char}}
     if stock != 'kodak_gold_200': ov['film_render'].update({'layer_speed_ev': [0, 0, 0], 'shoulder_log_e': 0, 'shoulder_tau': 0})
     return mkfrontier.params(ov)
-def render(stock, scan, ev, char, tag):
+def render(stock, scan, ev, char, tag, params=params):
     pj = f'{WORK}/p_{tag}.json'; out = f'{WORK}/r_{tag}.png'
     json.dump(params(stock, scan, char), open(pj, 'w'))
     cmd = [f'{ROOT}/engine/target/release/sf-eval', 'image', '--params', pj, '--in', WORK + '/scene.npy', '--out', out,

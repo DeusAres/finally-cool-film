@@ -113,6 +113,9 @@ export const V4_TOE_SLOPE = [1.0, 0.75];
 // hue), the green sensor at 555 nm (red and orange apart), warm_hue_shift 6 for skin (faded on vivid ambers, frontier.rs
 // WARM_VIVID): chromatic dE00 -1 / 0 / +1 / +2 EV 3.5 / 4.0 / 3.5 / 3.7, chroma 1.06 of the real. Left: the green-cyan D9 ~19
 // deg greener (our spectral chain on that dye). History: eval/V4.md, "Look constants", V4_FRONTIER.
+// deep_colour (6.9, each machine its own): dark colours deeper, duller, dark blues less violet. Fitted on the dark patches of six Kodaks'
+// charts at -1 / 0 / +1 EV, the operator's keys free; dE00 on them, Frontier 6.4 -> 5.1, Noritsu 7.1 -> 5.3; fitted on three stocks and tested
+// on the other three it gains as much (eval/frontier_cp/README.md, "Dark colours").
 // What the two machines share in the engine's scanner model, neither refits it (both inherit v3's Gold look, v3.16-3.18, tuned by
 // eye on 3 samples with a Gold 200 reviewer): the scanner sensors' widths (narrower B), the film-type setup's toe and its
 // neutralised range (1.5 EV: the cast out of the deep shadows; V4_TOE_SLOPE above).
@@ -123,7 +126,8 @@ const LAB_SHARED = { sensor_fwhm_nm: [40, 50, 40], setup_toe_slope: V4_TOE_SLOPE
 // turned yellow-orange fur pink).
 export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, highlight_neutral: 0.6, balance_cmy: [0, 0.005, 0.02], saturation_warm: 0, gradation_a: 11.15, black_point: 0.023, white_point: 0.97, white_top: 1.0, white_top_from: 0.92, shoulder_start: 0.95, shoulder_sharpness: 0,
   saturation: 0.92, saturation_blue: 0.05, blue_hue_shift: 18, green_hue_shift: 20, sensor_peak_nm: [650, 555, 450], warm_hue_shift: 6,
-  hue_lightness: [0.91, 0.93, 0.57, 0.80, 0.95, 0.93], hue_saturation: [0.86, 1.08, 0.94, 1.07, 0.77, 0.76], hue_shift: [2.4, 1.3, 6.0, 4.1, -2.9, 15.3] };
+  hue_lightness: [0.91, 0.93, 0.57, 0.80, 0.95, 0.93], hue_saturation: [0.86, 1.08, 0.94, 1.07, 0.77, 0.76], hue_shift: [2.4, 1.3, 6.0, 4.1, -2.9, 15.3],
+  deep_colour: { luma: [0.03, 0.085], saturation: 0.68, lightness: 0.7, blue_shift: 12 } };
 // v4 Noritsu (Scanner tab): the Frontier's scanner model with a Noritsu's tone, colour and AutoSetup, fitted as V4_FRONTIER on the
 // same Color Precision Gold 200 frames scanned on their Noritsu (eval/frontier_cp). It overrides every v3 Gold-look op (none of
 // them is the Noritsu's). Tone: a 9.26, black 0.025, white 1.0 (opener whites than the Frontier's 0.97), grey L* rms 1.25.
@@ -141,7 +145,8 @@ export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, highlight_ne
 export const V4_NORITSU = { ...LAB_SHARED, sensor_peak_nm: [650, 540, 450], gradation_a: 9.26, black_point: 0.025, white_point: 1.0, shoulder_start: 0.95, shoulder_sharpness: 0,
   saturation: 1.0, saturation_blue: 0, blue_hue_shift: 0, green_hue_shift: 0, saturation_warm: 0, warm_hue_shift: 6,
   cool_neutral_warm: 0, highlight_neutral: 0, balance_cmy: [0.02, 0.055, 0.095],
-  hue_shift: [2, -4.8, 3.1, 1.8, 1.6, 30.8], hue_lightness: [1.16, 0.99, 0.69, 0.86, 0.91, 0.94], hue_saturation: [0.84, 0.94, 0.96, 0.91, 0.62, 0.87] };
+  hue_shift: [2, -4.8, 3.1, 1.8, 1.6, 30.8], hue_lightness: [1.16, 0.99, 0.69, 0.86, 0.91, 0.94], hue_saturation: [0.84, 0.94, 0.96, 0.91, 0.62, 0.87],
+  deep_colour: { luma: [0.03, 0.15], saturation: 0.95, lightness: 0.5, blue_shift: 11 } };
 // Noritsu AutoSetup: highlight-anchored, as the real machine (it barely lifts a dark frame, compensates exposure in full): the
 // highlight guard with margin -0.08, target_offset 0.10 (rms 4.2 L* on scenes rebuilt from its 20 real Gold frames; the rest is
 // per scene), k_col 1.15 with clamp_colour 0.3 (the real tungsten frame's residual warmth), the Frontier's dense clamp (no Noritsu

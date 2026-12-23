@@ -284,6 +284,26 @@ impl Default for FrontierParams {
     }
 }
 
+/// Dark colours on a lab scanner (`FrontierModelParams::deep_colour`): full at `luma[0]` (linear) and below, none from `luma[1]`; greys
+/// untouched. The real machines print a dark colour deeper and duller than our curves alone, dark blues less violet
+/// (eval/frontier_cp/README.md, "Dark colours"). Default: off.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeepColour {
+    pub luma: [f64; 2],
+    /// Saturation gain.
+    pub saturation: f64,
+    /// Light gain of saturated colours (weighted as `hue_lightness`), magentas left out.
+    pub lightness: f64,
+    /// Hue rotation of cyans and blues towards cyan, degrees.
+    pub blue_shift: f64,
+}
+impl Default for DeepColour {
+    fn default() -> Self {
+        Self { luma: [0.0, 0.0], saturation: 1.0, lightness: 1.0, blue_shift: 0.0 }
+    }
+}
+
 /// Inferred Frontier model constants. Defaults are the values of
 /// `eval/frontier_model.json`; every one is meant to be calibrated.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,6 +384,8 @@ pub struct FrontierModelParams {
     pub hue_lightness: [f64; 6],
     /// Saturation gain per hue on top of `saturation`. All 1 = off.
     pub hue_saturation: [f64; 6],
+    /// How the machine prints dark colours.
+    pub deep_colour: DeepColour,
     /// Film-type balance of this stock (Fuji "film master" setup): fixed C, M, Y
     /// offset in logD, same sign as `FrontierParams::cmy` (+ = more of that
     /// colour). Applied with the keys but outside AutoSetup, which keeps
@@ -405,6 +427,7 @@ impl Default for FrontierModelParams {
             hue_shift: [0.0; 6],
             hue_lightness: [1.0; 6],
             hue_saturation: [1.0; 6],
+            deep_colour: DeepColour::default(),
             balance_cmy: [0.0, 0.0, 0.02],
             auto: FrontierAutoParams::default(),
         }

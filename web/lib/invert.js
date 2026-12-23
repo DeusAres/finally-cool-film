@@ -35,11 +35,17 @@ const LO_PCT = 0.005, HI_PCT = 0.998;
 const MID = 0.18;                       // display mid grey (linear, 18 %)
 const BLACK = 0.004;
 const KEY = 0.003;
+// Shadow slope at most (ln light per density, black -> mid grey): on a thin negative (fast films at their box speed: Delta 3200 has 0.11-0.14
+// density from the frame's thinnest point to mid grey, a colour film ~0.3-0.4) reaching BLACK took 2-3x the slope, and the grain came out
+// as black pepper (L* std 18.6 in the shadows, the Noritsu 8.5). Real labs print such a frame's blacks grey instead: so its black stays
+// above BLACK (blackOf). 14: the steepest of the colour frames measured, which so do not change; Delta's shadows then match the
+// Noritsu's (grain 11.9, L* of the 1 / 10 % darkest 11 / 21 against 15 / 20; 6.9).
+const SHADOW_SLOPE = 14;
 // Soft ends in log display light: past the white / black anchors the frame still has a few pixels (the anchors are
 // percentiles), so instead of clipping them the curve approaches white (ln 1 = 0) and FLOOR asymptotically, with slope 1 at
 // the join. SOFT_W: width of the white roll-off in ln units (0.12: the white anchor lands at 0.957 linear, 250/255);
-// FLOOR = BLACK / 8 with the same width at the bottom (the deepest film shadows never reach 0).
-const SOFT_W = 0.12, FLOOR = Math.log(BLACK / 8);
+// FLOOR: the black / 8 (ln), with the same width at the bottom (the deepest film shadows never reach 0).
+const SOFT_W = 0.12, FLOOR = -Math.log(8);
 // The two slopes' join: the slope (ln light per normalised density) goes from the lower one to the upper one along a
 // smoothstep CORNER_W wide on each side of mid grey (less where mid grey is near an end), and the two slopes are solved so
 // that the curve still passes exactly through black, mid grey and white (cornerCurve). 0.15: the histogram step becomes a
@@ -123,34 +129,36 @@ export function invertAnchors(scan, { shared = false, grey = null, ramp = null }
   return { lo, hi, xm: Math.min(XM_MAX, Math.max(XM_MIN, xm)) };
 }
 
-/** Uniform values for INVERT_WGSL: lo[3], 1 / range[3], xm, the G / B key offsets, then the mid grey's offset (ln units);
- * `ev`: where the mid grey lands, EV over MID. */
+/** Uniform values for INVERT_WGSL: lo[3], 1 / range[3], xm, the G / B key offsets, then the mid grey's offset and the
+ * black's light (ln units); `ev`: where the mid grey lands, EV over MID. */
 export function invertUniform({ lo, hi, xm }, { mshift = 0, yshift = 0, ev = 0 } = {}) {
-  return [...lo, ...hi.map((h, c) => 1 / (h - lo[c])), xm, mshift * KEY, yshift * KEY, ev * Math.LN2];
+  return [...lo, ...hi.map((h, c) => 1 / (h - lo[c])), xm, mshift * KEY, yshift * KEY, ev * Math.LN2, blackOf(xm * (hi[1] - lo[1]))];
 }
+/** The light (ln) the frame's black lands on, its mid grey `d` density above it: BLACK, more on a thin negative (SHADOW_SLOPE). */
+const blackOf = (d) => Math.max(Math.log(BLACK), Math.log(MID) - SHADOW_SLOPE * d);
 
 /** The joined curve's constants for a frame: window half-width w and the lower / upper slopes a0 / a1 such that
- * l(x) = ln BLACK + a0 x + (a1 - a0) G(x) passes through (xm, lm) and (1, 0), G = the integral of the smoothstep over
+ * l(x) = lb + a0 x + (a1 - a0) G(x) passes through (xm, lm) and (1, 0), G = the integral of the smoothstep over
  * [xm - w, xm + w] (left half 3w / 16, whole w). */
-function cornerCurve(xm, lm) {
+function cornerCurve(xm, lm, lb) {
   // w also stays under half of what keeps each solved slope positive (a1 > 0 iff w < 16 xm B / 3(A + B), a0 likewise with
   // A (1 - xm)): both stay above about half the straight lines' (a bright Luminosità on a dark frame: B small)
-  const lb = Math.log(BLACK), A = lm - lb, B = -lm;
+  const A = lm - lb, B = -lm;
   const w = Math.max(1e-4, Math.min(CORNER_W, 0.5 * xm, 0.5 * (1 - xm), 8 * xm * B / (3 * (A + B)), 8 * (1 - xm) * A / (3 * (A + B))));
   const iL = 3 * w / 16, iR = 13 * w / 16 + (1 - xm - w);   // the smoothstep's integral below / above mid grey
   const det = (xm - iL) * iR - iL * (1 - xm - iR);
   return { w, a0: (A * iR - iL * B) / det, a1: ((xm - iL) * B - (1 - xm - iR) * A) / det };
 }
 
-/** Display light (linear) of normalised density x: log-linear from (0, BLACK) through (xm, MID e^dm) to (1, 1), the two
+/** Display light (linear) of normalised density x: log-linear from (0, e^lb) through (xm, MID e^dm) to (1, 1), the two
  * slopes joined smoothly (cornerCurve), soft at both ends. */
-function displayLin(x, xm, dm) {
-  const lm = Math.log(MID) + dm, { w, a0, a1 } = cornerCurve(xm, lm);
+function displayLin(x, xm, dm, lb) {
+  const lm = Math.log(MID) + dm, floor = lb + FLOOR, { w, a0, a1 } = cornerCurve(xm, lm, lb);
   const p = Math.min(1, Math.max(0, (x - xm + w) / (2 * w)));
   const G = x <= xm - w ? 0 : x >= xm + w ? w + (x - xm - w) : 2 * w * (p ** 3 - p ** 4 / 2);
-  let l = Math.log(BLACK) + a0 * x + (a1 - a0) * G;
+  let l = lb + a0 * x + (a1 - a0) * G;
   if (l > -SOFT_W) l = -SOFT_W * Math.exp(-(l + SOFT_W) / SOFT_W);
-  else if (l < FLOOR + SOFT_W) l = FLOOR + SOFT_W * Math.exp((l - FLOOR - SOFT_W) / SOFT_W);
+  else if (l < floor + SOFT_W) l = floor + SOFT_W * Math.exp((l - floor - SOFT_W) / SOFT_W);
   return Math.exp(l);
 }
 
@@ -159,15 +167,15 @@ function displayLin(x, xm, dm) {
 export function invertCPU(px, u) {
   for (let c = 0; c < 3; c++) {
     const x = (-Math.log10(Math.max(T_MIN, srgbDec(px[c]))) - u[c]) * u[3 + c] + (c ? u[6 + c] : 0);   // keys: u[7] G, u[8] B
-    px[c] = srgbEnc(displayLin(x, u[6], u[9]));
+    px[c] = srgbEnc(displayLin(x, u[6], u[9], u[10]));
   }
 }
 
-/** WGSL: `invertNeg(c, o)`, the same as invertCPU on a display-encoded pixel, with the uniforms at P[o..o+9]; returns
+/** WGSL: `invertNeg(c, o)`, the same as invertCPU on a display-encoded pixel, with the uniforms at P[o..o+10]; returns
  * linear light. Needs srgbDec (color.js SRGB_WGSL). */
 export const INVERT_WGSL = /* wgsl */`
-fn invDisplay(x: vec3<f32>, xm: f32, dm: f32) -> vec3<f32> {
-  let lb = log(${BLACK.toFixed(6)}); let lm = log(${MID.toFixed(6)}) + dm;
+fn invDisplay(x: vec3<f32>, xm: f32, dm: f32, lb: f32) -> vec3<f32> {
+  let lm = log(${MID.toFixed(6)}) + dm;
   // cornerCurve (invert.js): the two slopes joined along a smoothstep, through black, mid grey and white
   let wa = min(${CORNER_W.toFixed(4)}, min(0.5 * xm, 0.5 * (1.0 - xm)));
   let cw = max(1e-4, min(wa, min(8.0 * xm * (-lm) / (3.0 * (-lb)), 8.0 * (1.0 - xm) * (lm - lb) / (3.0 * (-lb)))));
@@ -179,7 +187,7 @@ fn invDisplay(x: vec3<f32>, xm: f32, dm: f32) -> vec3<f32> {
   let win = 2.0 * cw * (p * p * p - p * p * p * p * 0.5);
   let G = select(select(win, vec3<f32>(cw) + (x - vec3<f32>(xm + cw)), x >= vec3<f32>(xm + cw)), vec3<f32>(0.0), x <= vec3<f32>(xm - cw));
   var l = vec3<f32>(lb) + a0 * x + (a1 - a0) * G;
-  let w = ${SOFT_W.toFixed(4)}; let f = ${FLOOR.toFixed(6)};
+  let w = ${SOFT_W.toFixed(4)}; let f = lb + (${FLOOR.toFixed(6)});
   l = select(l, -w * exp(-(l + w) / w), l > vec3<f32>(-w));
   l = select(l, f + w * exp((l - f - w) / w), l < vec3<f32>(f + w));
   return exp(l);
@@ -189,6 +197,6 @@ fn invertNeg(c: vec3<f32>, o: u32) -> vec3<f32> {
   let lo = vec3<f32>(P[o], P[o + 1u], P[o + 2u]);
   let k = vec3<f32>(P[o + 3u], P[o + 4u], P[o + 5u]);
   let x = (d - lo) * k + vec3<f32>(0.0, P[o + 7u], P[o + 8u]);
-  return invDisplay(x, P[o + 6u], P[o + 9u]);
+  return invDisplay(x, P[o + 6u], P[o + 9u], P[o + 10u]);
 }`;
-export const INVERT_LEN = 10;
+export const INVERT_LEN = 11;
