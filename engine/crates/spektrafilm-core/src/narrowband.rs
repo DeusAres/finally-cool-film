@@ -49,16 +49,16 @@ pub fn setup_model(bands: &NarrowbandParams) -> FrontierModelParams {
 /// `FrontierBase::setup_density`), encoded as `scan_lut`'s output. Equal channels = a grey the stock recorded as grey.
 pub fn setup_scan_lut(base: FrontierBase, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> FrontierLut {
     // the band densities of the nodes are cached (FrontierBase::raw_density_nodes): a rebuild is the setup map only
-    let nodes = move |n: usize| -> Vec<f64> {
+    let nodes = |n: usize| -> Vec<f32> {
         let raw = base.raw_density_nodes(data_min, data_max, n);
-        let mut out = vec![0.0f64; n * n * n * 3];
+        let mut out = vec![0.0f32; n * n * n * 3];
         out.par_chunks_exact_mut(3).zip(raw.par_iter()).for_each(|(dst, r)| {
             let d = base.setup_density_of_raw(*r);
-            dst.copy_from_slice(&d.map(|d| srgb_encode(from_f64(10f64.powf(-d).clamp(0.0, 1.0))) as f64));
+            dst.copy_from_slice(&d.map(|d| srgb_encode(from_f64(10f64.powf(-d).clamp(0.0, 1.0))) as f32));
         });
         out
     };
-    FrontierLut::from_grid(Box::new(nodes), data_min, data_max, steps)
+    FrontierLut::from_grid(nodes, data_min, data_max, steps)
 }
 
 #[cfg(test)]

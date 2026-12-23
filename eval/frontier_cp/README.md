@@ -381,7 +381,9 @@ passed the rule written before the fits. The look is 6.14's.
   -0.01, F4 and I9 +0.2..+0.4; the two halves pick different ends. Left.
 - **Vivid reds.** From -1 to +1 EV the real Frontier prints M4 5 L* darker against the same greys (49 / 46 / 44; Noritsu 57 / 56 / 55), ours stays (49 / 50 / 50). A scanner's constant cannot follow it: the film's layers
   or the lab's per-frame handling. Open.
-- **Open: the LUT.** The scan LUT has 17 nodes a side (engine `lut_resolution`). On Gold, Portra 400, Ektar at 0 EV with the keys refitted, 17 nodes against 49 differ by 0.9 dE00 on the Frontier's colours and 1.3 on the greys (at most 5.8);
-  33: 0.3 / 0.6. The distance from the real scans hardly changes (Frontier colours 3.65 / 3.22 / 3.88 -> 3.53 / 3.22 / 4.17), so it is no way to a better match, but it is as large as what is being fitted here.
+- **The LUT: the eval now reads the app's.** The app's GPU reads a 49-node table trilinearly; the CPU scan, so every fit in eval/ until 6.15, read a 17-node PCHIP surface of its own, up to 0.9 dE00 off it on the
+  colours and 1.3 on the greys (at most 5.8). One table and one reading now (engine `FrontierLut::apply`). The nine films measured again at -1 / 0 / +1 EV: colours of the six Kodaks 3.74 / 3.65 -> 3.76 / 3.72 on the
+  Frontier at 0 EV, 3.59 / 3.57 -> 3.53 / 3.59 on the Noritsu, no film more than 0.13 worse or better except Pro 400H on the Noritsu, 3.48 -> 3.72: the fits stand. The key search of `dark.py` also stopped
+  after three steps, 14 L* short on Portra 160's Noritsu frame at 0 EV under the new table; it now runs until the greys stop improving. The figures above this line are the old reading's.
 - **Open: 6.10's Noritsu yellows.** On Studio's SG, which 6.10 did not have, `yellow_hue_shift` 16 is not confirmed: without it the colours are 0.15-0.24 better on four Kodaks, equal on Portra 160, 0.14 worse on Ektar, 0.18-0.28 worse on
   the three Fujis (yellows alone without it: +0.09 +- 0.46). Left as it is.
