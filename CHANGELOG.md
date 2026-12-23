@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.18**: **I verdi-ciano del Frontier, e una tabella sola.**
+  - **Frontier**: turchesi e verdi acqua molto accesi erano 8-13 gradi troppo verdi su sei Kodak; ora girano verso il ciano come sulla macchina vera (campioni mai usati per la
+    taratura: errore da 4,4-4,5 a 3,3-3,7; pellicole Fuji da 7,0-7,7 a 5,1-5,3). Gli altri colori restano: la maggior parte delle foto cambia poco o niente.
+  - **Nessuno**: bianco e nero della foto si misuravano con una tabella della scansione più grossolana di quella che poi sviluppa la foto; ora è la stessa. Le ombre si spostano di
+    un soffio (al massimo circa 1 unità sulle foto di controllo).
+  - Anche gli strumenti di misura leggono la tabella dell'app: tarature rimisurate, restano valide.
 - **v6.17**: **Quello che chiedi non si perde**, neanche con la rete lenta o mentre la foto si sviluppa.
   - Una pellicola o un preset scelti un attimo prima di passare a un'altra foto restano alla foto giusta (la pellicola andava persa o finiva sull'altra).
   - Tocchi un'altra pellicola e torni subito a quella di prima: resta quella di prima (arrivava l'altra).

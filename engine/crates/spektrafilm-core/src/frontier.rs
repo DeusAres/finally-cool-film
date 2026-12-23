@@ -1343,7 +1343,7 @@ pub fn lut_node(data_min: [f64; 3], data_max: [f64; 3], n: usize, idx: usize) ->
 
 /// The baked scanner LUT: film density (cmy) -> encoded output (the Frontier's sRGB-encoded positive, or the
 /// narrowband scan's encoded band transmittance). One table, read the same way by the GPU (`scan_lut.wgsl`) and the CPU
-/// (`apply`): until 6.15 the CPU, so every fit of eval/, read a 17-node PCHIP surface of its own, about 1 dE00 off the app's
+/// (`apply`): until 6.17 the CPU, so every fit of eval/, read a 17-node PCHIP surface of its own, about 1 dE00 off the app's
 /// (eval/frontier_cp/README.md).
 pub struct FrontierLut {
     /// The nodes (r-major, 3 per node).

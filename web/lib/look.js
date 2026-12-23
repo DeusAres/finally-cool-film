@@ -112,7 +112,7 @@ export const V4_TOE_SLOPE = [1.0, 1.0];
 // Colour: saturation 0.92 and per-hue lightness / saturation / rotation (knots R Y G C B M; Fujifilm documents its LUT acting by
 // hue), the green sensor at 555 nm (red and orange apart), warm_hue_shift 6 for skin (faded on vivid ambers, frontier.rs
 // WARM_VIVID): chromatic dE00 -1 / 0 / +1 / +2 EV 3.5 / 4.0 / 3.5 / 3.7, chroma 1.06 of the real. History: eval/V4.md, "Look constants",
-// V4_FRONTIER. vivid_turn (6.16): the green-cyans, 8-13 deg (Lab) too green on six Kodaks, right on the Noritsu's scans of the same negatives, so the machine's.
+// V4_FRONTIER. vivid_turn (6.18): the green-cyans, 8-13 deg (Lab) too green on six Kodaks, right on the Noritsu's scans of the same negatives, so the machine's.
 // Their patches' dE00 4.4-4.7 -> 3.2-3.7, on nine films' Studio charts, unseen by the fit, -1.46 +- 0.27; greys and skin still (eval/frontier_cp/README.md, "The machines' own errors").
 // deep_colour (6.9, each machine its own): dark colours deeper, duller, dark blues less violet. Fitted on the dark patches of six Kodaks'
 // charts at -1 / 0 / +1 EV, the operator's keys free; dE00 on them, Frontier 6.4 -> 5.1, Noritsu 7.1 -> 5.3; fitted on three stocks and tested
