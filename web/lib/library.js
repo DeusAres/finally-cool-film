@@ -56,7 +56,7 @@ const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
  * shown photo; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
- * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js) }. Returns { add(files), rendered(photo), active() }.
+ * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js); landed(): once what was asked for on the photo is on it }. Returns { add(files), rendered(photo), active() }.
  */
 export function initLibrary(api) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
@@ -250,7 +250,10 @@ export function initLibrary(api) {
     if (shown === e && api.current() === e.photo) return true;
     if (offline(e)) { toast(`${e.name}: file da ricollegare (riapri la cartella o riaggiungilo)`); return false; }
     const my = ++openSeq;
+    // what was just asked for on the shown photo (a stock or a preset whose profile is on its way) is its own: it lands before the photo changes
+    if (shown) { await api.landed(); if (my !== openSeq) return false; }
     stash(); shown = null;
+    let start = null;   // the first step of its undo
     // the decode, its Auto and the photo's own turn, scanner and sliders render once, at the end (app.js quietly, 4.76)
     const ok = await api.quietly(async () => {
       const adopted = !!e.photo;   // a kept decode shows its source until its settings are restored (and rendered)
@@ -264,19 +267,21 @@ export function initLibrary(api) {
         await api.load(f);
         const p = api.current();
         if (my !== openSeq || !p || p.file !== f) return false;
-        e.photo = p; e.base = api.snapshot();
-        if (!e.state) e.state = e.base;
+        e.photo = p; e.base = p.opened;
+        if (!e.state) { start = e.patch ? over(e.base, e.patch) : e.base; e.state = api.snapshot(); }   // with what was moved while it developed
       }
       keep(e);
       // the patch into the state before the restore: an open that a newer one supersedes during the restore keeps it
       if (e.patch) { e.state = over(e.state, e.patch); e.patch = null; }
       const st = e.state;
       if (adopted || !sameJson(st, api.snapshot())) await api.restore(st);
+      start ??= api.snapshot();
       return my === openSeq;
     });
     if (!ok || my !== openSeq) return false;
     e.state = api.snapshot();
-    api.setHistory(e.hist || null);
+    api.setHistory(e.hist || { hist: [start], at: 0 });
+    if (!sameJson(start, e.state)) api.edited();   // a slider moved while the photo was developing: a step of its own
     shown = e; e.unreadable = false;
     paint(e); save(e);
     if (view === 'dev') aheadOf(e);
@@ -400,6 +405,7 @@ export function initLibrary(api) {
   async function exportAll() {
     const ts = targets();
     if (!ts.length || busyBatch) return;
+    if (api.exporting()) { toast('C’è già un’esportazione in corso: riprova appena finisce'); return; }   // no photo opens during one: they were all skipped
     busyBatch = true; drawCol();
     const names = new Set(), bar = () => $('lbpg'), stamp = new Date().toISOString().slice(0, 16).replace(/\D/g, '').replace(/(\d{8})/, '$1-');
     let ok = 0, n = 0, zip = null, part = 0, single = null;

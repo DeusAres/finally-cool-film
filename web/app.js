@@ -913,10 +913,14 @@ async function loadPhoto(file) {
     }
     if (gpu) log(`loaded${gpuMemory()}`);
     dropEngine();   // the input colour space is fixed at construction
+    // Where the photo starts from (Libreria's base and first undo step), taken before it shows: a slider moved while it develops is an edit.
+    // The exposure is the first Auto's (runAuto).
+    photo.opened = UI2_SNAPSHOT(); photo.opened.v.ev = null;
     showPreview();
     await runAuto();
     if (my !== loadSeq) return;   // a newer pick is decoding: its load enables the buttons
     photoUsable();
+    ui2?.photoLoaded(photo.opened);   // not after a failed load: the photo still shown keeps its undo
   } catch (e) {
     if (my !== loadSeq) { log(`load superseded: ${file.name} (${e?.message || e})`); return; }   // the newer pick owns the status
     log('load error: ' + (e?.stack || e));
@@ -938,7 +942,6 @@ function fileError(e) {
  * whose own load was superseded before it got here). */
 function photoUsable() {
   $('export').disabled = $('auto').disabled = $('exportIG').disabled = false;
-  ui2?.photoLoaded();
   $('exportIG').hidden = $('newPhoto').hidden = false;
 }
 
@@ -959,6 +962,7 @@ async function adoptPhoto(p) {
     rotPending = 0;   // the turn is the photo's (photo.rot)
     showPreview();
     photoUsable();
+    ui2?.photoLoaded(UI2_SNAPSHOT());   // its own history follows (library.js)
     return true;
   } finally {
     if (my === loadSeq) { loadingPhoto = false; if (!rendering && !exporting) setBusy(null); }
@@ -1056,6 +1060,7 @@ async function runAuto() {
   photo.autoEv = a.ev; photo.meterEv = a.meterEv; photo.autoCache = a.auto ? { [autoKey(a.ev)]: a.auto } : {}; photo.inv = null;
   $('ev').value = a.ev;
   syncOutputs();
+  photo.opened.v.ev ??= $('ev').value;
   log(`auto: ev ${a.ev} (meter ${a.meterEv})`);
   prepareScanner();
   await render();
@@ -1137,25 +1142,22 @@ function fetchProfile(id) {
   });
 }
 const hurry = () => { for (const soon of profileWaits) soon(); };
-/** Stock `id` for the photo (its profile fetched the first time), or false when it could not be loaded (offline, never fetched). */
+/** Stock `id` for the photo (its profile fetched the first time); the one on screen stays when it could not be loaded. */
 async function setFilm(id) {
-  const my = ++filmSeq;
+  const my = ++filmSeq;   // also back to the stock on screen: another one's profile still on the way does not land over it
+  if (id === film) return;
   $('stock').value = id;   // the choice shows at once; the render follows the profile
-  try { await loadFilm(id); } catch (e) {
-    log(`film ${id}: ${e?.message || e}`);
-    if (my === filmSeq) { $('stock').value = film; ui2?.redraw(); status('Pellicola non disponibile (sei offline?)'); }
-    return false;
-  }
-  if (my !== filmSeq) return false;
+  const here = await fetchProfile(id);
+  if (my !== filmSeq) return;
+  if (!here) { $('stock').value = film; ui2?.redraw(); status('Pellicola non disponibile (sei offline?)'); return; }
   await switchEngine(() => showFilm(id));
   log(`film ${id}`);
-  return true;
 }
 $('stock').innerHTML = [['Colore', false], ['Bianco e nero', true]].map(([name, bw]) => `<optgroup label="${name}">${
   FILMS.filter((f) => !!f.grain.bw === bw).map((f) => `<option value="${f.id}">${f.short}</option>`).join('')}</optgroup>`).join('');
 $('stock').value = film;
-// a choice of the user's own commits to UI 2's undo once applied (the profile may need a fetch first); restore does not
-$('stock').addEventListener('change', async () => { if ($('stock').value !== film && await setFilm($('stock').value)) ui2?.edited?.(); });
+// an edit like the scanner's: an undo, an export or another photo asked for meanwhile waits for it (its profile may need a fetch first)
+$('stock').addEventListener('change', () => { const id = $('stock').value; edit(() => setFilm(id)); });
 
 // ---------- export ----------
 // Full resolution rendered in tiles, one strip of tiles at a time; each strip
@@ -1554,7 +1556,7 @@ if (UI2) {
     snapshot: () => ui2.settling() ?? UI2_SNAPSHOT(), restore: ui2Restore, edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull, exporting: () => exporting, download, status,
-    lookOf, quietly, prefetch,
+    landed, lookOf, quietly, prefetch,
   });
 }
 $('exportIG').addEventListener('click', () => exportFull(true));

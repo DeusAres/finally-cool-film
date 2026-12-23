@@ -329,11 +329,11 @@ export function initUI2(api) {
     } finally { if (my === era) walking = half = false; }
     moved(); draw(false);
   }
-  /** Another photo's history: `h` ({ hist, at }), or one that starts from its state now. */
+  /** Another photo's history: `h` ({ hist, at }). */
   function begin(h) {
     clearTimeout(stepTimer); stepTimer = 0;   // a step still to commit was the last photo's
     era++; want = 0; walking = half = false;
-    ({ hist, at } = h ?? { hist: [api.snapshot()], at: 0 });
+    ({ hist, at } = h);
     syncUndo(); moved(); draw(false);
   }
   $('u2undo').onclick = () => go(-1);
@@ -823,7 +823,8 @@ export function initUI2(api) {
     if (job?.running) return;
     flush(); haptic();
     job?.note?.drop();
-    const my = job = { running: true, text: 'Leggo la foto intera…', pct: 3, file: null, sent: false, key: '', name: api.photoName(), shared: false, note: null };
+    const my = job = { running: true, text: 'Leggo la foto intera…', pct: 3, file: null, sent: false, key: '', name: api.photoName(), shared: false, note: null,
+      prev: job?.file && !job.shared ? job : job?.prev ?? null };   // a file not saved yet: back on offer if this export fails
     syncJob(); syncExport(); showJob();
     const watch = new MutationObserver(() => {
       const t = exportSays(st.textContent);
@@ -845,7 +846,7 @@ export function initUI2(api) {
       if (my.sent) { job = null; if (exportSheet()) setTimeout(() => { if (!job && exportSheet()) close(); }, 900); return; }
       if (exportSheet()) { showJob(); return; }   // it shows the result, or the error, and stays
       if (my.file) tellReady(my);
-      else job = null;   // the pill has the error
+      else job = my.prev;   // the pill has the error
     });
   }
 
@@ -878,7 +879,7 @@ export function initUI2(api) {
     const o = open; open = null;
     o.classList.remove('in'); setTimeout(() => o.remove(), 220);
     o.back?.focus?.({ preventScroll: true });
-    if (o.dataset.sheet === EXPORT && !job?.running && !job?.file) job = null;   // an error, seen: the next Esporta starts clean
+    if (o.dataset.sheet === EXPORT && !job?.running && !job?.file) { job = job?.prev ?? null; if (job) tellReady(job); }   // an error, seen: the next Esporta starts clean
     if (job?.running) pill.sync();   // the export goes on: the pill takes over its progress
   }
   function sheet(title, html, init) {
@@ -959,8 +960,9 @@ export function initUI2(api) {
   });
   let hinted = !!store.get('fcf_hint');
   return {
-    photoLoaded() { begin(); mascot.reset(); },
-    // Libreria (lib/library.js): each photo keeps its own undo history; null starts one from the photo's current state
+    /** Another photo, opened in the state `start`: what was moved while it developed is the first undo step. */
+    photoLoaded(start) { begin({ hist: [start], at: 0 }); commit(); mascot.reset(); },
+    // Libreria (lib/library.js): each photo keeps its own undo history
     history: () => { flush(); return { hist, at }; },
     setHistory: begin,
     /** The state an undo is putting back (null: none): the photo's, while the controls are still on their way to it. */

@@ -2,6 +2,13 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.17**: **Quello che chiedi non si perde**, neanche con la rete lenta o mentre la foto si sviluppa.
+  - Una pellicola o un preset scelti un attimo prima di passare a un'altra foto restano alla foto giusta (la pellicola andava persa o finiva sull'altra).
+  - Tocchi un'altra pellicola e torni subito a quella di prima: resta quella di prima (arrivava l'altra).
+  - Un cursore mosso mentre la foto si sviluppa si può annullare, e Azzera non lo prende più per il punto di partenza.
+  - Un file che non si apre non cancella più l'Annulla della foto sullo schermo.
+  - Se un'esportazione non riesce, il file di prima non ancora salvato torna disponibile.
+  - Computer: «Esporta» di gruppo durante un'altra esportazione lo dice, invece di saltare le foto.
 - **v6.16**: **L'obiettivo prima della pellicola, senza tinte sue.**
   - **Vignettatura**: niente più angoli arancioni. Scuriva già la luce prima della pellicola, ma aggiungeva anche una deriva calda (più rosso, meno blu, un'idea di
     vetro vecchio) che la pellicola raddoppiava. Ora toglie solo luce: un angolo grigio resta grigio su Nessuno (giallo da 3,9 a 0,6 a cursore pieno); il colore che
