@@ -62,9 +62,11 @@ def sf_image(params_json, npy, png, gains=None):
     r = subprocess.run(cmd, env=dict(os.environ, LD_LIBRARY_PATH=openblas()), capture_output=True, text=True)
     if r.returncode: sys.exit(r.stderr)
     return r.stderr
-def png_lin(png):   # the BT.2020 render as linear sRGB, clipped as an sRGB export is
+def enc_lin(v):   # an encoded BT.2020 render (0..1) as linear sRGB, clipped as an sRGB export is
+    return np.clip(dec(np.clip(v, 0, 1).astype(float)) @ (np.linalg.inv(SRGB) @ BT2020).T, 0, 1)
+def png_lin(png):
     from PIL import Image
-    return np.clip(dec(np.asarray(Image.open(png).convert('RGB')).astype(float) / 255) @ (np.linalg.inv(SRGB) @ BT2020).T, 0, 1)
+    return enc_lin(np.asarray(Image.open(png).convert('RGB')) / 255)
 def run(name, overrides, evs, gains=(1.0, 1.0, 1.0)):   # gains: the illuminant, per channel (tungsten: 1.486, 1, 0.439)
     import mkfrontier
     from PIL import Image

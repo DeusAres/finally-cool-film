@@ -300,30 +300,47 @@ other side); top to bottom alike (-2.7..-3.5, -2.0..-4.3).
   | all three +1 EV | 6.20/3.57 -> 6.05/3.28 -> 5.85/3.04 | 6.13/3.24 -> 5.29/2.59 -> 4.92/2.27 |
 
 ## The Fujis' own fit
-- **X-Tra's shadows are green, ours were not.** With the right light its greys at L* 5-15 still print a* +8.2 (Noritsu) / +5.0 (Frontier) over the real. The red density they miss follows the
-  exposure on the film, not the print's level: -0.18 / -0.16 / -0.13 at 3.1 EV under mid grey in the -1 / 0 / +1 EV frames, and the -1 EV Noritsu frame set aside as failed (fit_cp.py
-  BLACK_MAX) falls on the same line. The 2022 Fujifilm 200 and 400, same session, same light (on Gold's and Ultramax's profiles), need the opposite sign on the Noritsu. So it is the film's red layer, not the light, the scanner or a frame.
-- **Engine `toe`** (FilmCharacter): the R / B layers' own slope below -1.5 EV. The tint read on G corrects the greys but colours every dark red and blue with them (C200's dark patches on the Noritsu
-  5.3 -> 9.4 on the very frames it was fitted on); on the layer's own density a layer that the colour exposes stays put.
-- **Interimage.** C200's came from 16 photo pairs and X-Tra and Pro 400H were fitted against it, so all three shared its error (B from G about +0.14, R -> G -0.06, G +0.06, on both machines). One
-  common change fitted on two films helps the third in 17 of 18 frames (the other +0.03).
-- **Fit**: eval/character/fit_abs.py, each film on its own two 0 EV charts, one step for both machines (a step per machine: within 0.1 on held-out frames). The matrix and contrast are the negative's (Nessuno
-  too), the tints and toe the labs'. X-Tra's start has its -3 EV knots tied to -1.5's (the toe takes over) and TOE_R=0.5: left free it stops at 0.21; 0.5 was chosen on the -1 / 0 EV
-  greys (4.68 -> 4.47, 3.65 -> 3.44), so for X-Tra -1 EV is not a clean test. The values in films.js come from a faster copy of the same fit; fit_abs.py on C200 gives 0.45 / -0.33 for the toe
-  (0.55 / -0.32) and the interimage within 0.04.
-- **Result** (sf-eval, dE00 colours / dark colours / greys, means of the three films; 6.12 with the right light -> now). +2 EV was downloaded after the model was chosen; it was looked at before X-Tra's toe was
-  set to 0.5, but not for that choice (colours / greys there the same within 0.03 either way):
+Each Fuji fitted on its own charts, then judged on scenes no fit had used. Taken: Pro 400H. Not taken: C200, X-Tra 400.
+- **Why.** Pro 400H and X-Tra were fitted against C200 (V4.md 6.2), whose interimage came from 16 photo pairs: an error of C200's went into all three (B from G about +0.14,
+  R -> G -0.06, G +0.06; one common change fitted on two of the films helped the third in 17 of 18 chart frames).
+- **Engine `toe`** (FilmCharacter): the R / B layers' own slope below -1.5 EV. A tint read on G corrects the deep greys but colours every dark red and blue with them (C200's dark patches on the
+  Noritsu 5.3 -> 9.4 on the very frames it was fitted on); on the layer's own density a layer that the colour exposes stays put.
+- **Fit**: eval/character/fit_abs.py, the film's two 0 EV charts, one step for both machines. Matrix and contrast are the negative's (Nessuno too), tints and toe the labs'; films.js holds the script's values to 3
+  decimals. START is 6.12's character:
 
-  | | -1 EV (held out) | 0 EV (fit) | +1 EV (held out) | +2 EV (untouched) |
+      git show eb0fd2a:web/lib/films.js > web/lib/films612.mjs
+      node -e "import('./web/lib/films612.mjs').then(m => { const i = 'fujifilm_pro_400h'; console.log(JSON.stringify({ Frontier: m.filmCharacter(i, 'frontier'), Noritsu: m.filmCharacter(i, 'noritsu') })) })" > start.json
+      CP_REAL=real_fuji.json SG_REF=ColorCheckerSG_After_Nov2014.txt CHAR_WORK=scratch python3 -I eval/character/fit_abs.py fujifilm_pro_400h start.json
+
+  (delete films612.mjs after.) The render is read as floats: at 8 bits the toe's step never settled.
+- **Pro 400H on the charts** (dE00 colours / dark colours / greys, 6.12 with the right light -> now; +2 EV chose nothing):
+
+  | | -1 EV (held out) | 0 EV (fit) | +1 EV (held out) | +2 EV (held out) |
   |---|---|---|---|---|
-  | Frontier | 5.26/6.36/4.48 -> 4.33/4.64/3.09 | 5.29/6.23/3.49 -> 4.24/4.87/2.66 | 5.81/7.77/3.08 -> 5.07/6.76/2.77 | 6.60/9.62/3.25 -> 6.00/8.11/3.24 |
-  | Noritsu | 5.77/7.70/5.60 -> 4.42/5.96/3.55 | 4.60/5.49/3.76 -> 3.63/3.87/2.37 | 4.81/5.45/2.62 -> 3.89/4.35/2.37 | 5.28/7.06/2.96 -> 4.42/5.40/2.80 |
+  | Frontier | 4.63/6.53/3.07 -> 3.95/5.30/2.41 | 5.26/7.48/3.21 -> 4.25/5.79/2.54 | 5.70/8.93/3.63 -> 4.53/6.83/3.09 | 6.88/10.41/4.43 -> 5.79/8.35/3.79 |
+  | Noritsu | 4.90/5.62/2.82 -> 3.46/3.93/1.87 | 4.76/5.72/2.56 -> 3.40/3.47/1.42 | 5.12/6.33/2.96 -> 3.56/3.59/2.39 | 5.53/8.89/2.98 -> 4.08/5.85/2.42 |
 
-  Greys at L* 5-15, ours - real, 0 EV, Frontier | Noritsu: C200 b* +3.7 -> +1.3 | +5.1 -> +0.4; Pro 400H b* +4.3 -> +3.6 | +2.1 -> +0.1; X-Tra a* +5.0 -> +3.3 | +8.2 -> +4.9.
-  Every other stock renders the same pixels as before (chart, both machines).
-- **Other evidence is mixed.** The photo pairs (fit_pairs.py targets; rms greys a* b* / hue families, weighted): C200 2.25 / 1.68 -> 2.01 / 2.17, X-Tra 5.97 / 4.48 -> 6.11 / 4.40, Pro 400H 4.88 / 3.43 -> 5.90 / 4.10.
-  They are other labs, lights and (two of three) scans against a stock whose own character is not exact; C200's old values had been fitted on them.
+- **The scenes** (eval/character/scenes.py; the site's Exterior, Landscape, Studio, Night at 0 EV on the three films; V4.md's held-out check, no fit used them). `pairs`: one film's scan read back through our model of it, the
+  other film rendered on that scene against its real scan, both ways round; an error common to the two films cancels. `studio`: the ColorChecker SG in Studio, known patches under another light. The rule was
+  written before the results: taken if the held-out charts are better and neither test is worse by more than its noise (4 scenes; the patches); else shrunk or a term dropped; else left.
+
+  | change, + = worse | pairs with C200: greys, hues | Studio: colours, greys |
+  |---|---|---|
+  | **Pro 400H** (C200 as it is) | +0.07 +- 0.20, -0.09 +- 0.28 | -0.93 +- 0.19, -0.77 +- 0.09 |
+  | C200, X-Tra both new | +0.18 +- 0.17, +0.87 +- 0.46 | C200 -0.36 +- 0.18, -0.44 +- 0.14; X-Tra -0.60 +- 0.12, +0.24 +- 0.08 |
+  | C200 new, X-Tra as it is | +0.39 +- 0.21, +1.39 +- 0.47 | |
+
+  - X-Tra fails, though its charts are better (colours at 0 EV Frontier 5.33 -> 4.15, Noritsu 4.78 -> 3.81). Shrunk to 0.75 / 0.5 / 0.25 or without its matrix, toe, tints or contrast: none passes both (a scratch copy of
+    the test on cached film densities, which agrees with scenes.py within the noise). A toe R of 0.5, picked by hand on the chart's -1 / 0 EV greys, is clearly worse: greys +0.49 +- 0.10, hues
+    +0.82 +- 0.39. The free fit gives 0.14.
+  - C200 passes alone, but with X-Tra left as it is the two films' difference gets clearly worse: they go together or not at all.
+- **Skies.** The SG's sky-like blues (B5 B6 C5 C7 G2 J4) are cyaner on the real Pro 400H (hue 223 / 218, Frontier / Noritsu, in Studio) than on C200 (233 / 231). Ours against them, 6.12 -> now (charts: the scratch copy): charts -1..+2 EV
+  Frontier +4..+9 -> -3..+3 deg, Noritsu +7..+10 -> 0..+2; Studio +15 -> +10, +18 -> +10. So its teal sky is the film's, and it was too violet before. C200's new fit went the wrong way on the charts
+  (-3..0 -> -9..-5, Noritsu -3..+6 -> -10..-7) and the right one in Studio. Landscape's sky is nearly white (C* under 3): its hue says nothing.
+- **What only the charts and Studio's chart support**: Pro 400H's absolute colours. The pairs cannot see an error it shares with C200.
+- **X-Tra's shadows stay open.** With the right light its greys at L* 5-15 print a* +8.2 (Noritsu) / +5.0 (Frontier) over the real. The red density they miss follows the exposure on the film, not the print's
+  level (-0.18 / -0.16 / -0.13 at 3.1 EV under mid grey in the -1 / 0 / +1 EV frames), so it is the film's red layer; the same session's Fujifilm 200 / 400 need the opposite sign. Shadows a* on the pairs improve with
+  the new fit; its mids and hues do not. C200's deep greys stay b* +3.7 / +5.1 over the real.
+- **Against it**: Richard Photo Lab's pairs (Pro 400H - Portra 400, Frontier; V4.md) go from 4.84 / 3.43 to 5.77 / 3.99 (rms greys a* b* / hue families): another lab, and against our Portra 400.
 - **A level the chart cannot see**: a tint common to every level is the operator's keys', so fit_abs.py keeps the old mean of the tints at -1.5 / 0 / +1.5 EV.
-- **Tried and left.** `setup_toe_slope` R 1.3 / 1.6 for the Fujis (greys at +1 EV 2.73 -> 3.52 / 4.08), B 1.3 (worse); the Frontier's `cool_neutral_warm` 0.5 / 0 (under 0.15); toe R 0.8 / 1.2 on X-Tra (worse).
-- **Open.** X-Tra's a* is half corrected at 0 EV on the Noritsu and too green when overexposed (-3.4 / -6.8 at +1 / +2 EV, -2.2 / -6.8 before), its dark colours there +0.3..+0.5 worse. On the
-  Frontier the vivid reds print 6-8 L* too light on the Fujis (3-5 on the Kodaks: partly the machine's) and the dark cyans D9 / B7 / E9 25-55 deg off; at +2 EV its dark colours stay at 8.
+- **Tried and left.** `setup_toe_slope` R 1.3 / 1.6 for the Fujis (greys at +1 EV 2.73 -> 3.52 / 4.08), B 1.3 (worse); the Frontier's `cool_neutral_warm` 0.5 / 0 (under 0.15).

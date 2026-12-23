@@ -12,7 +12,7 @@ STOCKS = {'kodak_gold_200': 'Gold', 'kodak_ultramax_400': 'Ultramax', 'kodak_por
           'kodak_portra_800': 'Portra800', 'kodak_ektar_100': 'Ektar'}
 FUJIS = {'fujifilm_c200': 'C200', 'fujifilm_xtra_400': 'Superia400', 'fujifilm_pro_400h': 'Pro400H'}   # the other session (its own light)
 CHARTS = {**STOCKS, **FUJIS}
-STEP = 0.06   # finite-difference step of the keys (the render is 8-bit)
+STEP = 0.06   # finite-difference step of the keys
 def character(stock, scan):
     js = f"import('{ROOT}/web/lib/films.js').then((m) => console.log(JSON.stringify(m.filmCharacter('{stock}', '{scan.lower()}'))))"
     return json.loads(subprocess.run(['node', '-e', js], capture_output=True, text=True, check=True).stdout)

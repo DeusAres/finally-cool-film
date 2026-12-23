@@ -58,11 +58,10 @@ export const FILMS = [
   { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: { area: 6.6, cloud: 2.6, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 3200 },
 ];
 const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
-// The fitted characters (engine FilmCharacter fields; density units): the Kodaks from eval/character/fit_cp.py (eval/V4.md), the three Fujis
-// from fit_abs.py on their own charts (0 EV, tested on -1 / +1 / +2 EV; eval/frontier_cp/README.md "The Fujis' own fit"). Their tint on Nessuno
-// stays the photos' (eval/xtra/README.md). `toe` (their R / B layers falling at another rate below -1.5 EV: X-Tra's green shadows) is with the
-// labs: seen only through them, and the real camera-scanned Superia negative is neutral there. X-Tra's R 0.5 is a choice on the -1 / 0 EV greys (the fit
-// alone: 0.2), and its -3 EV tint B, twice as strong before, was the same thing seen from the greys only.
+// The fitted characters (engine FilmCharacter fields; density units): from eval/character fit_cp.py (Kodaks, X-Tra), fit_pairs.py (C200), see eval/V4.md;
+// Pro 400H from fit_abs.py on its own charts (0 EV), tested on -1 / +1 / +2 EV and on photos (eval/frontier_cp/README.md "The Fujis' own fit"; there too
+// why the same fit of C200 and X-Tra is not here). Its tint on Nessuno stays the photos' (eval/xtra/README.md). `toe` (the R / B layers falling at another
+// rate below -1.5 EV) is with the labs: seen only through them.
 const FILM_CHARACTER = {
   kodak_ultramax_400: { contrast: 0.278, shadow_contrast: 0.248, matrix: [[-0.021, 0.002, 0.019], [0.011, -0.031, 0.02], [-0.031, 0.156, -0.125]],
     tint_r: [0.005, 0.005, -0.029, -0.038, -0.003], tint_b: [0.04, 0.04, 0.058, 0.05, -0.031],
@@ -84,18 +83,18 @@ const FILM_CHARACTER = {
     tint_r: [-0.06, -0.06, -0.063, -0.043, 0.03], tint_b: [0.046, 0.046, 0.057, 0.033, -0.023],
     lab: { frontier: { tint_r: [-0.018, -0.018, 0.045, 0.03, -0.068], tint_b: [-0.003, -0.003, -0.067, -0.058, -0.053] },
       noritsu: { tint_r: [-0.055, -0.055, 0.01, 0.012, -0.081], tint_b: [0.046, 0.046, 0.023, 0.015, -0.025] } } },
-  fujifilm_c200: { contrast: -0.064, shadow_contrast: -0.043, matrix: [[0.052, -0.149, 0.097], [-0.059, 0.02, 0.039], [0.025, 0.052, -0.077]],
+  fujifilm_c200: { contrast: -0.114, shadow_contrast: -0.092, matrix: [[0.091, -0.157, 0.067], [-0.003, -0.034, 0.036], [0.046, -0.086, 0.041]],
     tint_r: [-0.005, -0.005, 0.003, 0.012, 0.012], tint_b: [-0.011, -0.011, -0.002, -0.002, -0.002],
-    lab: { frontier: { tint_r: [0.015, 0.006, 0.008, 0.001, -0.026], tint_b: [-0.05, -0.016, -0.018, 0.015, 0.012], toe: [0.55, -0.32] },
-      noritsu: { tint_r: [0.015, 0.006, 0.008, 0.001, -0.026], tint_b: [-0.05, -0.016, -0.018, 0.015, 0.012], toe: [0.55, -0.32] } } },
-  fujifilm_xtra_400: { contrast: -0.175, shadow_contrast: -0.137, matrix: [[0.165, -0.271, 0.106], [-0.119, 0.051, 0.068], [0.014, 0.029, -0.043]],
+    lab: { frontier: { tint_r: [-0.009, -0.009, 0.011, 0.013, 0.013], tint_b: [-0.021, -0.021, 0.003, -0.001, -0.001] },
+      noritsu: { tint_r: [-0.009, -0.009, 0.011, 0.013, 0.013], tint_b: [-0.021, -0.021, 0.003, -0.001, -0.001] } } },
+  fujifilm_xtra_400: { contrast: -0.192, shadow_contrast: -0.031, matrix: [[0.179, -0.263, 0.084], [-0.047, -0.02, 0.067], [0.031, -0.102, 0.071]],
     tint_r: [-0.005, -0.009, 0.008, 0.014, 0.014], tint_b: [-0.005, -0.005, -0.005, -0.01, -0.01],
-    lab: { frontier: { tint_r: [0.002, -0.022, 0.006, 0.027, 0.012], tint_b: [-0.074, -0.029, 0.01, 0.021, 0.001], toe: [0.5, 0] },
-      noritsu: { tint_r: [0.002, -0.022, 0.006, 0.027, 0.012], tint_b: [-0.074, -0.029, 0.01, 0.021, 0.001], toe: [0.5, 0] } } },
-  fujifilm_pro_400h: { contrast: -0.122, shadow_contrast: -0.052, matrix: [[0.175, -0.239, 0.064], [-0.092, 0.114, -0.022], [0.018, 0.05, -0.068]],
+    lab: { frontier: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] },
+      noritsu: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] } } },
+  fujifilm_pro_400h: { contrast: -0.124, shadow_contrast: -0.056, matrix: [[0.142, -0.214, 0.072], [-0.088, 0.111, -0.023], [0.014, 0.051, -0.065]],
     tint_r: [-0.011, -0.011, -0.011, 0.001, 0.001], tint_b: [-0.018, -0.018, 0.016, 0.02, 0.02],
-    lab: { frontier: { tint_r: [0.016, -0.001, 0.029, 0.014, 0.016], tint_b: [-0.06, -0.003, -0.039, -0.019, 0.047], toe: [0.22, -0.17] },
-      noritsu: { tint_r: [-0.016, -0.033, -0.022, -0.021, 0.016], tint_b: [-0.057, 0, -0.008, 0.023, 0.056], toe: [0.22, -0.17] } } },
+    lab: { frontier: { tint_r: [0.031, -0.001, 0.026, 0.015, 0.016], tint_b: [-0.06, -0.006, -0.037, -0.018, 0.049], toe: [0.238, -0.184] },
+      noritsu: { tint_r: [-0.001, -0.033, -0.025, -0.02, 0.016], tint_b: [-0.057, -0.003, -0.006, 0.024, 0.058], toe: [0.238, -0.184] } } },
   // Sun-kissed (6.5, on Gold's profile: no data sheet exists): Adam Insights' chart (a screen with the primaries) on it against the
   // same on Kodacolor 100, taken as Gold's equal (unverified), and natural colours kept at Gold's hue, duller; eval/newfilms/README.md.
   // Phoenix: nothing on the negative; in the labs the softer gradation Harman's own scanner settings ask for (SP-3000 gamma
