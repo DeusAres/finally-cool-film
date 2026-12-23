@@ -39,8 +39,11 @@ const moveAll = () => {
   const jpg = async (long) => Buffer.from(await p.evaluate(shrink, [require('fs').readFileSync(photo).toString('base64'), long]), 'base64'), big = { name: 'grande.jpg', mimeType: 'image/jpeg', buffer: await jpg(LONG) }, mid = { ...big, buffer: await jpg(1100) }, small = { name: 'piccola.jpg', mimeType: 'image/jpeg', buffer: await jpg(500) };
   /** Export, `during` it once the second tile starts, save: { name, size, sha }. */
   const save = async (during) => {
-    await p.click('#u2export'); await p.click('#u2full'); if (during) { await u.running(); await during(); }
-    await p.waitForSelector('#u2share'); await p.evaluate(() => { window.__shared = null; }); await p.click('#u2share'); await p.waitForFunction(() => window.__shared); await p.waitForTimeout(260); return p.evaluate(() => window.__shared);
+    await p.click('#u2export'); await p.click('#u2full'); await p.waitForFunction(() => /^Esporto/.test(document.getElementById('status').textContent), null, { polling: 10 }); if (during) { await u.running(); await during(); }
+    await u.ended(); const said = await p.evaluate(() => document.getElementById('status').textContent);
+    if (await p.waitForSelector('#u2share', { timeout: 2000 }).catch(() => null)) { await p.evaluate(() => { window.__shared = null; }); await p.click('#u2share'); await p.waitForFunction(() => window.__shared); }
+    else await p.evaluate((sha) => { window.__shared = { size: 'no file', sha }; }, said);
+    await p.evaluate(() => document.querySelector('.u2x')?.click()); await p.waitForTimeout(260); return p.evaluate(() => window.__shared);
   };
   // the crop: the same file from Ritaglia as from Base; and with everything moved meanwhile
   await p.setInputFiles('#pick', big); await u.quiet(); await p.click('.u2nav [data-g=scanner]'); await p.waitForTimeout(330); await p.click('[data-scan=scanFrontier]'); await u.quiet(); await u.set({ htHi: 5, htLo: 5, dust: 0.3, frame: 3 }); await u.quiet();

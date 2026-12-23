@@ -105,11 +105,11 @@ const watchFrame = async () => {
   await u.touch('touchStart', [170, 150]); await p.waitForTimeout(500); ok('a held photo shows the original', await u.vis('#badge')); await u.touch('touchEnd'); await p.waitForTimeout(80); ok('until it is let go', !(await u.vis('#badge')));
   ok('Adatta away when fitted', !(await u.vis('#fit'))); await drag(u, [170, 150], [40, 0]); await p.waitForTimeout(450);
   ok('a pan is not a hold', !(await u.vis('#badge'))); await u.touch('touchEnd'); await p.click('#fit'); await p.waitForTimeout(50); ok('Adatta fits', !(await u.vis('#fit')));
-  // still under a finger that trembles, or that moves once the original shows; a double tap zooms once; the window left with it held
+  // a double tap zooms once; still under a finger that trembles, or that moves once the original shows; the window left with it held
+  await p.waitForTimeout(350); for (let i = 0; i < 2; i++) { await p.touchscreen.tap(170, 150); await p.waitForTimeout(60); } await p.waitForTimeout(400); ok('a double tap zooms, once', await u.vis('#fit')); await p.click('#fit'); await p.waitForTimeout(350);
   const at = () => p.evaluate(() => document.getElementById('view').style.transform), rest = await at();
   await u.touch('touchStart', [170, 150]); await u.touch('touchMove', [174, 153]); await p.waitForTimeout(450); await u.touch('touchMove', [210, 190]); ok('holding the original does not drag it', await u.vis('#badge') && await at() === rest);
   await p.evaluate(() => dispatchEvent(new Event('blur'))); ok('the window left: the original is let go', !(await u.vis('#badge'))); await u.touch('touchEnd');
-  await p.waitForTimeout(350); for (let i = 0; i < 2; i++) { await p.touchscreen.tap(170, 150); await p.waitForTimeout(60); } await p.waitForTimeout(400); ok('a double tap zooms, once', await u.vis('#fit')); await p.click('#fit');
   // a drag the system takes away is an undo step like any other
   const e0 = await u.val('ev'); await u.touch('touchStart', [thumb, y]); for (const d of [10, 20, 30]) await u.touch('touchMove', [thumb + d, y]); await u.touch('touchCancel'); await p.waitForTimeout(100); const e1 = await u.val('ev');
   await p.click('#u2undo'); await u.quiet(); ok('a drag taken away by the system can be undone', e1 > e0 && same(await u.val('ev'), e0), `${e0} ${e1} ${await u.val('ev')}`);
