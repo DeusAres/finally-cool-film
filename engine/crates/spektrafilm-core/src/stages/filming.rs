@@ -3,7 +3,7 @@
 /// Full Hanatos2025 path: RGB → XYZ → xy chromaticity → tc coordinates →
 /// 2D LUT lookup (spectra × sensitivity) → per-channel film raw exposure.
 use rayon::prelude::*;
-use spektrafilm_gpu::ComputeBackend;
+use spektrafilm_gpu::{ComputeBackend, HashGrain};
 use spektrafilm_math::colorspace;
 use spektrafilm_math::image::ImageBuf;
 use spektrafilm_math::precision::{from_f32, from_f64, to_f32};
@@ -24,9 +24,6 @@ fn print_stage_timing(enabled: bool, stage: &str, start: Instant) {
 }
 
 /// Compute pixel size in micrometers from film format and image dimensions.
-/// Reference pixel pitch of the calibrated grain look: 36 mm / 2000 px.
-pub const GRAIN_REF_PIXEL_UM: f64 = 18.0;
-
 pub fn pixel_size_um(film_format_mm: f32, width: u32, height: u32) -> f32 {
     film_format_mm * 1000.0 / width.max(height) as f32
 }
@@ -468,76 +465,31 @@ pub fn develop(
 
     // Grain
     let grain = &params.film_render.grain;
-    if grain.applies() && grain.is_hash() {
+    if grain.applies() {
         let t = Instant::now();
-        let (hg, gb) = hash_grain_setup(params, film, density_cmy.width, density_cmy.height);
-        // The dye-cloud blur shapes the grain only: blurring the whole density
-        // softened the image itself as soon as Grana was on (the film's image
-        // sharpness is the scatter stage's, before the curves). The scanner's
-        // sharpening (GrainBlur) too; the fast crystals' grain gets its own blur.
-        density_cmy = if gb.fast_px > 0.0 {
-            let [fast, slow] = spektrafilm_model::grain_hash::apply_grain_hash_split(&density_cmy, &hg);
-            let (fast, slow) = (gb.apply(backend, &fast, 1), gb.apply(backend, &slow, 0));
-            let mut out = density_cmy;
-            for ((o, &f), &s) in out.data.iter_mut().zip(fast.data.iter()).zip(slow.data.iter()) {
-                *o += f + s;
-            }
-            out
-        } else if gb.soft_px > 0.1 || gb.sharpen[1] > 0.0 {
-            let mut dev = spektrafilm_model::grain_hash::apply_grain_hash(&density_cmy, &hg);
-            for (g, &d) in dev.data.iter_mut().zip(density_cmy.data.iter()) {
-                *g -= d;
-            }
-            let dev = gb.apply(backend, &dev, 0);
-            let mut out = density_cmy;
-            for (o, &g) in out.data.iter_mut().zip(dev.data.iter()) {
-                *o += g;
-            }
-            out
-        } else {
-            spektrafilm_model::grain_hash::apply_grain_hash(&density_cmy, &hg)
-        };
-        print_stage_timing(stage_timings, "filming_develop.grain_hash", t);
-    } else if grain.active && !grain.is_hash() {
-        let t = Instant::now();
-        // Use f64 throughout — Python reads these from JSON as f64; the
-        // f32 storage in `GrainParams` would otherwise truncate to ~7
-        // decimals and shift every Poisson lambda by ~5e-8, producing a
-        // visibly different grain pattern.
-        let density_max = film.grain_density_max();
-        density_cmy = spektrafilm_model::grain::apply_grain_to_density(
-            &density_cmy,
-            pix_um,
-            grain.agx_particle_area_um2,
-            grain.agx_particle_scale,
-            grain.density_min,
-            density_max,
-            grain.uniformity,
-            grain.blur,
-            grain.n_sub_layers,
-            grain.monochrome,
-            backend,
-        );
+        let (hg, cloud_px) = grain_setup(params, film, density_cmy.width, density_cmy.height);
+        // The dye clouds' blur shapes the grain only: the image's own softness is the scatter stage's, before the curves.
+        let mut dev = spektrafilm_model::grain_hash::grain_dev_image(&density_cmy, &hg);
+        if cloud_px > 0.0 {
+            dev = backend.gaussian_blur(&dev, cloud_px);
+        }
+        for (o, &g) in density_cmy.data.iter_mut().zip(dev.data.iter()) {
+            *o += g;
+        }
         print_stage_timing(stage_timings, "filming_develop.grain", t);
     }
 
     density_cmy
 }
 
-/// Pixel pitch (um on the film) at which GrainParams `scan_noise` is the per-pixel sigma; at other pitches it is averaged
-/// over the pixel's area (sigma x REF / pitch), so the preview and the export show the same noise at the same size.
-pub const SCAN_NOISE_REF_UM: f64 = 10.0;
+/// Dye clouds smaller than this (sigma, px) are not blurred: the grain is per pixel, with the clouds' amplitude loss alone. The
+/// blur would only move up to a tenth of a pixel's deviation onto its neighbours, for two more full-frame passes.
+const CLOUD_MIN_PX: f64 = 0.2;
 
-/// Inputs of the counter-based grain for an `image_w x image_h` region, plus
-/// its blurs (`GrainBlur`). The pixel pitch comes from
-/// `frame_px` (the whole frame) when given, so tiles/previews/exports share it.
-/// Shared by the CPU stage and the GPU-resident chain.
-pub fn hash_grain_setup(
-    params: &RuntimeParams,
-    film: &Profile,
-    image_w: u32,
-    image_h: u32,
-) -> (spektrafilm_model::grain_hash::HashGrain, GrainBlur) {
+/// Inputs of the grain for an `image_w x image_h` region and the px sigma of its dye clouds' blur (0: none needed). The pixel
+/// pitch comes from `frame_px` (the whole frame) when given, so tiles, previews and exports share it. Shared by the CPU stage
+/// and the GPU-resident chain.
+pub fn grain_setup(params: &RuntimeParams, film: &Profile, image_w: u32, image_h: u32) -> (HashGrain, f32) {
     let g = &params.film_render.grain;
     let (fw, fh) = if g.frame_px[0] >= 1.0 && g.frame_px[1] >= 1.0 {
         (g.frame_px[0] as u32, g.frame_px[1] as u32)
@@ -545,156 +497,37 @@ pub fn hash_grain_setup(
         (image_w, image_h)
     };
     let pix_um = pixel_size_um(params.camera.film_format_mm, fw, fh) as f64;
-    let n_sub = g.n_sub_layers.max(1);
-    let dmax_curves = film.grain_density_max();
-    let mut hg = spektrafilm_model::grain_hash::HashGrain {
+    let dmax = film.grain_density_max();
+    let fast_k = g.fast_k.max(1.0);
+    let cloud = g.cloud_um as f64 / pix_um;
+    let (cloud_px, gain) = if cloud >= CLOUD_MIN_PX {
+        (discrete_matched_sigma(cloud), 1.0)
+    } else {
+        (0.0, pixel_integrated_gain(cloud.max(1e-3)))
+    };
+    let hg = HashGrain {
         seed: g.seed,
-        origin: [g.origin_px[0].max(0.0).round() as u32, g.origin_px[1].max(0.0).round() as u32],
-        n_sub_layers: n_sub,
+        origin: g.origin_px.map(|v| v.max(0.0).round() as u32),
         monochrome: g.monochrome,
-        density_min: [0.0; 3],
-        density_max: [0.0; 3],
-        n_particles: [0.0; 3],
-        uniformity: [0.0; 3],
-        micro_sigma: g.micro_structure[0].max(0.0),
-        amount: g.amount as f32,
-        fast_count_frac: g.fast_count_frac,
-        fast_k: g.fast_k.max(1.0),
-        // the fast share carries at most 1 / k of the density (p_slow stays a fraction at full development)
-        fast_od_share: g.fast_od_share.clamp(0.0, 0.999 / g.fast_k.max(1.0)),
-        grain_gain_dense: g.grain_gain_dense.max(0.0),
-        grain_gain_from: g.grain_gain_from.clamp(0.0, 0.99),
-        grain_gain_to: g.grain_gain_to.clamp(g.grain_gain_from.clamp(0.0, 0.99) + 0.01, 1.0),
-        // per pixel: the sigma over SCAN_NOISE_REF_UM pixels, averaged over this pixel's area (1 / pitch)
-        scan_noise: (g.scan_noise as f64 * SCAN_NOISE_REF_UM / pix_um) as f32,
-        scan_noise_slope: g.scan_noise_slope,
-        scan_noise_chroma: g.scan_noise_chroma,
+        density_min: g.density_min.map(|v| v as f32),
+        density_max: std::array::from_fn(|c| (dmax[c] + g.density_min[c]) as f32),
+        n_particles: [(pix_um * pix_um / g.crystal_area_um2.max(1e-4)) as f32; 3],
+        uniformity: g.uniformity.map(|v| v as f32),
+        fast_count_frac: g.fast_count_frac.clamp(1e-5, 0.5),
+        // the fast crystals carry at most 1 / k of the density (the slow ones' fraction stays a fraction at full development)
+        fast_od_share: g.fast_od_share.clamp(0.0, 0.999 / fast_k),
+        fast_k,
+        layer_coupling: g.layer_coupling.clamp(0.0, 1.0),
+        amount: (g.amount * gain) as f32,
     };
-    for c in 0..3 {
-        let area = g.agx_particle_area_um2 * g.agx_particle_scale[c];
-        hg.n_particles[c] = ((pix_um * pix_um / area) / n_sub as f64) as f32;
-        hg.density_min[c] = g.density_min[c] as f32;
-        hg.density_max[c] = (dmax_curves[c] + g.density_min[c]) as f32;
-        hg.uniformity[c] = g.uniformity[c] as f32;
-    }
-    // `blur` is calibrated in px of the reference preview (2000 px across a
-    // 36 mm frame = 18 um/px); convert it to um on the film so the blur (and
-    // hence the grain look at a given display size) does not depend on the
-    // render resolution.
-    let blur_um = g.blur as f64 * GRAIN_REF_PIXEL_UM;
-    let blur_um = (blur_um * blur_um + (g.blur_dye_clouds_um as f64).powi(2)).sqrt();
-    let blur_px = blur_um / pix_um;
-    // Each pixel's counts integrate the film over the pixel's own area, so the
-    // grain the pixel grid should show is (white noise * gaussian) box-averaged
-    // per pixel. A sampled gaussian of the same sigma smooths that much less
-    // when sigma is under ~1 px (sigma 0.45 px: grain std x1.19 too high, the
-    // preview looked ~30 % grainier than the export seen at the same size), so
-    // the kernel sigma is the one whose noise-variance gain matches the
-    // pixel-integrated one. Converges to blur_px above ~1.5 px (export sizes).
-    // (Replaces the earlier s^0.47 fit for pixels coarser than 18 um, same effect.)
-    let soft_px = if g.blur > 0.0 { discrete_matched_sigma(blur_px) } else { blur_px };
-    let fast_px = |m: f64| {
-        if g.blur_fast > 0.0 && n_sub >= 2 {
-            let um = (g.blur_fast as f64 * GRAIN_REF_PIXEL_UM).hypot(g.blur_dye_clouds_um as f64);
-            discrete_matched_sigma(um * m / pix_um)
-        } else {
-            0.0
-        }
-    };
-    let r_px = (g.scan_sharpen_um as f64 / pix_um) as f32;
-    let sharpen = if g.scan_sharpen > 0.0 && r_px > 0.0 { [r_px, g.scan_sharpen] } else { [0.0, 0.0] };
-    // one emulsion for B&W: its single noise field gets one blur
-    let layer_blur = if g.monochrome { [1.0; 3] } else { g.layer_blur_fast };
-    let (fast, fast_gain) = layer_blurs(fast_px, layer_blur, sharpen);
-    let soft = soft_px as f32;
-    let gb = GrainBlur {
-        soft_px: soft,
-        fast_px: fast_px(1.0) as f32,
-        layer_px: [[soft; 3], fast],
-        layer_gain: [[1.0; 3], fast_gain],
-        sharpen,
-    };
-    (hg, gb)
+    (hg, cloud_px as f32)
 }
 
-/// Per-layer sigmas (`sigma_px(multiplier)`, the population's px sigma) and amplitude gains of one grain population for
-/// the per-layer multipliers `mult` (GrainParams `layer_blur_fast`; the slow population keeps one blur). A wider kernel
-/// alone lowers a layer's grain std (white noise: variance gain ~ 1 / sigma^2), so each layer's blurred deviation is
-/// scaled by sqrt(V(base) / V(layer)), V = the white-noise variance gain of the whole sampled kernel (scanner sharpening
-/// included): the same std as with multiplier 1, the grain only coarser or finer. Multiplier 1 gives exactly the base
-/// sigma and gain 1.0 (ratio of equal numbers).
-fn layer_blurs(sigma_px: impl Fn(f64) -> f64, mult: [f32; 3], sharpen: [f32; 2]) -> ([f32; 3], [f32; 3]) {
-    let base = sigma_px(1.0);
-    let (mut px, mut gain) = ([0.0f32; 3], [1.0f32; 3]);
-    for c in 0..3 {
-        let s = sigma_px(mult[c] as f64);
-        px[c] = s as f32;
-        if s > 0.0 && base > 0.0 {
-            gain[c] = (kernel_variance_gain(base, sharpen) / kernel_variance_gain(s, sharpen)).sqrt() as f32;
-        }
-    }
-    (px, gain)
-}
-
-/// White-noise variance gain (2D) of `(1 + a) G(s) - a G(sqrt(s^2 + r^2))` with the backends' sampled kernels
-/// (`[r, a]` = GrainBlur `sharpen`, a = 0: G(s) alone): the kernels are separable, so each product sums to a 1D sum squared.
-/// Exact for the GPU's kernels (wgpu_backend `grain_blur_job`); the CPU blurs sigma >= 3 with an IIR instead, whose gain
-/// differs (a layer at sigma 2.8 px, sharpened sigma 3.1: std +10 %, unverified beyond that test case), so V4_GRAIN's
-/// multiplier keeps the CPU eval's kernels under 3 px at the 12 MP pitch.
-fn kernel_variance_gain(s: f64, sharpen: [f32; 2]) -> f64 {
-    let [r, a] = [sharpen[0] as f64, sharpen[1] as f64];
-    let w = s.hypot(r);
-    let (k1, k2) = (1.0 + a, a);
-    let (ss, ww, sw) = (sampled_cross(s, s), sampled_cross(w, w), sampled_cross(s, w));
-    k1 * k1 * ss * ss + k2 * k2 * ww * ww - 2.0 * k1 * k2 * sw * sw
-}
-
-/// The hash grain's blurs in px of the region: the dye clouds (`soft_px`; `fast_px` > 0: the fast crystals' own, their
-/// deviation blurred apart) and the scanner sharpening `[radius_px, amount]` on each (amount 0 = off). `layer_px` /
-/// `layer_gain` (`[soft, fast]`, per channel): the per-layer sigmas and amplitude gains (`layer_blurs`; GrainParams
-/// `layer_blur_fast` moves the fast ones only); with [1, 1, 1] every channel has `soft_px` / `fast_px` and gain 1.
-#[derive(Debug, Clone, Copy)]
-pub struct GrainBlur {
-    pub soft_px: f32,
-    pub fast_px: f32,
-    pub layer_px: [[f32; 3]; 2],
-    pub layer_gain: [[f32; 3]; 2],
-    pub sharpen: [f32; 2],
-}
-
-impl GrainBlur {
-    /// Population `pop` (0 soft, 1 fast) of `dev`: per channel `gain (1 + a) G(s) - a G(sqrt(s^2 + r^2))` (just G(s) when
-    /// the sharpening is off) with that channel's `layer_px` / `layer_gain`.
-    pub fn apply(&self, backend: &dyn spektrafilm_gpu::ComputeBackend, dev: &ImageBuf, pop: usize) -> ImageBuf {
-        let (px, gain) = (self.layer_px[pop], self.layer_gain[pop]);
-        if px[1] == px[0] && px[2] == px[0] && gain == [1.0; 3] {
-            return self.apply_one(backend, dev, px[0]);
-        }
-        // one blur per layer (CPU path: eval and tests), each channel taken from its own
-        let blurred: Vec<ImageBuf> = (0..3).map(|c| self.apply_one(backend, dev, px[c])).collect();
-        let mut out = ImageBuf::new(dev.width, dev.height);
-        for c in 0..3 {
-            let k = from_f32(gain[c]);
-            let ch: Vec<_> = blurred[c].extract_channel(c).into_iter().map(|v| k * v).collect();
-            out.write_channel(c, &ch);
-        }
-        out
-    }
-
-    fn apply_one(&self, backend: &dyn spektrafilm_gpu::ComputeBackend, dev: &ImageBuf, s: f32) -> ImageBuf {
-        let soft = backend.gaussian_blur(dev, s);
-        let [r, a] = self.sharpen;
-        if a <= 0.0 {
-            return soft;
-        }
-        let wide = backend.gaussian_blur(dev, s.hypot(r));
-        let (k1, k2) = (from_f32(1.0 + a), from_f32(a));
-        let mut out = soft;
-        for (o, &w) in out.data.iter_mut().zip(wide.data.iter()) {
-            *o = k1 * *o - k2 * w;
-        }
-        out
-    }
+/// Px sigma of the scanner optics' blur (ScannerParams `optics_um`) on the scanned density; None when there is none.
+pub fn scanner_optics_px(params: &RuntimeParams, image_w: u32, image_h: u32) -> Option<f32> {
+    let um = params.scanner.optics_um as f64;
+    let pix_um = pixel_size_um(params.camera.film_format_mm, image_w, image_h) as f64;
+    (params.io.scan_film && um > 0.0).then(|| discrete_matched_sigma(um / pix_um) as f32)
 }
 
 /// Variance gain (per axis) of a pixel-box-integrated white noise blurred by a
@@ -707,21 +540,10 @@ fn pixel_integrated_gain(s: f64) -> f64 {
 /// Variance gain (per axis) of white noise through the normalised sampled
 /// gaussian the backends build (radius ceil(3 sigma)).
 fn sampled_gain(s: f64) -> f64 {
-    sampled_cross(s, s)
-}
-
-/// The normalised sampled gaussian of the backends (radius ceil(3 sigma)), indexed from -radius.
-fn sampled_kernel(s: f64) -> (i32, Vec<f64>) {
     let r = (3.0 * s).ceil().max(1.0) as i32;
     let w: Vec<f64> = (-r..=r).map(|k| (-(k * k) as f64 / (2.0 * s * s)).exp()).collect();
     let sum: f64 = w.iter().sum();
-    (r, w.into_iter().map(|v| v / sum).collect())
-}
-
-/// Sum over k of the sampled kernels of `s1` and `s2` multiplied tap by tap (1D white-noise covariance of the two blurs).
-fn sampled_cross(s1: f64, s2: f64) -> f64 {
-    let ((r1, w1), (r2, w2)) = (sampled_kernel(s1), sampled_kernel(s2));
-    (-r1.min(r2)..=r1.min(r2)).map(|k| w1[(k + r1) as usize] * w2[(k + r2) as usize]).sum()
+    w.iter().map(|v| v * v).sum::<f64>() / (sum * sum)
 }
 
 /// Sampled-kernel sigma with the same noise-variance gain as the
@@ -790,130 +612,50 @@ mod tests {
         }
     }
 
-    /// GrainParams `layer_blur_fast`: [1, 1, 1] is exactly the one blur (sigma and gain bit-equal), and a coarser layer
-    /// keeps its grain std (white noise through the gained kernel, scanner sharpening on) while the blur gets wider.
-    #[test]
-    fn layer_blurs_identity_and_std_kept() {
-        let sigma = |m: f64| discrete_matched_sigma(0.71 * m); // the app's fast sigma at the 12 MP export pitch
-        let sharpen = [1.34, 0.85]; // 12 um at 8.95 um/px, amount 0.85 (V4_GRAIN)
-        let (px, gain) = layer_blurs(sigma, [1.0; 3], sharpen);
-        assert_eq!(px, [sigma(1.0) as f32; 3]);
-        assert_eq!(gain, [1.0; 3]);
-        let (px, gain) = layer_blurs(sigma, [0.9, 1.0, 3.5], sharpen);
-        assert!(px[2] > 2.0 * px[1] && gain[2] > 1.0 && gain[1] == 1.0);
-        let (w, h) = (256u32, 256u32);
-        let mut st = 12345u32;
-        let noise: Vec<_> = (0..w * h * 3)
-            .map(|_| {
-                st = spektrafilm_model::grain_hash::pcg(st);
-                from_f32(spektrafilm_model::grain_hash::unit_open(st) - 0.5)
-            })
-            .collect();
-        let dev = ImageBuf::from_data(w, h, noise);
-        let gb = GrainBlur { soft_px: 0.0, fast_px: px[1], layer_px: [[0.0; 3], px], layer_gain: [[1.0; 3], gain], sharpen };
-        let out = gb.apply(&spektrafilm_gpu::cpu_backend::CpuBackend, &dev, 1);
-        let std = |c: usize| {
-            let v: Vec<f64> = out.extract_channel(c).iter().map(|&x| x as f64).collect();
-            let n = v.len() as f64;
-            let m = v.iter().sum::<f64>() / n;
-            (v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / n).sqrt()
-        };
-        for c in [0, 2] {
-            assert!((std(c) / std(1) - 1.0).abs() < 0.04, "layer {c} std {} vs {}", std(c), std(1));
-        }
-    }
-
-    /// GrainParams `layer_blur_fast` in the GPU-resident chain (per-layer grain blur jobs) matches the CPU stage, scanner
-    /// sharpening on, at the app's values ([1, 1, 3.5], web/app.js V4_GRAIN). Same budget as the other resident-chain parity
-    /// tests (f32 shaders); the grain draws are the same hash on both, so a wrong per-layer sigma or gain shows as a
-    /// grain-sized difference. The frame is 1.5 mm wide (64 px at ~23 um, the app's preview scale): on a 35 mm frame a pixel
-    /// is ~0.5 mm, the dye clouds vanish under it and the test passed whatever the per-layer blur (4.43: same error with and
-    /// without it). It also checks that the GPU error is small next to what the per-layer blur changes.
-    /// Halation is off: at this scale its in-emulsion scatter (core ~2 um, tail ~9 um: under a pixel) differs between the
-    /// backends on pixel-sharp edges (GPU: one Gaussian per pass at the channels' mean sigma; CPU: per channel, the tail an
-    /// exponential), mean 0.044 on this pixel-to-pixel pattern; with it off the error is ~0.0002 (4.43, SwiftShader Vulkan).
-    /// Skips without a GPU adapter. Runs only with the wgpu backend compiled in and the profiles at engine/data:
+    /// The grain and the scanner's optics on the GPU-resident chain match the CPU stages, and the error is small next to what
+    /// each of them does (a field the GPU ignored would pass otherwise). The frame is 1.5 mm wide (64 px at ~23 um, the app's
+    /// preview scale: clouds of 6 um are blurred) or 0.6 mm (~9 um, the export's). Halation is off: its in-emulsion scatter
+    /// differs between the backends on pixel-sharp edges (one Gaussian at the channels' mean sigma against per channel).
+    /// Skips without a GPU adapter; needs the wgpu backend and the profiles at engine/data:
     /// `cargo test -p spektrafilm-core --features spektrafilm-gpu/wgpu-backend`.
     #[test]
-    fn layer_blur_fast_gpu_resident_matches_cpu() {
+    fn grain_gpu_resident_matches_cpu() {
         let Some(gpu) = spektrafilm_gpu::wgpu_backend::WgpuBackend::new() else {
             eprintln!("no GPU adapter available; skipping");
             return;
         };
+        let cpu = spektrafilm_gpu::cpu_backend::CpuBackend;
         let dir = crate::test_data_dir();
-        let pipeline = |layer_blur_fast: [f32; 3]| {
+        let render = |frame_mm: f32, amount: f64, optics_um: f32, backend: &dyn ComputeBackend| {
             let film = crate::profile::load_profile_by_name(&dir, "kodak_gold_200").unwrap();
             let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
             let mut params = RuntimeParams::default();
             params.camera.auto_exposure = false;
-            params.camera.film_format_mm = 1.5;
+            params.camera.film_format_mm = frame_mm;
             params.film_render.halation.active = false;
             params.io.output_gamut_compress.algorithm = "off".into(); // keeps the resident chain
+            params.io.scan_film = true;
+            params.scanner.model = Some("narrowband".into());
+            params.scanner.optics_um = optics_um;
             let g = &mut params.film_render.grain;
-            (g.blur, g.blur_fast, g.fast_count_frac, g.amount) = (0.2, 0.35, 0.02, 4.0);
-            (g.scan_sharpen_um, g.scan_sharpen) = (12.0, 0.85);
-            g.layer_blur_fast = layer_blur_fast;
-            crate::pipeline::Pipeline::new_with_spectral(film, print, params, &dir).unwrap()
+            (g.crystal_area_um2, g.cloud_um, g.fast_k, g.fast_od_share, g.layer_coupling, g.amount) = (0.5, 6.0, 1.8, 0.45, 0.6, amount);
+            let (w, h) = (64u32, 64u32);
+            let data: Vec<_> = (0..w * h * 3).map(|i| from_f64(0.05 + 0.6 * ((i / 3) % 9) as f64 / 9.0)).collect();
+            crate::pipeline::Pipeline::new_with_spectral(film, print, params, &dir).unwrap().process(ImageBuf::from_data(w, h, data), backend)
         };
-        let (w, h) = (64u32, 64u32);
-        let data: Vec<_> = (0..w * h * 3).map(|i| from_f64(0.1 + 0.3 * ((i / 3) % 7) as f64 / 7.0)).collect();
-        let img = ImageBuf::from_data(w, h, data);
         let diff = |a: &ImageBuf, b: &ImageBuf| {
             let d: Vec<f64> = a.data.iter().zip(b.data.iter()).map(|(x, y)| (*x as f64 - *y as f64).abs()).collect();
             (d.iter().sum::<f64>() / d.len() as f64, d.iter().cloned().fold(0.0, f64::max))
         };
-        let app = pipeline([1.0, 1.0, 3.5]);
-        let out_cpu = app.process(img.clone(), &spektrafilm_gpu::cpu_backend::CpuBackend);
-        let out_gpu = app.process(img.clone(), &gpu);
-        let plain = pipeline([1.0; 3]).process(img, &spektrafilm_gpu::cpu_backend::CpuBackend);
-        let (mean, max) = diff(&out_gpu, &out_cpu);
-        let (effect, _) = diff(&out_cpu, &plain);
-        eprintln!("GPU vs CPU: mean {mean}, max {max}; layer blur effect (CPU, mean) {effect}");
-        assert!(effect > 4.0 * mean, "the GPU error is not small next to the per-layer blur: {mean} vs {effect}");
-        assert!(mean < 5e-3 && max < 5e-2, "GPU vs CPU: mean {mean}, max {max}");
-    }
-
-    /// GrainParams `fast_k` / `fast_od_share` / `grain_gain_dense` (4.47; the fast crystals' split by density, fixed constants
-    /// until then, and the slow grain's gain in the dense part) reach the
-    /// GPU-resident chain as on the CPU stage: non-default values, same budget and frame as the test above, halation off. Also
-    /// checks they move the frame (a field the GPU ignored would pass the parity at the defaults).
-    #[test]
-    fn fast_split_gpu_resident_matches_cpu() {
-        let Some(gpu) = spektrafilm_gpu::wgpu_backend::WgpuBackend::new() else {
-            eprintln!("no GPU adapter available; skipping");
-            return;
-        };
-        let dir = crate::test_data_dir();
-        let pipeline = |fast_k: f32, fast_od_share: f32, grain_gain_dense: f32| {
-            let film = crate::profile::load_profile_by_name(&dir, "kodak_gold_200").unwrap();
-            let print = crate::profile::load_profile_by_name(&dir, "kodak_portra_endura").unwrap();
-            let mut params = RuntimeParams::default();
-            params.camera.auto_exposure = false;
-            params.camera.film_format_mm = 1.5;
-            params.film_render.halation.active = false;
-            params.io.output_gamut_compress.algorithm = "off".into();
-            let g = &mut params.film_render.grain;
-            (g.blur, g.blur_fast, g.fast_count_frac, g.amount) = (0.2, 1.2, 0.0023, 4.5);
-            (g.fast_k, g.fast_od_share, g.grain_gain_dense) = (fast_k, fast_od_share, grain_gain_dense);
-            crate::pipeline::Pipeline::new_with_spectral(film, print, params, &dir).unwrap()
-        };
-        let (w, h) = (64u32, 64u32);
-        let data: Vec<_> = (0..w * h * 3).map(|i| from_f64(0.05 + 0.6 * ((i / 3) % 9) as f64 / 9.0)).collect();
-        let img = ImageBuf::from_data(w, h, data);
-        let diff = |a: &ImageBuf, b: &ImageBuf| {
-            let d: Vec<f64> = a.data.iter().zip(b.data.iter()).map(|(x, y)| (*x as f64 - *y as f64).abs()).collect();
-            (d.iter().sum::<f64>() / d.len() as f64, d.iter().cloned().fold(0.0, f64::max))
-        };
-        let p = pipeline(1.8, 0.45, 0.6);
-        let out_cpu = p.process(img.clone(), &spektrafilm_gpu::cpu_backend::CpuBackend);
-        let out_gpu = p.process(img.clone(), &gpu);
-        let plain = pipeline(spektrafilm_model::grain_hash::FAST_K, spektrafilm_model::grain_hash::FAST_OD_SHARE, 1.0)
-            .process(img, &spektrafilm_gpu::cpu_backend::CpuBackend);
-        let (mean, max) = diff(&out_gpu, &out_cpu);
-        let (effect, _) = diff(&out_cpu, &plain);
-        eprintln!("GPU vs CPU: mean {mean}, max {max}; fast split effect (CPU, mean) {effect}");
-        assert!(effect > 4.0 * mean, "the GPU error is not small next to the fast split's effect: {mean} vs {effect}");
-        assert!(mean < 5e-3 && max < 5e-2, "GPU vs CPU: mean {mean}, max {max}");
+        for frame_mm in [1.5, 0.6] {
+            let on_cpu = render(frame_mm, 1.0, 10.0, &cpu);
+            let (mean, max) = diff(&render(frame_mm, 1.0, 10.0, &gpu), &on_cpu);
+            let (grain, _) = diff(&render(frame_mm, 0.0, 10.0, &cpu), &on_cpu);
+            let (optics, _) = diff(&render(frame_mm, 1.0, 0.0, &cpu), &on_cpu);
+            eprintln!("{frame_mm} mm, GPU vs CPU: mean {mean}, max {max}; grain moves {grain}, optics {optics}");
+            assert!(grain > 4.0 * mean && optics > 4.0 * mean, "the GPU error is not small: {mean} vs {grain}, {optics}");
+            assert!(mean < 5e-3 && max < 5e-2, "GPU vs CPU: mean {mean}, max {max}");
+        }
     }
 
     #[test]

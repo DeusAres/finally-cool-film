@@ -20,7 +20,7 @@ fn knee(e: f32) -> f32 {
     return max(e, 0.0) * t * t * (3.0 - 2.0 * t);
 }
 
-@compute @workgroup_size(1024)
+@compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let idx = gid.x;
     if idx >= params.n_pixels { return; }

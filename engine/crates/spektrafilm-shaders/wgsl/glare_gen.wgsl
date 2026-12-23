@@ -35,7 +35,7 @@ fn splitmix32(x: u32) -> u32 {
     return z ^ (z >> 16u);
 }
 
-@compute @workgroup_size(1024)
+@compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let idx = gid.x;
     if idx >= params.n_pixels { return; }

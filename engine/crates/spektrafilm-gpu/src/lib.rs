@@ -1,6 +1,4 @@
 pub mod cpu_backend;
-#[cfg(feature = "cuda-backend")]
-pub mod cuda_backend;
 #[cfg(feature = "wgpu-backend")]
 pub mod wgpu_backend;
 
@@ -220,6 +218,8 @@ pub struct FilmChainParams<'a> {
     pub camera_lens_blur_px: Option<f32>,
     /// Optional scanner lens Gaussian blur on the final RGB buffer, after
     /// glare/gamut compression and before unsharp.
+    /// The scanner's optics on the film density, before the scan (core ScannerParams `optics_um`).
+    pub scanner_optics_px: Option<f32>,
     pub scanner_lens_blur_px: Option<f32>,
     /// Optional highlight reconstruction on the raw film exposure buffer,
     /// immediately after the front pass and before optical scatter.
@@ -319,62 +319,37 @@ pub struct DirCouplersGpuParams<'a> {
     pub gamma_factor: f64,
 }
 
-/// Grain parameters for the GPU-resident Poisson-binomial particle model.
-/// Mirrors `apply_grain_to_density`: per-channel n_particles_per_pixel
-/// already divided by `n_sub_layers`, density_max already includes
-/// `density_min`, etc.
+/// Inputs of the per-pixel grain (`spektrafilm_model::grain_hash`, `grain_hash.wgsl`).
 #[derive(Debug, Clone, Copy)]
-pub struct GrainGpuParams {
-    pub density_min: [f32; 3],
-    pub density_max: [f32; 3],
-    pub n_particles_per_pixel: [f32; 3],
-    pub grain_uniformity: [f32; 3],
-    pub n_sub_layers: u32,
-    pub base_seed: u32,
-    pub grain_blur: f32,
-    /// One shared noise field across all channels (B&W single emulsion)
-    /// instead of independent per-channel RNG streams.
+pub struct HashGrain {
+    /// Per-photo seed.
+    pub seed: u64,
+    /// Region origin in the full frame, pixels.
+    pub origin: [u32; 2],
+    /// One emulsion for the three channels (black and white).
     pub monochrome: bool,
-    /// `rng: "hash"` counter-based sampler (`grain_hash.wgsl`). When set the
-    /// WGSL backend runs it instead of the legacy normal-approx kernel
-    /// (`base_seed`, `monochrome`, `density_*`, `n_particles_per_pixel` and
-    /// `grain_uniformity` are shared; `grain_blur` is the dye-cloud sigma in
-    /// px). The CUDA backend ignores this and runs the legacy kernel.
-    pub hash: Option<GrainHashGpu>,
+    pub density_min: [f32; 3],
+    /// Already includes `density_min`.
+    pub density_max: [f32; 3],
+    /// Crystals per pixel per layer.
+    pub n_particles: [f32; 3],
+    pub uniformity: [f32; 3],
+    /// Share of the crystals that are fast, of the layer's max density they carry (at most 1 / `fast_k`), and how quickly
+    /// they saturate: their developed fraction is `1 - (1 - p)^fast_k`, the slow ones' whatever keeps the mean density.
+    pub fast_count_frac: f32,
+    pub fast_od_share: f32,
+    pub fast_k: f32,
+    /// Share of each layer's deviation replaced by the three layers' mean (0: independent layers, 1: grey grain).
+    pub layer_coupling: f32,
+    /// Amplitude multiplier (the user's slider; 1 = the film's own, 0 = none).
+    pub amount: f32,
 }
 
-/// Extra inputs of the counter-based grain (see `spektrafilm_model::grain_hash`).
+/// The grain with its dye clouds' blur sigma in px (0: under a pixel, no blur).
 #[derive(Debug, Clone, Copy)]
-pub struct GrainHashGpu {
-    pub seed: u64,
-    /// Region origin in the full frame (global px = origin + local).
-    pub origin: [u32; 2],
-    pub micro_sigma: f32,
-    pub amount: f32,
-    /// Scanner sharpening of the grain: `[radius_px, amount]`, each blurred deviation becomes
-    /// `(1 + a) G(s) - a G(sqrt(s^2 + r^2))` (core GrainParams `scan_sharpen`; amount 0 = the plain dye-cloud blur).
-    pub sharpen: [f32; 2],
-    /// Dye-cloud sigma (px) of the fast crystals' grain, blurred apart from the rest (`grain_hash.wgsl` split); 0 = one
-    /// deviation, one blur (`grain_blur`).
-    pub fast_blur: f32,
-    /// Share of the crystals that are fast (`spektrafilm_model::grain_hash::HashGrain::fast_count_frac`).
-    pub fast_count_frac: f32,
-    /// The fast crystals' saturation exponent and density share (`HashGrain::fast_k` / `fast_od_share`).
-    pub fast_k: f32,
-    pub fast_od_share: f32,
-    /// The slow crystals' deviation gain in the dense part (`HashGrain::grain_gain_dense` / `grain_gain_from`).
-    pub grain_gain_dense: f32,
-    pub grain_gain_from: f32,
-    pub grain_gain_to: f32,
-    /// Per-layer dye-cloud sigma (px) per channel (R, G, B = cyan, magenta, yellow layer), filled by core
-    /// (filming.rs `hash_grain_setup`): `[0]` the soft population (`grain_blur` on all three), `[1]` the fast crystals'
-    /// (`fast_blur` times GrainParams `layer_blur_fast`). The scan sharpening radius is not scaled per layer.
-    pub layer_px: [[f32; 3]; 2],
-    /// Per-channel amplitude gain of each population's blurred deviation (the variance normalisation of the layer's own
-    /// sigma, computed by core); exactly 1.0 when the layers are equal.
-    pub layer_gain: [[f32; 3]; 2],
-    /// The scanner's noise `[sigma at density 1, slope, chroma]` (`spektrafilm_model::grain_hash::scan_noise_rgb`).
-    pub scan_noise: [f32; 3],
+pub struct GrainGpuParams {
+    pub hash: HashGrain,
+    pub cloud_px: f32,
 }
 
 /// Output gamut compression parameters for the GPU-resident per-pixel pass.
@@ -458,7 +433,7 @@ pub struct Lut3D {
 
 /// Select the best available backend at runtime.
 ///
-/// Honors `SPEKTRAFILM_BACKEND=cpu|cuda|wgpu` when the requested backend is compiled in.
+/// Honors `SPEKTRAFILM_BACKEND=cpu|wgpu` when the requested backend is compiled in.
 /// Useful for benchmarking and for f64 mode where the GPU shaders truncate to f32.
 pub fn select_backend() -> Box<dyn ComputeBackend> {
     let requested = std::env::var("SPEKTRAFILM_BACKEND")
@@ -468,22 +443,6 @@ pub fn select_backend() -> Box<dyn ComputeBackend> {
     if requested.as_deref() == Some("cpu") {
         tracing::info!("using CPU backend");
         return Box::new(cpu_backend::CpuBackend);
-    }
-
-    #[cfg(feature = "cuda-backend")]
-    {
-        if requested.as_deref() == Some("cuda") {
-            if let Some(cuda) = cuda_backend::CudaBackend::new() {
-                tracing::info!("using CUDA GPU backend");
-                return Box::new(cuda);
-            }
-            tracing::warn!("CUDA backend requested but unavailable; falling back");
-        }
-    }
-
-    #[cfg(not(feature = "cuda-backend"))]
-    if requested.as_deref() == Some("cuda") {
-        tracing::warn!("CUDA backend requested but spektrafilm-gpu was built without cuda-backend");
     }
 
     // wasm: the wgpu backend needs async init (`WgpuBackend::new_async`).

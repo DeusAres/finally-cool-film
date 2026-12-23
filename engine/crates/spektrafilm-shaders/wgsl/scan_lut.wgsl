@@ -35,7 +35,7 @@ fn srgb_decode(x: f32) -> f32 {
     return pow((x + 0.055) / 1.055, 2.4);
 }
 
-@compute @workgroup_size(1024)
+@compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pixel_idx = gid.x;
     if pixel_idx >= params.width * params.height {

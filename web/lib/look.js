@@ -59,8 +59,8 @@ export const labModel = (u, model) => (u.labBright === 0 ? model
 export const HS_UM = 12, HS_MAX = 1.0, HS_T0 = 0.03, HS_T1 = 0.08;
 
 // v4: the film alone. Pre-film modifiers that are not the film (Texture, the lens) start at 0, the user can still add them;
-// grain and halation are the film's own and start (and reset, Azzera) at its values: Grana 2.2× (user 2026-12-06; ~71 % of
-// the measured Gold 200 strength, 3.1×: V4_GRAIN_SCALE's unit), Halation at the stock's antihalation (1).
+// grain and halation are the film's own and start (and reset, Azzera) at its values: Grana 2.2× (user 2026-12-06; since 6.6
+// that is each stock's grain as real scans show it: the slider scales it), Halation at the stock's antihalation (1).
 export const V4_FILM = { grain: 2.2, halation: 1 };
 
 // DIR couplers (film stage): inter-image inhibition 1.0 / 1.0 (same layer / between layers), fitted on real Gold 200 (eval/gold200:
@@ -149,20 +149,13 @@ export const V4_NORITSU = { ...LAB_SHARED, sensor_peak_nm: [650, 540, 450], grad
 // constants", V4_NORITSU_AUTO.
 export const V4_NORITSU_AUTO = { strength: 1.0, target_offset: 0.10, highlight_margin: -0.08, k_col: 1.15, clamp_colour: 0.3, clamp_density_dense: 1.0,
   ref_d_per_ev: 0.16102 };
-export const SCATTER_SCALE = 0.5;   // film scatter size multiplier (engine default 1), see renderParams
-// v4 grain as a lab scan shows it (engine hash grain, GrainParams). Fitted (grainstats.py's way: flat patches by tone, luma std,
-// r50, fine share, chroma / luma, b* / a*) on the Frontier lab scans of samples/kg200 at the screen's pitch (29.6 um; their 6
-// native scans at 10-11.5 um through the same JPEG q70) and two Noritsu HS-1800 scans. The model: the scanner sharpens the grain
-// (scan_sharpen, radius HS_UM); two crystal populations, the few big fast ones (blur_fast 0.7, share 0.0068: the user's choice
-// of clump size) make the clumps, their dye cloud per layer [1.3, 1, 1.6] (colour at clump scale, b* / a* ~1.1 as the real); the
-// scanner's own noise (scan_noise 0.005 per 10 um pixel, growing with density; chroma share 0.15). Strength: the user's own
-// Frontier scans and the kg200 set put the mids at ~2-2.5x the lights at 18 um; ours 3.0 / 2.3 / 1.6 / 0.85 at L* 20-60 / 60-75
-// / 75-85 / 85-95. Left: the references disagree (Frontier lights / Noritsu mid-lights); export at 100 % slightly coarse.
-// History: eval/V4.md, "Look constants", V4_GRAIN.
-export const V4_GRAIN = {
-  blur: 0.2, blur_fast: 0.7, fast_count_frac: 0.0068, layer_blur_fast: [1.3, 1, 1.6], scan_sharpen_um: HS_UM, scan_sharpen: 0.85,
-  scan_noise: 0.005, scan_noise_slope: 0.6, scan_noise_chroma: 0.15,   // scan_noise per 10 um pixel
-};
-
-export const V4_GRAIN_SCALE = 1.547;   // Grana's slider unit for this grain: the fitted amount (4.60: 3.12) at Grana 3.1× (the default until 4.63)
-export const GRAIN_UNIT = 0.65;   // slider 1× -> engine amount (= old slider 0.25 / old default 0.4)
+/** The scanner's own softness (optics and sensor, less its sharpening): sigma (µm on the film) of its blur on the film it reads, image and
+ * grain alike (engine ScannerParams optics_um). Measured on the grain of the same negatives on both machines (eval/grain/README.md): the
+ * Noritsu's is as fine as its pixels, the Frontier's falls off as through this. */
+export const SCANNER_OPTICS_UM = { frontier: 6.7, noritsu: 0, none: 0 };
+/** What the stocks' grain shares (engine GrainParams); each stock's own crystals and dye clouds: films.js `grain`. How it runs along
+ * the tones, fitted on real scans (eval/grain/README.md): in colour a few fast crystals carry the shadows and the mids (a fifth of the
+ * density, saturating early); silver has one population whose noise grows with the density (variance ~ D, Siedentopf). layer_coupling:
+ * the lab's software takes most of the colour noise out, down to a* 0.5 and b* 0.7 of the L* grain on a real Noritsu. */
+export const GRAIN = { fast_count_frac: 0.0068, fast_od_share: 0.22, fast_k: 4.3, layer_coupling: 0.82 };
+export const GRAIN_BW = { fast_od_share: 0, uniformity: [0, 0, 0] };

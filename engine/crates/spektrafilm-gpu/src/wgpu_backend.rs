@@ -9,19 +9,10 @@ use spektrafilm_math::image::ImageBuf;
 #[cfg(feature = "wgpu-backend")]
 use crate::{ComputeBackend, Lut3D, cpu_backend};
 
-/// 1-D workgroup size. WebGPU only guarantees 256 invocations per workgroup
-/// (common mobile ceiling), so wasm builds rewrite the shaders down to 256.
+/// 1-D workgroup size of the per-pixel shaders: WebGPU's guaranteed 256 invocations (65535 groups: 16.7 MP a dispatch; the app
+/// renders bigger frames in tiles).
 #[cfg(feature = "wgpu-backend")]
-const WG_1D: u32 = if cfg!(target_arch = "wasm32") { 256 } else { 1024 };
-
-#[cfg(feature = "wgpu-backend")]
-fn wgsl_for_target(src: &'static str) -> Cow<'static, str> {
-    if WG_1D == 1024 {
-        Cow::Borrowed(src)
-    } else {
-        Cow::Owned(src.replace("@workgroup_size(1024)", &format!("@workgroup_size({WG_1D})")))
-    }
-}
+const WG_1D: u32 = 256;
 
 /// Every buffer a frame creates goes through these. On native, dropping a
 /// `wgpu::Buffer` frees it. On the web (wgpu 24 webgpu backend) `Drop` is a
@@ -444,8 +435,7 @@ fn fir_blur_radius(sigma: f32) -> u32 {
 
 /// Below this σ (px) a Gaussian blur leaves the image as it is, and its passes are skipped: the 3-tap kernel's side taps weigh
 /// exp(-1/(2σ²)) < 1/510, under half an 8-bit step on a full-scale edge (σ = 1/sqrt(2 ln 510); derived, not measured). At the
-/// 2000 px preview the halation scatter (core 0.055 px, tail 0.27 px at SCATTER_SCALE 0.5) and the reduced preview's DIR core
-/// (0.2 px) are under it: they cost 4 full-frame passes and changed nothing (profiled 2026-12-12).
+/// 2000 px preview the scatter's core (0.12 px) and the reduced preview's DIR core (0.2 px) are under it.
 const IDENTITY_BLUR_SIGMA: f32 = 0.283;
 
 #[inline]
@@ -607,15 +597,6 @@ impl WgpuBackend {
             adapter_limits.max_compute_workgroups_per_dimension;
         limits.max_bind_groups = adapter_limits.max_bind_groups.max(limits.max_bind_groups);
         limits.max_texture_dimension_2d = adapter_limits.max_texture_dimension_2d;
-        // Our per-pixel shaders use `@workgroup_size(1024)` so the
-        // dispatch grid stays under the 65535-per-dimension limit even
-        // for 30+ MP images. The default Limits cap workgroup
-        // invocations at 256, so we have to lift that here too.
-        limits.max_compute_invocations_per_workgroup =
-            adapter_limits.max_compute_invocations_per_workgroup;
-        limits.max_compute_workgroup_size_x = adapter_limits.max_compute_workgroup_size_x;
-        limits.max_compute_workgroup_size_y = adapter_limits.max_compute_workgroup_size_y;
-        limits.max_compute_workgroup_size_z = adapter_limits.max_compute_workgroup_size_z;
         // MAPPABLE_PRIMARY_BUFFERS lets the input/output STORAGE buffers also
         // be MAP_WRITE / MAP_READ, so they map directly for a zero-copy
         // upload/readback. On unified-memory GPUs this skips the slow
@@ -957,7 +938,7 @@ impl WgpuBackend {
                 .device
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("compute_shader"),
-                    source: wgpu::ShaderSource::Wgsl(wgsl_for_target(shader_source)),
+                    source: wgpu::ShaderSource::Wgsl(shader_source.into()),
                 });
             let entries = layout_entries_fn();
             let bind_group_layout =
@@ -2315,6 +2296,12 @@ impl WgpuBackend {
             )
         });
 
+        // The scanner's optics on the density in buf_a just before the scan (after the film cache's copy: the machine is not the
+        // film's); buf_b is free there.
+        let scanner_optics_state = p.scanner_optics_px.map(|sigma| {
+            build_simple_blur_state(&self.device, sigma, image.width, image.height, &buf_a, &buf_b, "scanner_optics", self)
+        });
+
         let scanner_lens_blur_state = p.scanner_lens_blur_px.and_then(|sigma| {
             (sigma > 0.0).then(|| {
                 build_simple_blur_state(
@@ -2460,7 +2447,7 @@ impl WgpuBackend {
             encoder.copy_buffer_to_buffer(&buf_a, 0, &buf, 0, img_bytes as u64);
         }
         }
-        // 3c. Grain (in-place on buf_a, optional post-blur via buf_b mid).
+        // 3c. Grain (in place on buf_a, its blur through buf_b).
         if let Some(gs) = grain_state.as_ref() {
             submit_part(&mut encoder);
             let wg_xy = (image.width.div_ceil(16), image.height.div_ceil(16));
@@ -2495,6 +2482,10 @@ impl WgpuBackend {
                 bg_density_print,
                 n_pixels,
             );
+        }
+        // 5b. The scanner's optics (scan_film only).
+        if let Some(bs) = scanner_optics_state.as_ref() {
+            bs.encode_passes(&mut encoder, (image.width.div_ceil(16), image.height.div_ceil(16)), &buf_a);
         }
         // 6. Scan spectral: buf_a → buf_b (final rgb, clamped, NOT sRGB-encoded)
         if let (Some(pipe), Some(bg)) = (scan_lut_pipe.as_ref(), bg_scan_lut.as_ref()) {
@@ -2629,7 +2620,7 @@ impl WgpuBackend {
                 .device
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("compute_shader"),
-                    source: wgpu::ShaderSource::Wgsl(wgsl_for_target(shader_source)),
+                    source: wgpu::ShaderSource::Wgsl(shader_source.into()),
                 });
             let bind_group_layout =
                 self.device
@@ -3094,8 +3085,6 @@ struct ScatterJobs {
 #[cfg(feature = "wgpu-backend")]
 struct BlurJob {
     _kernel_buf: wgpu::Buffer,
-    /// A V kernel of its own (the grain's scaled one); None: the V pass reads `_kernel_buf`.
-    _kernel_v_buf: Option<wgpu::Buffer>,
     _params_buf: wgpu::Buffer,
     bg_h: wgpu::BindGroup,
     bg_v: wgpu::BindGroup,
@@ -3190,7 +3179,7 @@ fn build_halation_state(
         );
         let bg_h = bind(&format!("halation_blur_h_{label}"), &blur_pipe_h, &[&params_buf, src, &kernel_buf, buf_a]);
         let bg_v = bind(&format!("halation_blur_v_{label}"), &blur_pipe_v, &[&params_buf, buf_a, &kernel_buf, out]);
-        BlurJob { _kernel_buf: kernel_buf, _kernel_v_buf: None, _params_buf: params_buf, bg_h, bg_v }
+        BlurJob { _kernel_buf: kernel_buf, _params_buf: params_buf, bg_h, bg_v }
     };
 
     // ── Scatter: result = (1-sa)*result + sa*((1-atw)*core + atw*tail); skipped when both blurs leave the image as it is
@@ -3630,7 +3619,6 @@ fn build_diffusion_state(
         });
         blur_jobs.push(BlurJob {
             _kernel_buf: kernel_buf,
-            _kernel_v_buf: None,
             _params_buf: bp,
             bg_h,
             bg_v,
@@ -3883,18 +3871,11 @@ fn build_smooth_field(
     width: u32,
     height: u32,
 ) -> SmoothField {
-    let blur_layout = &[
-        wgpu::BufferBindingType::Uniform,
-        wgpu::BufferBindingType::Storage { read_only: true },
-        wgpu::BufferBindingType::Storage { read_only: true },
-        wgpu::BufferBindingType::Storage { read_only: false },
-    ];
-    let blur_pipe_h = backend.cached_pipeline(include_str!("../../spektrafilm-shaders/wgsl/grain_blur_h.wgsl"), blur_layout);
-    let blur_pipe_v = backend.cached_pipeline(include_str!("../../spektrafilm-shaders/wgsl/grain_blur_v_add.wgsl"), blur_layout);
+    let (blur_pipe_h, blur_pipe_v) = blur_add_pipes(backend);
     let f = smooth_factor(comps.iter().map(|c| c.0).fold(f32::INFINITY, f32::min));
     let blur = |sigma: f32, scale: [f32; 3], src: &wgpu::Buffer, mid: &wgpu::Buffer, dst: &wgpu::Buffer, w: u32, h: u32| {
         let s = shrunk_sigma(sigma, f);
-        blur_add_job(device, &blur_pipe_h, &blur_pipe_v, [s; 3], scale, src, mid, dst, w, h)
+        blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, scale, src, mid, dst, w, h)
     };
     if f == 1 {
         let blurs = comps.iter().map(|&(s, k)| blur(s, k, src, mid, dst, width, height)).collect();
@@ -4118,7 +4099,6 @@ fn build_simple_blur_state(
         _dst: dst,
         blur: BlurJob {
             _kernel_buf: kernel_buf,
-            _kernel_v_buf: None,
             _params_buf: params_buf,
             bg_h,
             bg_v,
@@ -4631,14 +4611,7 @@ fn build_dir_state(
 
     // ── 2. The diffusion, subtracted from buf_b ──────────────────────
     let w = dp.diffusion_tail_weight;
-    let blur_layout = &[
-        wgpu::BufferBindingType::Uniform,
-        wgpu::BufferBindingType::Storage { read_only: true },
-        wgpu::BufferBindingType::Storage { read_only: true },
-        wgpu::BufferBindingType::Storage { read_only: false },
-    ];
-    let blur_pipe_h = backend.cached_pipeline(include_str!("../../spektrafilm-shaders/wgsl/grain_blur_h.wgsl"), blur_layout);
-    let blur_pipe_v = backend.cached_pipeline(include_str!("../../spektrafilm-shaders/wgsl/grain_blur_v_add.wgsl"), blur_layout);
+    let (blur_pipe_h, blur_pipe_v) = blur_add_pipes(backend);
     // Core: buf_a (density, spent once the matmul read it) holds the H pass.
     let core = if blur_is_identity(dp.diffusion_size_px) {
         let pipeline = backend.cached_pipeline(
@@ -4665,7 +4638,7 @@ fn build_dir_state(
         DirCore::Identity(DispatchJob { _params_buf: params, pipeline, bg })
     } else {
         let s = dp.diffusion_size_px;
-        DirCore::Blur(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, [s; 3], [w - 1.0; 3], &buf_correction, buf_a, buf_b, width, height))
+        DirCore::Blur(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, s, [w - 1.0; 3], &buf_correction, buf_a, buf_b, width, height))
     };
     let tail_comps: Vec<(f32, [f32; 3])> = spektrafilm_math::gaussian::EXPONENTIAL_GAUSSIAN_FIT
         .iter()
@@ -4917,7 +4890,6 @@ fn build_unsharp_state(
     });
     let blur = BlurJob {
         _kernel_buf: kernel_buf,
-        _kernel_v_buf: None,
         _params_buf: params_buf,
         bg_h,
         bg_v,
@@ -5222,7 +5194,6 @@ fn build_glare_state(
         });
         Some(BlurJob {
             _kernel_buf: kernel_buf,
-            _kernel_v_buf: None,
             _params_buf: params_buf,
             bg_h,
             bg_v,
@@ -5456,37 +5427,46 @@ impl GamutState {
     }
 }
 
-/// Pre-built grain pass — owns the grain compute bind group plus the
-/// optional post-blur pipeline state.
-///
-/// CPU equivalent: `spektrafilm_model::grain::apply_grain_to_density`.
-/// Operates in place on `buf_a` (density_cmy). When `grain_blur > 0.1`,
-/// follows up with a separable Gaussian blur that uses `buf_b` as mid
-/// (free at this point — DIR's `density_curve_0` already overwrote
-/// buf_b's role). Hash grain blurs only its deviation (`grain_dev`),
-/// added back onto the clean density by the V pass.
+/// The grain (`grain_hash.wgsl`) on the density in `buf_a`: the deviation, blurred to the dye clouds' size (H pass into `buf_b`,
+/// free here) and added; with clouds under a pixel the grain pass adds it itself. CPU: core filming.rs.
 #[cfg(feature = "wgpu-backend")]
 struct GrainState {
-    grain_dispatch: DispatchJob,
+    grain: DispatchJob,
     _grain_dev: wgpu::Buffer,
-    _grain_dev_fast: wgpu::Buffer,
-    blur: Vec<BlurJob>,
-    blur_pipe_h: CachedPipelineRef,
-    blur_pipe_v: CachedPipelineRef,
+    blur: Option<BlurAddState>,
 }
 
-/// One separable gaussian blur of the grain: H pass `src` -> `mid`, V pass adds `scale` x the blurred value into `dst`
-/// (hash grain; the legacy path's V pass writes instead, scale 1). The scale is folded into the V kernel.
-/// Per colour channel (R, G, B = the three dye layers): its own sigma and scale. The kernel buffers hold the three
-/// kernels one after the other, each zero-padded to the widest radius (`grain_blur_*.wgsl`); with equal sigmas channel 0's
-/// kernel is exactly the former single kernel (the legacy path's `gaussian_blur_h/v.wgsl` read channel 0's only).
+#[cfg(feature = "wgpu-backend")]
+struct BlurAddState {
+    job: BlurJob,
+    pipe_h: CachedPipelineRef,
+    pipe_v: CachedPipelineRef,
+}
+
+/// The pipelines of `blur_add_job`: (H, V).
+#[cfg(feature = "wgpu-backend")]
+fn blur_add_pipes(backend: &WgpuBackend) -> (CachedPipelineRef, CachedPipelineRef) {
+    let layout = &[
+        wgpu::BufferBindingType::Uniform,
+        wgpu::BufferBindingType::Storage { read_only: true },
+        wgpu::BufferBindingType::Storage { read_only: true },
+        wgpu::BufferBindingType::Storage { read_only: false },
+    ];
+    (
+        backend.cached_pipeline(include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_h.wgsl"), layout),
+        backend.cached_pipeline(include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_v_add.wgsl"), layout),
+    )
+}
+
+/// One separable gaussian blur (grain, halation, DIR diffusion): H pass `src` -> `mid`, the V pass adds `scale` (per channel) x
+/// the blurred value into `dst`.
 #[cfg(feature = "wgpu-backend")]
 #[allow(clippy::too_many_arguments)]
 fn blur_add_job(
     device: &wgpu::Device,
     pipe_h: &CachedPipelineRef,
     pipe_v: &CachedPipelineRef,
-    sigma: [f32; 3],
+    sigma: f32,
     scale: [f32; 3],
     src: &wgpu::Buffer,
     mid: &wgpu::Buffer,
@@ -5494,30 +5474,18 @@ fn blur_add_job(
     width: u32,
     height: u32,
 ) -> BlurJob {
-    let sigma = sigma.map(|s| s.max(0.01));
-    let radius = sigma.iter().map(|&s| fir_blur_radius(s)).max().unwrap();
-    let size = (2 * radius + 1) as usize;
-    let mut k_h: Vec<f32> = Vec::with_capacity(3 * size);
-    let mut k_v: Vec<f32> = Vec::with_capacity(3 * size);
-    for c in 0..3 {
-        let r_c = fir_blur_radius(sigma[c]) as i64;
-        let two_sigma_sq = 2.0 * (sigma[c] as f64) * (sigma[c] as f64);
-        // taps beyond this channel's own radius are 0 (the shared loop runs to the widest radius)
-        let kernel: Vec<f64> = (0..size as i64).map(|k| {
-            let x = (k - radius as i64) as f64;
-            if x.abs() <= r_c as f64 { (-x * x / two_sigma_sq).exp() } else { 0.0 }
-        }).collect();
-        let sum: f64 = kernel.iter().sum();
-        k_h.extend(kernel.iter().map(|v| (v / sum) as f32));
-        k_v.extend(kernel.iter().map(|v| (v / sum * scale[c] as f64) as f32));
-    }
-    let storage = |label, data: &[f32]| device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
-        label: Some(label),
-        contents: bytemuck::cast_slice(data),
+    let sigma = sigma.max(0.01);
+    let radius = fir_blur_radius(sigma);
+    let two_sigma_sq = 2.0 * (sigma as f64) * (sigma as f64);
+    let r = radius as i64;
+    let kernel: Vec<f64> = (-r..=r).map(|k| (-((k * k) as f64) / two_sigma_sq).exp()).collect();
+    let sum: f64 = kernel.iter().sum();
+    let kernel: Vec<f32> = kernel.iter().map(|v| (v / sum) as f32).collect();
+    let kernel_buf = device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
+        label: Some("blur_add_kernel"),
+        contents: bytemuck::cast_slice(&kernel),
         usage: wgpu::BufferUsages::STORAGE,
     });
-    let kernel_buf = storage("grain_blur_kernel_h", &k_h);
-    let kernel_v_buf = storage("grain_blur_kernel_v", &k_v);
     #[repr(C)]
     #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
     struct BlurParams {
@@ -5525,27 +5493,28 @@ fn blur_add_job(
         height: u32,
         radius: u32,
         _pad: u32,
+        scale: [f32; 4], // the V pass only
     }
     let params_buf = device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
-        label: Some("grain_blur_params"),
-        contents: bytemuck::bytes_of(&BlurParams { width, height, radius, _pad: 0 }),
+        label: Some("blur_add_params"),
+        contents: bytemuck::bytes_of(&BlurParams { width, height, radius, _pad: 0, scale: [scale[0], scale[1], scale[2], 0.0] }),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bg = |label, layout: &wgpu::BindGroupLayout, input: &wgpu::Buffer, k: &wgpu::Buffer, out: &wgpu::Buffer| {
+    let bg = |label, layout: &wgpu::BindGroupLayout, input: &wgpu::Buffer, out: &wgpu::Buffer| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: params_buf.used_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: input.used_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: k.used_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: kernel_buf.used_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: out.used_binding() },
             ],
         })
     };
-    let bg_h = bg("grain_blur_h_bg", &pipe_h.layout, src, &kernel_buf, mid);
-    let bg_v = bg("grain_blur_v_bg", &pipe_v.layout, mid, &kernel_v_buf, dst);
-    BlurJob { _kernel_buf: kernel_buf, _kernel_v_buf: Some(kernel_v_buf), _params_buf: params_buf, bg_h, bg_v }
+    let bg_h = bg("blur_add_h_bg", &pipe_h.layout, src, mid);
+    let bg_v = bg("blur_add_v_bg", &pipe_v.layout, mid, dst);
+    BlurJob { _kernel_buf: kernel_buf, _params_buf: params_buf, bg_h, bg_v }
 }
 
 #[cfg(feature = "wgpu-backend")]
@@ -5558,271 +5527,96 @@ fn build_grain_state(
     buf_b: &wgpu::Buffer,
     backend: &WgpuBackend,
 ) -> GrainState {
-    let n_pixels = (width as usize) * (height as usize);
-    // Hash grain with a dye-cloud blur: the blur shapes the grain only. The
-    // shader writes the deviation (grainy - clean) to `grain_dev`, the H pass
-    // blurs it into buf_b and the V pass adds it onto the clean density in
-    // buf_a (CPU: filming.rs). Blurring the whole density softened the image.
-    let split = gp.hash.map_or(false, |h| h.fast_blur > 0.0 && gp.n_sub_layers >= 2);
-    let dev_only = gp.hash.map_or(false, |h| gp.grain_blur > 0.1 || h.sharpen[1] > 0.0 || split);
-    // With `dev_only` the grain pass writes every pixel before the blur reads
-    // it; otherwise nothing reads it (a 16-byte stand-in for the binding).
+    let g = &gp.hash;
+    let blurred = gp.cloud_px > 0.0;
+    // Written whole by the grain pass before the blur reads it; unused (a stand-in for the binding) when the pass adds.
     // COPY_DST: poolable (`TrackedCreate`).
     let grain_dev = device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
         label: Some("grain_dev"),
-        size: if dev_only { (n_pixels * 3 * std::mem::size_of::<f32>()) as u64 } else { 16 },
+        size: if blurred { width as u64 * height as u64 * 12 } else { 16 },
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-
-    // The fast crystals' deviation when it is blurred apart (`split`); a 16-byte stand-in otherwise.
-    let grain_dev_fast = device.create_buffer_overwritten_t(&wgpu::BufferDescriptor {
-        label: Some("grain_dev_fast"),
-        size: if split { (n_pixels * 3 * std::mem::size_of::<f32>()) as u64 } else { 16 },
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let grain_dispatch = if let Some(h) = gp.hash.as_ref() {
-        let grain_pipe = backend.cached_pipeline(
-            include_str!("../../spektrafilm-shaders/wgsl/grain_hash.wgsl"),
-            &[
-                wgpu::BufferBindingType::Uniform,
-                wgpu::BufferBindingType::Storage { read_only: false },
-                wgpu::BufferBindingType::Storage { read_only: false },
-                wgpu::BufferBindingType::Storage { read_only: false },
-            ],
-        );
-        #[repr(C)]
-        #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-        struct HashParams {
-            width: u32,
-            height: u32,
-            n_sub_layers: u32,
-            monochrome: u32,
-            seed_lo: u32,
-            seed_hi: u32,
-            origin_x: u32,
-            origin_y: u32,
-            density_min: [f32; 4],
-            density_max: [f32; 4],
-            n_particles: [f32; 4],
-            uniformity: [f32; 4],
-            micro_sigma: f32,
-            amount: f32,
-            dev_only: f32,
-            split: f32,
-            fast_count_frac: f32,
-            scan_noise: [f32; 3],
-            fast_k: f32,
-            fast_od_share: f32,
-            grain_gain_dense: f32,
-            grain_gain_from: f32,
-            grain_gain_to: f32,
-            _pad: [f32; 3],   // the WGSL struct's size rounds up to 16 bytes
-        }
-        let v4 = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
-        let params = HashParams {
+    let pipeline = backend.cached_pipeline(
+        include_str!("../../spektrafilm-shaders/wgsl/grain_hash.wgsl"),
+        &[
+            wgpu::BufferBindingType::Uniform,
+            wgpu::BufferBindingType::Storage { read_only: false },
+            wgpu::BufferBindingType::Storage { read_only: false },
+        ],
+    );
+    #[repr(C)]
+    #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+    struct HashParams {
+        width: u32,
+        height: u32,
+        monochrome: u32,
+        add: u32,
+        seed: [u32; 2],
+        origin: [u32; 2],
+        density_min: [f32; 4],
+        density_max: [f32; 4],
+        n_particles: [f32; 4],
+        uniformity: [f32; 4],
+        fast_count_frac: f32,
+        fast_od_share: f32,
+        fast_k: f32,
+        layer_coupling: f32,
+        amount: f32,
+        _pad: [f32; 3], // the WGSL struct's size rounds up to 16 bytes
+    }
+    let v4 = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
+    let params_buf = device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
+        label: Some("grain_hash_params"),
+        contents: bytemuck::bytes_of(&HashParams {
             width,
             height,
-            n_sub_layers: gp.n_sub_layers.max(1),
-            monochrome: gp.monochrome as u32,
-            seed_lo: h.seed as u32,
-            seed_hi: (h.seed >> 32) as u32,
-            origin_x: h.origin[0],
-            origin_y: h.origin[1],
-            density_min: v4(gp.density_min),
-            density_max: v4(gp.density_max),
-            n_particles: v4(gp.n_particles_per_pixel),
-            uniformity: v4(gp.grain_uniformity),
-            micro_sigma: h.micro_sigma,
-            amount: h.amount,
-            dev_only: if dev_only { 1.0 } else { 0.0 },
-            split: if split { 1.0 } else { 0.0 },
-            fast_count_frac: h.fast_count_frac,
-            scan_noise: h.scan_noise,
-            fast_k: h.fast_k,
-            fast_od_share: h.fast_od_share,
-            grain_gain_dense: h.grain_gain_dense,
-            grain_gain_from: h.grain_gain_from,
-            grain_gain_to: h.grain_gain_to,
+            monochrome: g.monochrome as u32,
+            add: !blurred as u32,
+            seed: [g.seed as u32, (g.seed >> 32) as u32],
+            origin: g.origin,
+            density_min: v4(g.density_min),
+            density_max: v4(g.density_max),
+            n_particles: v4(g.n_particles),
+            uniformity: v4(g.uniformity),
+            fast_count_frac: g.fast_count_frac,
+            fast_od_share: g.fast_od_share,
+            fast_k: g.fast_k,
+            layer_coupling: g.layer_coupling,
+            amount: g.amount,
             _pad: [0.0; 3],
-        };
-        let params_buf = device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
-            label: Some("grain_hash_params"),
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("grain_hash_bg"),
-            layout: &grain_pipe.layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: params_buf.used_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: buf_a.used_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: grain_dev.used_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: grain_dev_fast.used_binding() },
-            ],
-        });
-        DispatchJob { _params_buf: params_buf, pipeline: grain_pipe, bg }
-    } else {
-        let grain_pipe = backend.cached_pipeline(
-            include_str!("../../spektrafilm-shaders/wgsl/grain.wgsl"),
-            &[
-                wgpu::BufferBindingType::Uniform,
-                wgpu::BufferBindingType::Storage { read_only: false },
-            ],
-        );
-        #[repr(C)]
-        #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-        struct GrainParams {
-            n_pixels: u32,
-            base_seed: u32,
-            n_sub_layers: u32,
-            monochrome: u32,
-            density_min: [f32; 4],
-            density_max: [f32; 4],
-            n_particles_per_pixel: [f32; 4],
-            grain_uniformity: [f32; 4],
-        }
-        let params = GrainParams {
-            n_pixels: n_pixels as u32,
-            base_seed: gp.base_seed,
-            n_sub_layers: gp.n_sub_layers.max(1),
-            monochrome: gp.monochrome as u32,
-            density_min: [gp.density_min[0], gp.density_min[1], gp.density_min[2], 0.0],
-            density_max: [gp.density_max[0], gp.density_max[1], gp.density_max[2], 0.0],
-            n_particles_per_pixel: [
-                gp.n_particles_per_pixel[0],
-                gp.n_particles_per_pixel[1],
-                gp.n_particles_per_pixel[2],
-                0.0,
-            ],
-            grain_uniformity: [
-                gp.grain_uniformity[0],
-                gp.grain_uniformity[1],
-                gp.grain_uniformity[2],
-                0.0,
-            ],
-        };
-        let params_buf = device.create_buffer_init_t(&wgpu::util::BufferInitDescriptor {
-            label: Some("grain_params"),
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("grain_bg"),
-            layout: &grain_pipe.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params_buf.used_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: buf_a.used_binding(),
-                },
-            ],
-        });
-        DispatchJob {
-            _params_buf: params_buf,
-            pipeline: grain_pipe,
-            bg,
-        }
-    };
-
-    // Optional post-blur: blur buf_a → buf_a in place (H writes mid=buf_b,
-    // V reads buf_b writes buf_a, separate compute passes so no aliasing).
-    let blur_layout = &[
-        wgpu::BufferBindingType::Uniform,
-        wgpu::BufferBindingType::Storage { read_only: true },
-        wgpu::BufferBindingType::Storage { read_only: true },
-        wgpu::BufferBindingType::Storage { read_only: false },
-    ];
-    // Hash grain: per-channel kernels (layer sizes, `grain_blur_*.wgsl`); legacy grain: the single-kernel blur.
-    let hashed = gp.hash.is_some();
-    let blur_pipe_h = backend.cached_pipeline(
-        if hashed {
-            include_str!("../../spektrafilm-shaders/wgsl/grain_blur_h.wgsl")
-        } else {
-            include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_h.wgsl")
-        },
-        blur_layout,
-    );
-    let blur_pipe_v = backend.cached_pipeline(
-        if hashed {
-            include_str!("../../spektrafilm-shaders/wgsl/grain_blur_v_add.wgsl")
-        } else {
-            include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_v.wgsl")
-        },
-        blur_layout,
-    );
-    // Hash grain: per population p (soft from grain_dev, with `split` the fast crystals' from grain_dev_fast) and channel c,
-    // gain[p][c] ((1 + a) G(px[p][c]) - a G(hypot(px[p][c], r))) of the deviation: two H+V jobs adding into buf_a (the
-    // scale rides on the V kernel); a = 0: the one dye-cloud blur. Legacy grain: the plain blur of the grainy density.
-    let sharp = gp.hash.map(|h| h.sharpen).unwrap_or([0.0, 0.0]);
-    let mut blur: Vec<BlurJob> = Vec::new();
-    if let (true, Some(h)) = (dev_only, gp.hash.as_ref()) {
-        let a = sharp[1];
-        let pops: &[(&wgpu::Buffer, usize)] = if split { &[(&grain_dev, 0), (&grain_dev_fast, 1)] } else { &[(&grain_dev, 0)] };
-        for &(src, p) in pops {
-            let (px, gain) = (h.layer_px[p], h.layer_gain[p]);
-            blur.push(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, px, gain.map(|g| (1.0 + a) * g), src, buf_b, buf_a, width, height));
-            if a > 0.0 {
-                blur.push(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, px.map(|s| s.hypot(sharp[0])), gain.map(|g| -a * g), src, buf_b, buf_a, width, height));
-            }
-        }
-    } else if !hashed && gp.grain_blur > 0.1 {
-        blur.push(blur_add_job(device, &blur_pipe_h, &blur_pipe_v, [gp.grain_blur; 3], [1.0; 3], buf_a, buf_b, buf_a, width, height));
-    }
-
-    GrainState {
-        grain_dispatch,
-        _grain_dev: grain_dev,
-        _grain_dev_fast: grain_dev_fast,
-        blur,
-        blur_pipe_h,
-        blur_pipe_v,
-    }
+        }),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("grain_hash_bg"),
+        layout: &pipeline.layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: params_buf.used_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: buf_a.used_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: grain_dev.used_binding() },
+        ],
+    });
+    let blur = blurred.then(|| {
+        let (pipe_h, pipe_v) = blur_add_pipes(backend);
+        BlurAddState { job: blur_add_job(device, &pipe_h, &pipe_v, gp.cloud_px, [1.0; 3], &grain_dev, buf_b, buf_a, width, height), pipe_h, pipe_v }
+    });
+    GrainState { grain: DispatchJob { _params_buf: params_buf, pipeline, bg }, _grain_dev: grain_dev, blur }
 }
 
 #[cfg(feature = "wgpu-backend")]
 impl GrainState {
-    fn encode_passes(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        n_pixels: u32,
-        workgroup_size: u32,
-        wg_xy: (u32, u32),
-    ) {
-        // Grain compute.
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("grain_compute"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.grain_dispatch.pipeline.pipeline);
-            pass.set_bind_group(0, &self.grain_dispatch.bg, &[]);
-            pass.dispatch_workgroups((n_pixels + workgroup_size - 1) / workgroup_size, 1, 1);
-        }
-        // Post-blurs (dye clouds, scanner sharpening).
-        for b in &self.blur {
-            {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("grain_blur_h"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(&self.blur_pipe_h.pipeline);
-                pass.set_bind_group(0, &b.bg_h, &[]);
-                pass.dispatch_workgroups(wg_xy.0, wg_xy.1, 1);
-            }
-            {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("grain_blur_v"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(&self.blur_pipe_v.pipeline);
-                pass.set_bind_group(0, &b.bg_v, &[]);
-                pass.dispatch_workgroups(wg_xy.0, wg_xy.1, 1);
-            }
+    fn encode_passes(&self, encoder: &mut wgpu::CommandEncoder, n_pixels: u32, workgroup_size: u32, wg_xy: (u32, u32)) {
+        let mut pass = |label, pipe: &CachedPipelineRef, bg: &wgpu::BindGroup, wg: (u32, u32)| {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: None });
+            pass.set_pipeline(&pipe.pipeline);
+            pass.set_bind_group(0, bg, &[]);
+            pass.dispatch_workgroups(wg.0, wg.1, 1);
+        };
+        pass("grain", &self.grain.pipeline, &self.grain.bg, (n_pixels.div_ceil(workgroup_size), 1));
+        if let Some(b) = &self.blur {
+            pass("grain_blur_h", &b.pipe_h, &b.job.bg_h, wg_xy);
+            pass("grain_blur_v", &b.pipe_v, &b.job.bg_v, wg_xy);
         }
     }
 }
@@ -5876,11 +5670,11 @@ mod grain_hash_shader_tests {
 }
 
 #[cfg(test)]
-mod grain_blur_shader_tests {
-    /// No adapter in CI: at least check the per-channel grain blur shaders parse and validate.
+mod blur_add_shader_tests {
+    /// No adapter in CI: at least check the adding blur shader parses and validates.
     #[test]
-    fn grain_blur_wgsl_validates() {
-        for src in [include_str!("../../spektrafilm-shaders/wgsl/grain_blur_h.wgsl"), include_str!("../../spektrafilm-shaders/wgsl/grain_blur_v_add.wgsl")] {
+    fn blur_add_wgsl_validates() {
+        for src in [include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_h.wgsl"), include_str!("../../spektrafilm-shaders/wgsl/gaussian_blur_v_add.wgsl")] {
             let module = wgpu::naga::front::wgsl::parse_str(src).expect("wgsl parse");
             wgpu::naga::valid::Validator::new(
                 wgpu::naga::valid::ValidationFlags::all(),

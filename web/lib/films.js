@@ -16,7 +16,7 @@
 // after the setup, so every scanner adds its own look on top of the stock's, as a real lab does. The scanners' and the lab's
 // fits (look.js) are Gold's (its character is the reference, none); the fits of Gold's own profile (V4_STOCK) stay Gold's,
 // and the grain is brought to Gold's (`grain`, below).
-import { V4_DIR, V4_STOCK } from './look.js';
+import { GRAIN, GRAIN_BW, V4_DIR, V4_STOCK } from './look.js';
 
 export const FILM_DEFAULT = 'kodak_gold_200';
 // id: the profile's name (web/data/profiles/<id>.json); name: its info.name (export metadata; here too: a profile is fetched
@@ -45,23 +45,23 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // photos instead, to the same real differences from Gold (6.4, eval/xtra/README.md); since 6.5 each lab has its own on the Kodaks
 // and Pro 400H (on C200 and X-Tra both keep 6.4's: their targets are estimates, the fit gained 0.1-0.3). Values: FILM_CHARACTER below.
 export const FILMS = [
-  { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: 1, iso: 200 },
-  { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: 0.82, iso: 400 },
-  { id: 'kodak_portra_160', name: 'Kodak Portra 160', short: 'Portra 160', tag: 'portra160', grain: 0.82, iso: 160 },
-  { id: 'kodak_portra_400', name: 'Kodak Portra 400', short: 'Portra 400', tag: 'portra400', grain: 0.75, iso: 400 },
-  { id: 'kodak_portra_800', name: 'Kodak Portra 800', short: 'Portra 800', tag: 'portra800', grain: 0.8, iso: 800 },
-  { id: 'kodak_ektar_100', name: 'Kodak Ektar 100', short: 'Ektar 100', tag: 'ektar100', grain: 0.78, iso: 100 },
-  { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: 0.7, iso: 200 },
-  { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: 0.65, iso: 400 },
-  { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: 0.8, iso: 400 },
-  { id: 'harman_phoenix_200', name: 'Harman Phoenix 200', short: 'Phoenix 200', tag: 'phoenix200', grain: 2, iso: 200, interimage: 0 },
-  { id: 'lomochrome_92_sunkissed', name: "LomoChrome Color '92 Sun-kissed", short: 'Sun-kissed', tag: 'sunkissed', grain: 1.25, iso: 400, profile: 'kodak_gold_200' },
-  { id: 'kodak_trix_400', name: 'Kodak Tri-X 400', short: 'Tri-X 400', tag: 'trix400', grain: 0.7, iso: 400 },
-  { id: 'kodak_tmax_100', name: 'Kodak T-Max 100', short: 'T-Max 100', tag: 'tmax100', grain: 0.39, iso: 100 },
-  { id: 'kodak_tmax_400', name: 'Kodak T-Max 400', short: 'T-Max 400', tag: 'tmax400', grain: 0.49, iso: 400 },
-  { id: 'ilford_hp5', name: 'Ilford HP5 Plus', short: 'HP5 Plus', tag: 'hp5', grain: 0.85, iso: 400 },
-  { id: 'ilford_fp4', name: 'Ilford FP4 Plus', short: 'FP4 Plus', tag: 'fp4', grain: 0.99, iso: 125 },
-  { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: 1.61, iso: 3200 },
+  { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: { area: 0.28, cloud: 3.2 }, iso: 200 },
+  { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: { area: 0.15, cloud: 2.6 }, iso: 400 },
+  { id: 'kodak_portra_160', name: 'Kodak Portra 160', short: 'Portra 160', tag: 'portra160', grain: { area: 0.095, cloud: 2.5 }, iso: 160 },
+  { id: 'kodak_portra_400', name: 'Kodak Portra 400', short: 'Portra 400', tag: 'portra400', grain: { area: 0.11, cloud: 2.6 }, iso: 400 },
+  { id: 'kodak_portra_800', name: 'Kodak Portra 800', short: 'Portra 800', tag: 'portra800', grain: { area: 0.235, cloud: 3.5 }, iso: 800 },
+  { id: 'kodak_ektar_100', name: 'Kodak Ektar 100', short: 'Ektar 100', tag: 'ektar100', grain: { area: 0.046, cloud: 1.7 }, iso: 100 },
+  { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: { area: 0.13, cloud: 3.6 }, iso: 200 },
+  { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: { area: 0.145, cloud: 4 }, iso: 400 },
+  { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: { area: 0.177, cloud: 2.5 }, iso: 400 },
+  { id: 'harman_phoenix_200', name: 'Harman Phoenix 200', short: 'Phoenix 200', tag: 'phoenix200', grain: { area: 0.84, cloud: 3.2 }, iso: 200, interimage: 0 },
+  { id: 'lomochrome_92_sunkissed', name: "LomoChrome Color '92 Sun-kissed", short: 'Sun-kissed', tag: 'sunkissed', grain: { area: 0.43, cloud: 3.2 }, iso: 400, profile: 'kodak_gold_200' },
+  { id: 'kodak_trix_400', name: 'Kodak Tri-X 400', short: 'Tri-X 400', tag: 'trix400', grain: { area: 0.5, cloud: 2.4, bw: true }, iso: 400 },
+  { id: 'kodak_tmax_100', name: 'Kodak T-Max 100', short: 'T-Max 100', tag: 'tmax100', grain: { area: 0.113, cloud: 1.7, bw: true }, iso: 100 },
+  { id: 'kodak_tmax_400', name: 'Kodak T-Max 400', short: 'T-Max 400', tag: 'tmax400', grain: { area: 0.325, cloud: 2.2, bw: true }, iso: 400 },
+  { id: 'ilford_hp5', name: 'Ilford HP5 Plus', short: 'HP5 Plus', tag: 'hp5', grain: { area: 0.9, cloud: 1.8, bw: true }, iso: 400 },
+  { id: 'ilford_fp4', name: 'Ilford FP4 Plus', short: 'FP4 Plus', tag: 'fp4', grain: { area: 0.58, cloud: 1.7, bw: true }, iso: 125 },
+  { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: { area: 6.6, cloud: 2.6, bw: true }, iso: 3200 },
 ];
 const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
 // The fitted characters (engine FilmCharacter fields; density units). Written from eval/character
@@ -121,6 +121,11 @@ export const filmCharacter = (id, scanner) => {
 };
 /** The DIR couplers of stock `id`: Gold's fitted ones (look.js V4_DIR), scaled between the layers by its `interimage` (none on Phoenix). */
 export const filmDir = (id) => ({ ...V4_DIR, inhibition_interlayer: V4_DIR.inhibition_interlayer * (filmOf(id).interimage ?? 1) });
+/** The grain of stock `id` (engine GrainParams): its crystals' area and its dye clouds' (or silver grains') size. */
+export const filmGrain = (id) => {
+  const { area, cloud, bw } = filmOf(id).grain;
+  return { ...GRAIN, ...(bw ? GRAIN_BW : null), crystal_area_um2: area, cloud_um: cloud };
+};
 /** The engine profile of stock `id`: its own, or the one it borrows (`profile`: a film without a data sheet). */
 export const profileOf = (id) => filmOf(id).profile ?? filmOf(id).id;
 /** The profile's data file, as the engine looks it up (spektrafilm-wasm register_file). */

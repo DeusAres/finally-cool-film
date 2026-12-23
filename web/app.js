@@ -28,13 +28,9 @@ import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
-import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmOf, profileOf, stockParams } from './lib/films.js';
-import { GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
+import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmOf, profileOf, stockParams } from './lib/films.js';
+import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
-// Engine default; sets the physical pixel size of the engine's own effects (grain, halation, DIR diffusion) as the frame's
-// long side in mm. Not util.js FRAME_UM (36 mm, the 24×36 frame, for the JS effects): the engine's look was tuned at 35,
-// so the two scales differ by 2.8 %; aligning either one moves the look (not done: needs a look check).
-const FILM_FORMAT_MM = 35;
 const EXPORT_TILE = 1024;         // export tile core size (px)
 // Tile overlap (px): covers halation and the DIR core at 12 MP. The DIR tail (exponential, decay 200 um ≈ 23 px at 12 MP,
 // widest Gaussian σ ≈ 64 px since 4.84) reaches further: the mass beyond 128 px is (1 + r/d)·e^(-r/d) ≈ 2.5 % of a 6 % tail,
@@ -124,7 +120,7 @@ const wholeFrame = (region) => {
 };
 function renderParams(u, { noGrain = false, region = null } = {}) {
   return {
-    camera: { auto_exposure: false, film_format_mm: FILM_FORMAT_MM },
+    camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000 },
     // P3 photos end up in Display P3 (same transfer curve as sRGB, so tones are
     // identical): the engine's sRGB-only gamut compression was squeezing
     // saturated reds / oranges / yellows by ~20% (measured). The engine renders
@@ -139,8 +135,9 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
     // film-adjacency clarity in the input pass instead (lens-gpu.js), in µm.
     // v4 Scanner 'Nessuno': no scanner look, the engine returns the negative read in three narrow bands (engine narrowband.rs:
     // the bands of the real Gold 200 reference scans, eval/V4.md), inverted in the output pass (lib/invert.js).
-    scanner: neutralScan() ? { model: 'narrowband', narrowband: NARROWBAND, unsharp_mask: [0, 0] } : {
-      model: 'frontier', black_correction: false, white_correction: false,
+    // optics_um: the machine's own softness, on image and grain alike (look.js).
+    scanner: neutralScan() ? { model: 'narrowband', narrowband: NARROWBAND, optics_um: SCANNER_OPTICS_UM.none, unsharp_mask: [0, 0] } : {
+      model: 'frontier', optics_um: SCANNER_OPTICS_UM[scanner], black_correction: false, white_correction: false,
       // always sent: the engine merges updates; the Noritsu has none (they are the Frontier's)
       ...(scanner === 'noritsu' ? { unsharp_mask: [0, 0] }
         : hyperSharp(u, region)),
@@ -155,17 +152,15 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
       },
     },
     film_render: {
-      // Grain is the engine's (rng 'hash': a pure function of seed + frame position, see eval/GRAIN.md).
-      // Grana 1× = the old 0.25× (user-preferred); amount 1 = the calibrated Gold 200 grain (GRAIN_UNIT scales between them).
+      // The engine's grain (a pure function of seed + frame position, eval/grain/README.md): the stock's own crystals and dye clouds
+      // (films.js `grain`), as they are at Grana's default (V4_FILM); the slider only scales the amount.
       grain: {
-        active: !noGrain && u.grain > 0, rng: 'hash', ...v4Grain(),
-        amount: u.grain * GRAIN_UNIT * V4_GRAIN_SCALE * filmOf(film).grain, seed: photo.grainSeed,
+        active: !noGrain && u.grain > 0, ...filmGrain(film),
+        amount: u.grain / V4_FILM.grain, seed: photo.grainSeed,
         ...(region ? { origin_px: [region.x0, region.y0], frame_px: [region.fw, region.fh] } : wholeFrame(null)),
       },
       // v2-calib: strength comes from the profile's antihalation; halation_amount is a multiplier on it (Halation slider).
-      // v3.12: film scatter (core 2.2 / tail 9.3 µm) at half size: at full size it took ~35 % of the fine detail
-      // everywhere, visible in the highlights where the shoulder leaves no contrast to hide it (sunlit walls).
-      halation: { active: u.halation > 0, halation_amount: u.halation, scatter_spatial_scale: SCATTER_SCALE },
+      halation: { active: u.halation > 0, halation_amount: u.halation },
       dir_couplers: filmDir(film),
       character: filmCharacter(film, scanner),   // the negative's own rendering, plus the lab scanner's part (lib/films.js)
     },
@@ -1194,7 +1189,7 @@ async function renderTile(frame, u, tx, ty, buf) {
   const { w, h } = outFrame(frame.w, frame.h);
   const x0 = Math.max(0, tx - EXPORT_PAD), y0 = Math.max(0, ty - EXPORT_PAD);
   const tw = Math.min(w, tx + EXPORT_TILE + EXPORT_PAD) - x0, th = Math.min(h, ty + EXPORT_TILE + EXPORT_PAD) - y0;
-  syncEngine(u, { tileMm: FILM_FORMAT_MM * Math.max(tw, th) / Math.max(w, h), region: { x0, y0, fw: tw, fh: th, W: w, H: h } });   // frame_px = the tile's dims: film_format_mm is already scaled to the tile, the engine's grain pitch is film_format_mm / max(frame_px)
+  syncEngine(u, { tileMm: FRAME_UM / 1000 * Math.max(tw, th) / Math.max(w, h), region: { x0, y0, fw: tw, fh: th, W: w, H: h } });   // frame_px = the tile's dims: film_format_mm is already scaled to the tile, the engine's grain pitch is film_format_mm / max(frame_px)
   if (!(buf?.length >= tw * th * 4)) buf = new Uint8Array(tw * th * 4);
   const tile = buf.subarray(0, tw * th * 4);
   await renderRegion(frame, x0, y0, tw, th, tile, u);
@@ -1339,12 +1334,6 @@ function status(msg, action = '') { const el = $('status'); el.textContent = msg
 
 const DUST_RESEED = 0.27;   // Rimescola with Polvere off turns it on at this amount (the default before v3.33)
 const AUTO_EV_MIN = -2, AUTO_EV_MAX = 2.5;   // Auto's exposure range, see autoSetup
-/** The v4 grain for the chosen scanner: Scanner 'Nessuno' (a neutral read, no lab machine) has no lab scanner noise. Checked on
- * the gold200 dataset (eval/gold200: the real negatives' narrowband raw scans at full resolution, 11.6 um/px, inverted as
- * invert.js does, vs the app's export of the same scenes' digital frames, flat patches by tone): grain std 2.3 / 7.9 / 7.7 /
- * 5.6 / 8.0 / 7.8 vs the real 1.9 / 5.5 / 5.8 / 5.1 / 6.4 / 7.8 (shadows to whites), clumps r50 8.3-11.7 vs 6.5-9.0 um.
- * (A synthetic export of six flat patches showed its lights x2: the inversion's anchors stretch such a narrow frame.) */
-const v4Grain = () => (neutralScan() ? { ...V4_GRAIN, scan_noise: 0 } : V4_GRAIN);
 const OVERLAY_ONLY = new Set(['dust', 'frame']);   // drawn as layers: no engine render
 function syncOutputs() { for (const id of Object.keys(FORMAT)) $(id).nextElementSibling.textContent = FORMAT[id](+$(id).value); }
 

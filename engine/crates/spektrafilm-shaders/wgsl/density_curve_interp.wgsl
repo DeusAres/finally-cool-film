@@ -72,7 +72,7 @@ fn interp_channel(xq: f32, gamma_inv_c: f32, channel: u32) -> f32 {
     return y0 + frac * (y1 - y0);
 }
 
-@compute @workgroup_size(1024)
+@compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pixel_idx = gid.x;
     let total = params.width * params.height;

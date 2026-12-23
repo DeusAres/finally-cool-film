@@ -90,10 +90,8 @@ fn apply_film_specific_params(film: &Profile, params: &mut RuntimeParams) {
         dir.gamma_interlayer_g_to_rb = [0.0, 0.0];
         dir.gamma_interlayer_b_to_rg = [0.0, 0.0];
         let g = &mut params.film_render.grain;
-        g.agx_particle_scale = [g.agx_particle_scale[0]; 3];
         g.density_min = [g.density_min[0]; 3];
         g.uniformity = [g.uniformity[0]; 3];
-        g.scan_noise_chroma = 0.0; // the scanner reads one image: its noise is grey too
         let h = &mut params.film_render.halation;
         h.halation_strength = [h.halation_strength[0]; 3];
         h.scatter_core_um = [h.scatter_core_um[0]; 3];
@@ -751,7 +749,7 @@ impl Pipeline {
 
         // GPU fast path: dispatch the whole filming→printing→scanning chain
         // (or filming→scanning when scan_film) as a single GPU command
-        // buffer — one upload + one readback total. CUDA and WGSL run the
+        // buffer — one upload + one readback total. WGSL runs the
         // extended resident chain, including camera/scanner lens blur,
         // highlight boost, and enlarger diffusion. Backends that do not
         // implement the resident chain return `None` and fall through.
@@ -786,6 +784,11 @@ impl Pipeline {
 
         if self.params.io.scan_film {
             let t = Instant::now();
+            // the scanner's optics: on the density, image and grain alike
+            let filmed = match stages::filming::scanner_optics_px(&self.params, filmed.width, filmed.height) {
+                Some(px) => backend.gaussian_blur(&filmed, px),
+                None => filmed,
+            };
             let result = stages::scanning::scan_frontier(
                 &filmed,
                 &self.film,
@@ -1231,87 +1234,11 @@ impl Pipeline {
             }
         });
 
-        // Grain in the resident chain — same per-channel particle math as
-        // `apply_grain_to_density`. The GPU uses normal-approximation
-        // sampling; CPU does the same whenever λ > 30 / var > 9, which is
-        // the typical regime for ≥ 1 MP images.
-        let grain = if self.params.film_render.grain.applies() {
-            let g = &self.params.film_render.grain;
-            let n_sub = g.n_sub_layers.max(1);
-            let hash_setup = if g.is_hash() {
-                Some(stages::filming::hash_grain_setup(
-                    &self.params,
-                    &self.film,
-                    image.width,
-                    image.height,
-                ))
-            } else {
-                None
-            };
-            if let Some((hg, gb)) = hash_setup {
-                Some(spektrafilm_gpu::GrainGpuParams {
-                    density_min: hg.density_min,
-                    density_max: hg.density_max,
-                    n_particles_per_pixel: hg.n_particles,
-                    grain_uniformity: hg.uniformity,
-                    n_sub_layers: hg.n_sub_layers,
-                    base_seed: 0,
-                    grain_blur: gb.soft_px,
-                    monochrome: hg.monochrome,
-                    hash: Some(spektrafilm_gpu::GrainHashGpu {
-                        seed: hg.seed,
-                        origin: hg.origin,
-                        micro_sigma: hg.micro_sigma,
-                        amount: hg.amount,
-                        sharpen: gb.sharpen,
-                        fast_blur: gb.fast_px,
-                        layer_px: gb.layer_px,
-                        layer_gain: gb.layer_gain,
-                        fast_count_frac: hg.fast_count_frac,
-                        fast_k: hg.fast_k,
-                        fast_od_share: hg.fast_od_share,
-                        grain_gain_dense: hg.grain_gain_dense,
-                        grain_gain_from: hg.grain_gain_from,
-                        grain_gain_to: hg.grain_gain_to,
-                        scan_noise: [hg.scan_noise, hg.scan_noise_slope, hg.scan_noise_chroma],
-                    }),
-                })
-            } else {
-            let pixel_area = pix_um * pix_um;
-            // GPU shaders are f32 — narrow the f64 grain params at the boundary.
-            let mut npp = [0.0f32; 3];
-            for c in 0..3 {
-                let particle_area = g.agx_particle_area_um2 * g.agx_particle_scale[c];
-                npp[c] = ((pixel_area as f64 / particle_area) / n_sub as f64) as f32;
-            }
-            let dmax_curves = self.film.grain_density_max();
-            let mut density_max = [0.0f32; 3];
-            for c in 0..3 {
-                density_max[c] = (dmax_curves[c] + g.density_min[c]) as f32;
-            }
-            Some(spektrafilm_gpu::GrainGpuParams {
-                density_min: [
-                    g.density_min[0] as f32,
-                    g.density_min[1] as f32,
-                    g.density_min[2] as f32,
-                ],
-                density_max,
-                n_particles_per_pixel: npp,
-                grain_uniformity: [
-                    g.uniformity[0] as f32,
-                    g.uniformity[1] as f32,
-                    g.uniformity[2] as f32,
-                ],
-                n_sub_layers: n_sub,
-                base_seed: 0,
-                grain_blur: g.blur,
-                monochrome: g.monochrome,
-                hash: None,
-            })
-            }
-        } else {
-            None
-        };
+        let grain = self.params.film_render.grain.applies().then(|| {
+            let (hash, cloud_px) = stages::filming::grain_setup(&self.params, &self.film, image.width, image.height);
+            spektrafilm_gpu::GrainGpuParams { hash, cloud_px }
+        });
+        let scanner_optics_px = stages::filming::scanner_optics_px(&self.params, image.width, image.height);
 
         // Glare in the resident chain — applied after scan_spectral on the
         // final RGB buffer. Mirrors the CPU lognormal + blur + add. The CPU
@@ -1448,6 +1375,7 @@ impl Pipeline {
             gamut: self.output_gamut.gpu_params(),
             unsharp,
             camera_lens_blur_px,
+            scanner_optics_px,
             scanner_lens_blur_px,
             highlight_boost,
             diffusion,

@@ -157,6 +157,11 @@ impl Default for EnlargerParams {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScannerParams {
+    /// The machine's optics and sensor: sigma (um on the film) of the blur on the film density it reads, so on the image and
+    /// the grain alike. 0 = none.
+    #[serde(default)]
+    pub optics_um: f32,
+    /// Blur of the scanned positive, px (Python parity; the app leaves it at 0).
     #[serde(default)]
     pub lens_blur: f32,
     #[serde(default)]
@@ -213,6 +218,7 @@ impl Default for NarrowbandParams {
 impl Default for ScannerParams {
     fn default() -> Self {
         Self {
+            optics_um: 0.0,
             lens_blur: 0.0,
             white_correction: false,
             black_correction: false,
@@ -503,185 +509,62 @@ impl Default for FrontierAutoParams {
     }
 }
 
+/// The film's grain (model grain_hash.rs): what sets a stock's apart is its crystals' area (the strength, Selwyn) and its dye
+/// clouds' size (how fine it is). The scanner's part (its optics' blur) is `ScannerParams::optics_um`, on image and grain alike.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GrainParams {
-    #[serde(default = "default_true")]
     pub active: bool,
-    #[serde(default = "default_true")]
-    pub sublayers_active: bool,
-    // f64 to preserve Python JSON precision through the Poisson/Binomial
-    // RNG pipeline — the f32 truncation of these values shifts the
-    // Poisson lambda by ~5e-8 and produces a different RNG stream.
-    #[serde(default = "default_02_f64")]
-    pub agx_particle_area_um2: f64,
-    #[serde(default = "default_particle_scale_f64")]
-    pub agx_particle_scale: [f64; 3],
-    #[serde(default = "default_particle_scale_layers_f64")]
-    pub agx_particle_scale_layers: [f64; 3],
-    #[serde(default = "default_density_min_f64")]
+    /// Mean effective crystal area (um^2).
+    pub crystal_area_um2: f64,
+    /// Sigma (um on the film) of the dye clouds (colour) or silver grains (black and white) the crystals leave.
+    pub cloud_um: f32,
     pub density_min: [f64; 3],
-    #[serde(default = "default_uniformity_f64")]
+    /// How evenly the crystals are spread (1: a full layer is grainless).
     pub uniformity: [f64; 3],
-    #[serde(default = "default_065")]
-    pub blur: f32,
-    #[serde(default = "default_one")]
-    pub blur_dye_clouds_um: f32,
-    /// Dye-cloud blur of the FAST crystals' grain (hash grain, `n_sub_layers >= 2`), in the units of `blur` (reference
-    /// px): the few big crystals that develop first (the positive's shadows) make bigger clouds. 0 = one blur for both.
-    #[serde(default)]
-    pub blur_fast: f32,
-    /// Share of the crystals that are fast (two-population emulsions): how much of the grain is theirs.
-    #[serde(default = "default_fast_count_frac")]
+    /// The big fast crystals: share of the count, share of the layer's max density (at most 1 / `fast_k`), and how quickly they
+    /// saturate along the density (their developed fraction `1 - (1 - p)^fast_k`), i.e. at which tones the grain is theirs.
     pub fast_count_frac: f32,
-    /// The fast crystals' developed fraction `1 - (1 - p)^fast_k` (p: the layer's mean developed fraction): how quickly they
-    /// saturate along the density, i.e. at which tones the coarse grain is (grain_hash `FAST_K` was fixed until 4.47).
-    #[serde(default = "default_fast_k")]
-    pub fast_k: f32,
-    /// Share of the layer's max density carried by the fast crystals (<= 1 / `fast_k`; grain_hash `FAST_OD_SHARE` was fixed).
-    #[serde(default = "default_fast_od_share")]
     pub fast_od_share: f32,
-    /// Gain on the film grain's deviation (both crystal populations; not the scanner's noise) in the dense part of the
-    /// negative (the positive's lights): 1 at the layer's developed fraction `grain_gain_from` and below, `grain_gain_dense`
-    /// from `grain_gain_to` up, smooth in between. The model's grain is stronger in the lights, relative to the mids, than real
-    /// scans show (4.47: lights / mids 0.73 vs the kg200 median 0.51 at a 29.6 um pitch; both populations take part: 0.69
-    /// without the slow ones, 0.81 without the fast ones; no fast / slow split fixes it). 1 = off (the model as it was).
-    #[serde(default = "default_one")]
-    pub grain_gain_dense: f32,
-    #[serde(default = "default_half")]
-    pub grain_gain_from: f32,
-    #[serde(default = "default_one")]
-    pub grain_gain_to: f32,
-    /// Per-layer multiplier on the FAST crystals' dye-cloud blur sigma (`blur_fast`; hash grain, colour films), R, G, B
-    /// channel = cyan, magenta, yellow dye layer. In a real colour negative the layers have different big crystals (the
-    /// blue-sensitive yellow layer the biggest), so their clumps do not coincide: colour mottle at clump scale instead of
-    /// a per-pixel colour pepper. Each layer's grain std is kept (filming.rs `layer_blurs`): only its spatial scale moves.
-    /// The slow crystals keep one blur: on both populations the fine scale lost its match between layers (fine colour
-    /// pepper +23 %, luma r50 +20 % at [1, 1, 2], 2026-11-08 measurement, web/app.js V4_GRAIN).
-    /// [1, 1, 1] = one blur for the three layers (bit-identical to before the field existed). Ignored for B&W.
-    #[serde(default = "default_layer_blur")]
-    pub layer_blur_fast: [f32; 3],
-    /// The lab scanner's sensor noise, density sigma at density 1 per 10 um pixel (filming.rs SCAN_NOISE_REF_UM; area-
-    /// averaged at other pitches), growing as 10^(slope (d - 1)) (grain_hash `scan_noise_rgb`):
-    /// a scan of a dense negative area (the positive's lights) is noisier. Added to the grain's deviation (it is read in
-    /// density), so it gets the scanner sharpening too. 0 = none.
-    #[serde(default)]
-    pub scan_noise: f32,
-    /// Its growth with density: sigma = scan_noise * 10^(slope (d - 1)); 1 = a constant noise on the measured light.
-    #[serde(default = "default_one")]
-    pub scan_noise_slope: f32,
-    /// Its colour share: 1 = the scanner's three channels independent, 0 = luma only (the scanner software's colour
-    /// noise reduction).
-    #[serde(default = "default_one")]
-    pub scan_noise_chroma: f32,
-    /// The lab scanner's sharpening on the grain (hash grain only): an unsharp mask of radius `scan_sharpen_um` (um on the
-    /// film) and amount `scan_sharpen` on the blurred grain, `(1 + a) G(blur) - a G(sqrt(blur^2 + r^2))`: the crisp-edged
-    /// clumps of a real lab scan instead of a soft mottle. 0 = off. The image itself is not sharpened (Hyper Sharpness is).
-    #[serde(default)]
-    pub scan_sharpen_um: f32,
-    #[serde(default)]
-    pub scan_sharpen: f32,
-    #[serde(default = "default_micro_structure")]
-    pub micro_structure: [f32; 2],
-    #[serde(default = "default_1i")]
-    pub n_sub_layers: u32,
-    /// One shared noise field across all channels instead of independent
-    /// per-channel RNG streams. Set by the pipeline for B&W films
-    /// (upstream n_channels==1 has a single emulsion); not user-facing.
-    #[serde(default)]
+    pub fast_k: f32,
+    /// How alike the three layers' grain is in the scan: 0 = independent (the film's own), 1 = grey. A lab scanner's software
+    /// takes most of the colour noise out.
+    pub layer_coupling: f32,
+    /// One emulsion for all channels: set by the pipeline for black-and-white films.
     pub monochrome: bool,
-    /// Sampler: `"hash"` (default; counter-based per-pixel RNG keyed by
-    /// seed/layer/sub-layer/global px, runs on the GPU and is tile-seamless)
-    /// or `"numpy"` (sequential MT19937, Python parity, CPU only).
-    #[serde(default = "default_grain_rng")]
-    pub rng: String,
-    /// Grain strength multiplier (hash sampler): scales the deviation of the
-    /// grainy density from the clean density. 0 = no grain.
-    #[serde(default = "default_one_f64")]
+    /// The user's multiplier on the amplitude (1 = the film's own, 0 = none).
     pub amount: f64,
     /// Position of this region's top-left pixel in the full frame.
-    #[serde(default)]
     pub origin_px: [f64; 2],
     /// Full-frame size in pixels; `[0, 0]` = this image is the whole frame.
-    /// Sets the physical pixel pitch (µm on the film format).
-    #[serde(default)]
+    /// Sets the physical pixel pitch (um on the film format).
     pub frame_px: [f64; 2],
     /// Per-photo seed.
-    #[serde(default)]
     pub seed: u64,
 }
 
-fn default_grain_rng() -> String {
-    "hash".into()
-}
-
 impl GrainParams {
-    /// True when the counter-based sampler is selected.
-    pub fn is_hash(&self) -> bool {
-        self.rng != "numpy"
-    }
-    /// Grain is applied at all (`active` and, for the hash sampler, amount > 0).
+    /// Grain is applied at all.
     pub fn applies(&self) -> bool {
-        self.active && (!self.is_hash() || self.amount > 0.0)
+        self.active && self.amount > 0.0
     }
-}
-
-fn default_02_f64() -> f64 {
-    0.2
-}
-fn default_particle_scale_f64() -> [f64; 3] {
-    [0.12, 0.12, 0.12]
-}
-fn default_fast_count_frac() -> f32 {
-    spektrafilm_model::grain_hash::FAST_COUNT_FRAC
-}
-fn default_fast_k() -> f32 {
-    spektrafilm_model::grain_hash::FAST_K
-}
-fn default_fast_od_share() -> f32 {
-    spektrafilm_model::grain_hash::FAST_OD_SHARE
-}
-fn default_layer_blur() -> [f32; 3] {
-    [1.0; 3]
-}
-fn default_particle_scale_layers_f64() -> [f64; 3] {
-    [2.0, 1.0, 0.5]
-}
-fn default_density_min_f64() -> [f64; 3] {
-    [0.03, 0.03, 0.03]
-}
-fn default_uniformity_f64() -> [f64; 3] {
-    [0.97, 0.99, 0.97]
 }
 
 impl Default for GrainParams {
     fn default() -> Self {
         Self {
             active: true,
-            sublayers_active: true,
-            agx_particle_area_um2: 0.2,
-            agx_particle_scale: [0.12, 0.12, 0.12],
-            agx_particle_scale_layers: [2.0, 1.0, 0.5],
+            // Gold 200, eval/grain/README.md (area) and web/lib/films.js (every stock's)
+            crystal_area_um2: 0.117,
+            cloud_um: 4.0,
             density_min: [0.03, 0.03, 0.03],
             uniformity: [0.97, 0.99, 0.97],
-            blur: 0.65,
-            blur_dye_clouds_um: 1.0,
-            blur_fast: 0.0,
-            fast_count_frac: spektrafilm_model::grain_hash::FAST_COUNT_FRAC,
-            fast_k: spektrafilm_model::grain_hash::FAST_K,
-            fast_od_share: spektrafilm_model::grain_hash::FAST_OD_SHARE,
-            grain_gain_dense: 1.0,
-            grain_gain_from: 0.5,
-            grain_gain_to: 1.0,
-            layer_blur_fast: default_layer_blur(),
-            scan_noise: 0.0,
-            scan_noise_slope: 1.0,
-            scan_noise_chroma: 1.0,
-            scan_sharpen_um: 0.0,
-            scan_sharpen: 0.0,
-            micro_structure: [0.2, 30.0],
-            n_sub_layers: 2,
+            // fitted to real scans' grain by tone (eval/grain/README.md)
+            fast_count_frac: 0.0068,
+            fast_od_share: 0.3,
+            fast_k: 3.3,
+            layer_coupling: 0.9,
             monochrome: false,
-            rng: default_grain_rng(),
             amount: 1.0,
             origin_px: [0.0, 0.0],
             frame_px: [0.0, 0.0],
@@ -1268,15 +1151,6 @@ fn default_001() -> f32 {
 }
 fn default_unsharp() -> [f32; 2] {
     [0.7, 0.7]
-}
-fn default_065() -> f32 {
-    0.65
-}
-fn default_micro_structure() -> [f32; 2] {
-    [0.2, 30.0]
-}
-fn default_1i() -> u32 {
-    2
 }
 fn default_03() -> f32 {
     0.3
