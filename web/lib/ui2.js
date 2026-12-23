@@ -1033,11 +1033,12 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 .u2pdel svg { width: 19px; height: 19px; }
 .u2pempty { color: var(--soft); font-size: 14px; line-height: 1.4; padding: 14px 2px; }
 body.u2desk .u2pre { padding-top: 12px; }
-/* 64 px a chip and 4 between: Trasforma's five fit a 360 px phone whole */
+/* 58 px a chip and 4 between: Base's six fit a 393 px phone, on a 360 px one the sixth shows half its icon (five that fitted exactly hid
+   that there was more) and Trasforma's five fit whole */
 .u2tools { display: flex; gap: 4px; overflow-x: auto; padding: 0 12px 8px; scroll-padding: 0 12px; scrollbar-width: none; -webkit-mask: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent); }
 .u2tools::-webkit-scrollbar { display: none; }
 /* as wide as its value needs (the film's name was cut: Ultramax 4…) */
-.u2t { flex: none; position: relative; min-width: 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 5px 5px; border: 0; border-radius: 12px; background: none; color: var(--muted); font: 11.5px -apple-system, system-ui, sans-serif; }
+.u2t { flex: none; position: relative; min-width: 58px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 3px 5px; border: 0; border-radius: 12px; background: none; color: var(--muted); font: 11.5px -apple-system, system-ui, sans-serif; }
 .u2t svg { width: 24px; height: 24px; }
 .u2t.on { background: #2a2520; color: var(--fg); }
 .u2t.mod::after { content: ""; position: absolute; top: 6px; left: calc(50% + 14px); width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }

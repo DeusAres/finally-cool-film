@@ -70,6 +70,9 @@ const watchFrame = async () => {
   ok('no render times on the photo', !(await u.vis('#status')) && !/ms/.test(await u.pill()));
   await u.group('transform'); await u.tool('tilt'); await p.click('#rotR'); await u.quiet();   // upright: it runs on under the panel
   ok('a quarter turn', await p.evaluate(() => { const v = document.getElementById('view'); return v.width < v.height; }));
+  // a strip that goes on past the edge shows it: a chip lies across it
+  const hidden = await p.evaluate(() => { const s = document.querySelector('#u2 .u2tools'), e = s.getBoundingClientRect().right; return s.scrollWidth > s.clientWidth && ![...s.children].some((c) => { const r = c.getBoundingClientRect(); return r.left + r.width / 3 < e && r.right > e; }); });
+  ok('the strip goes on and nothing shows it', !hidden);
   // every tool: reach, whole words, the same thing in the same place; and looking at the tools renders nothing
   await u.group('base'); await u.quiet();   // out of Trasforma: the output frame again
   const places = {}, n0 = await p.evaluate(() => document.getElementById('status').textContent);
