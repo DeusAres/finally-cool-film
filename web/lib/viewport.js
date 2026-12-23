@@ -14,12 +14,14 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
 
   function applyTransform() {
     for (const l of layers) l.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+    stage.classList.toggle('zoomed', active() && !fitted);   // UI 2 offers Adatta only then
     onChange();
     label.textContent = active() ? `${Math.round(zoom * devicePixelRatio * 100)}%` : '';
   }
 
   function fitToScreen() {
     if (!active()) return;
+    stage.classList.remove('zoomed');   // before keepAbove() measures what floats over the stage
     const r = stage.getBoundingClientRect(), pad = 8, m = margins();
     const fw = view.width + 2 * m.mx, fh = view.height + 2 * m.my;   // the image with its film frame
     const c = cover(), above = r.height - c, keep = keepAbove(), room = keep == null ? r.height : above - keep;

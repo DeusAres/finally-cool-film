@@ -68,6 +68,7 @@ const QUERY = new URLSearchParams(location.search);
 if (QUERY.has('ui2')) store.set('fcf_ui2', null);
 if (QUERY.has('ui1')) store.set('fcf_ui2', '0');
 const UI2 = store.get('fcf_ui2') !== '0';
+if (!UI2) document.body.classList.add('ui1');   // index.html: the classic panel shows (ui2.js marks its own)
 let ui2 = null;   // its handle once started (end of this file)
 let lib = null;   // Libreria (desktop, UI 2: lib/library.js), its handle once started
 let photo = null;           // { file, size: { w, h } of the full decode, preview, after, auto: scanner AutoSetup [d, c, m, y], rot: quarter turns clockwise, ... }
@@ -684,8 +685,9 @@ const filedWidth = () => +$('filedPct').value / 100;   // Carrier limato's Spess
 /** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, intera's print. */
 const frameOpts = () => ({ filed: filedWidth(), hole: hexRgb($('holeColor')?.value, FRAME_OPTS.hole), repeat: $('framePrint')?.value === '1' });
 let frameM = { mx: 0, my: 0 };   // the preview's frame + mat margins (fitToScreen fits the image with both)
-function dustMarks() {
-  const { w, h } = outFrame(photo.preview.w, photo.preview.h), key = `${photo.dustSeed}|${w}x${h}`;
+/** The photo's dust for a w×h image (its aspect: the marks are in fractions of it), the same in the preview and in the export. */
+function dustMarks({ w, h }) {
+  const key = `${photo.dustSeed}|${w}x${h}`;
   if (photo.dustKey !== key) {
     const aspect = Math.max(w, h) / Math.min(w, h);
     photo.dust = { marks: dustField(photo.dustSeed, aspect), around: borderFields(photo.dustSeed, aspect) };
@@ -699,10 +701,12 @@ function sizeLayer(c, W, H) {
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = W + 'px'; c.style.height = H + 'px'; }
 }
 function dropLayer(c) { if (c.width) { c.width = c.height = 0; delete c.dataset.key; } }
-/** The preview's overlays: the film frame (the photo's own seed: the same frame on every load and export) and the dust. */
+/** The preview's overlays: the film frame (the photo's own seed: the same frame on every load and export) and the dust. Around the
+ * image on the canvas, not the output frame asked for: leaving Ritaglia for Cornice the two differ until the render lands (6.12:
+ * the cropped photo's frame lay across the whole photo for that long); sizeView draws them again with the new canvas. */
 function drawOverlays() {
   if (!photo) return;
-  const { w, h } = outFrame(photo.preview.w, photo.preview.h), style = frameStyle();
+  const w = view.width, h = view.height, style = frameStyle();
   const { mx, my } = frameMargins(style, w, h, filedWidth()), W = w + 2 * mx, H = h + 2 * my;
   const showFrame = style !== 'none' && !showingBefore;
   // the mat (Bordo, Trasforma) around the image and its frame, as the export adds it (matMargins)
@@ -725,7 +729,7 @@ function drawOverlays() {
   if (!(a > 0)) { dropLayer(dustLayer); return; }
   sizeLayer(dustLayer, W, H);
   dctx.clearRect(0, 0, W, H);
-  const d = dustMarks();
+  const d = dustMarks({ w, h });
   drawDustFramed(dctx, d.marks, d.around, a, w, h, mx, my);
 }
 const newDustSeed = () => (Math.random() * 2 ** 32) >>> 0;
@@ -769,12 +773,14 @@ function floatersRoom() {
   const top = stage.getBoundingClientRect().bottom - u2Cover();
   return Math.max(0, ...[$('tools'), $('u2mascot')].filter((e) => e?.getClientRects().length).map((e) => top - e.getBoundingClientRect().top));
 }
+const CROP_GAP = 16;
 const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
   margins: () => frameM, active: () => !!photo, onChange: () => { cropUI.place(); scheduleLoupe(); },
   cover: u2Cover,
-  // crop edited: the box's handles above UI 2's panel and, on the phone (the panel over the stage), above what floats on the
-  // stage's bottom over it (the A/B / Adatta chips, the mascot)
-  keepAbove: () => (!cropUI.editing() ? null : u2Cover() > 0 ? floatersRoom() : 0) });
+  // Trasforma: the box's handles, and the edge Bordo and Cornice are about, above UI 2's panel and, on the phone (the panel over
+  // the stage), above what floats on the stage's bottom over it (Adatta)
+  // CROP_GAP: a handle sits on the box's corner, half of its 44 px reach stays off the panel (a choice)
+  keepAbove: () => (!cropUI.open() ? null : u2Cover() > 0 ? Math.max(CROP_GAP, floatersRoom()) : 0) });
 const fitToScreen = viewport.fit;
 $('fit').addEventListener('click', fitToScreen);
 
@@ -1228,7 +1234,7 @@ async function exportFull(ig = false, deliver = download) {
   try {   // from `exporting = true` on: anything that throws must reach the finally (it re-enables the buttons)
     // A preview render in flight shares the engine and the GPU frame: let it finish first.
     while (rendering) await sleep(20);
-    const u = ui(), dust = dustAmount(), dustD = dustMarks(), style = frameStyle(), fo = frameOpts(), filed = fo.filed, fseed = photo.grainSeed;   // fixed for every strip
+    const u = ui(), dust = dustAmount(), dustD = dustMarks(outFrame(photo.preview.w, photo.preview.h)), style = frameStyle(), fo = frameOpts(), filed = fo.filed, fseed = photo.grainSeed;   // fixed for every strip
     const t0 = performance.now();
     const { fw, fh } = fullSize(), c = viewCrop(), cw = fw * c.w, chh = fh * c.h;   // the output frame (Ritaglia) at full resolution
     const bFrac = borderFrac(), mat = matColour();
@@ -1461,9 +1467,9 @@ if (UI2) {
     rotate: (q) => rotate(q),
     exportFull: (ig, deliver) => exportFull(ig, deliver),
   });
-  // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted crop box follows it (next frame:
+  // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted photo follows it in Trasforma (next frame:
   // ui2.js updates --u2h from its own observer)
-  new ResizeObserver(() => requestAnimationFrame(() => { if (cropUI.editing() && viewport.isFitted()) fitToScreen(); })).observe($('u2'));
+  new ResizeObserver(() => requestAnimationFrame(() => { if (cropUI.open() && viewport.isFitted()) fitToScreen(); })).observe($('u2'));
   lib = initLibrary({
     load: loadPhoto, adopt: adoptPhoto, current: () => photo, defaults: quietDefaults,
     snapshot: UI2_SNAPSHOT, restore: (st) => ui2Restore(st), edited: () => ui2.edited(),

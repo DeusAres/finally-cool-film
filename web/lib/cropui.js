@@ -142,7 +142,7 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
   showFormat();   // Libero (no onMove: app.js builds this before its histogram)
 
   return {
-    crop: () => crop, editing: () => editing, setEditing, place, reset: whole,
+    crop: () => crop, editing: () => editing, open: () => editing || guiding, setEditing, place, reset: whole,
     /** The Griglia guide (grids.js id, mirror). */
     setGrid(id, turn) { grid = id; gridTurn = turn; place(); },
     /** Trasforma open (`on`): the grid over the shown frame also when the crop is not edited. */

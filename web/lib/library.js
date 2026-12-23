@@ -636,7 +636,7 @@ body.u2desk.lbon .lbseg:not([hidden]) { display: flex; margin: 0 auto 0 14px; ba
 .lbseg button.on { background: #2f2923; color: var(--fg); }
 body.u2desk.lbon header h1 { flex: none; }
 /* Libreria: the header's undo / redo and Esporta act on the photo in Sviluppo, which the grid hides (the column exports) */
-body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2export { visibility: hidden; }
+body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2export { display: none; }
 .lbbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .lbbar b { color: var(--fg); font-weight: 500; } .lbsp { flex: 1; }
 .lbchip { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px; padding: 4px 11px; font: 13px -apple-system, system-ui, sans-serif; }
