@@ -15,14 +15,17 @@ _S = [float(v) for v in os.environ.get("SIM_SURROUND", "70").split(",")]
 SURROUND, BODY = (_S + [0.0, 0.0])[:3], 8.05   # surround Lab (L or "L,a,b"); the SG body is its own black
 BOARD = os.environ.get("SIM_BOARD") == "1"   # the real frame's white board: bottom right, ~10 % of the frame, L* 92 (a choice)
 # The light on the real chart, not even: the SG's equal greys read L* 62 at the bottom and 71 at the top, its blacks 2 and 7 (every stock, both
-# machines). EV over the SG = LIGHT[0] v + LIGHT[1] u + LIGHT[2] v^2 (u, v -1..1: left to right, top to bottom), a veil of glare up to VEIL (scene
-# linear) at the top row, none from the middle down, and the grey card CARD_EV darker. Mean of six fits on the greys alone (Gold, Portra 400, Ultramax on
-# both machines, light.py); the colours, not fitted, came closer on the three other Kodaks and at -1 / +1 EV (README.md, "The chart's light").
-# SIM_LIGHT=0: the even light of the fits before 6.11.
-LIGHT, VEIL, CARD_EV = ((-0.09, 0.056, 0.058), 0.0067, -0.21) if os.environ.get("SIM_LIGHT") != "0" else ((0, 0, 0), 0, 0)
+# machines). By session (measure_real.py's sets): EV over the SG = field[0] v + field[1] u + field[2] v^2 (u, v -1..1: left to right, top to bottom),
+# a veil of glare (scene linear) at the top row, none from the middle down, and the grey card's EV. Means of fits on the greys alone on both machines
+# (light.py): the Kodaks' session on Gold, Portra 400, Ultramax, the Fujis' (its light leans to the left, not the right) on C200 and Pro 400H, where the
+# veil is not measurable (the two machines disagree on its sign). The colours, not fitted, came closer on the other stocks and at -1 / +1 EV
+# (README.md, "The chart's light", "The Fujis' light"). SIM_LIGHT=0: the even light of the fits before 6.11.
+LIGHTS = {"Charts": ((-0.09, 0.056, 0.058), 0.0067, -0.21), "Fuji": ((-0.171, -0.062, 0.136), 0.0, -0.318)}
+if os.environ.get("SIM_LIGHT") == "0": LIGHTS = dict.fromkeys(LIGHTS, ((0, 0, 0), 0, 0))
 RAMP_LOG = np.linspace(-2.8, 0.1, 59)
 def lab_lin(L): return lab2lin(np.array([L, 0, 0]))
-def scene():
+def scene(session="Charts"):
+    field, veil, card_ev = LIGHTS[session]
     img = np.tile(lab2lin(np.array(SURROUND)), (H, W, 1))
     if BOARD: img[int(0.68 * H):, int(0.62 * W):int(0.95 * W)] = lab_lin(92.0)
     x0, y0 = 120, 250
@@ -38,10 +41,10 @@ def scene():
     for i in range(20):
         refl = 10 ** -(0.05 + 0.1 * i); img[ky:ky + 30, kx + 22 * i:kx + 22 * i + 22] = refl * np.ones(3) * (lab_lin(100)[1])
         kd.append((kx + 22 * i + 11, ky + 15))
-    img[card] *= 2 ** CARD_EV
+    img[card] *= 2 ** card_ev
     v, u = np.mgrid[-40:10 * PITCH + 20, -40:14 * PITCH + 20]; v = (v - PATCH / 2) / (9 * PITCH) * 2 - 1; u = (u - PATCH / 2) / (13 * PITCH) * 2 - 1
     sg = np.s_[y0 - 40:y0 + 10 * PITCH + 20, x0 - 40:x0 + 14 * PITCH + 20]
-    img[sg] = img[sg] * (2 ** (LIGHT[0] * v + LIGHT[1] * u + LIGHT[2] * v * v))[..., None] + VEIL * np.maximum(-v, 0)[..., None]
+    img[sg] = img[sg] * (2 ** (field[0] * v + field[1] * u + field[2] * v * v))[..., None] + veil * np.maximum(-v, 0)[..., None]
     ramp = []   # dense neutral ramp for the tone fit: log10 reflectance RAMP_LOG, 8 x 8 patches right of the SG
     for i, lg in enumerate(RAMP_LOG):
         x, y = 820 + (i % 8) * PITCH, y0 + (i // 8) * PITCH
@@ -59,9 +62,11 @@ def sf_image(params_json, npy, png, gains=None):
     r = subprocess.run(cmd, env=dict(os.environ, LD_LIBRARY_PATH=openblas()), capture_output=True, text=True)
     if r.returncode: sys.exit(r.stderr)
     return r.stderr
-def png_lin(png):   # the BT.2020 render as linear sRGB, clipped as an sRGB export is
+def enc_lin(v):   # an encoded BT.2020 render (0..1) as linear sRGB, clipped as an sRGB export is
+    return np.clip(dec(np.clip(v, 0, 1).astype(float)) @ (np.linalg.inv(SRGB) @ BT2020).T, 0, 1)
+def png_lin(png):
     from PIL import Image
-    return np.clip(dec(np.asarray(Image.open(png).convert('RGB')).astype(float) / 255) @ (np.linalg.inv(SRGB) @ BT2020).T, 0, 1)
+    return enc_lin(np.asarray(Image.open(png).convert('RGB')) / 255)
 def run(name, overrides, evs, gains=(1.0, 1.0, 1.0)):   # gains: the illuminant, per channel (tungsten: 1.486, 1, 0.439)
     import mkfrontier
     from PIL import Image

@@ -46,7 +46,7 @@ use rayon::prelude::*;
 use spektrafilm_math::pchip3d::{PreparedPchip3d, pchip_interp, prepare_pchip_3d};
 use spektrafilm_math::spectral::N_WAVELENGTHS;
 
-use crate::params::{CHARACTER_TINT_EV, DeepColour, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams};
+use crate::params::{CHARACTER_TINT_EV, CHARACTER_TOE_EV, DeepColour, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams};
 use crate::profile::Profile;
 
 /// Highlights key, as functions of the output level above mid grey (u: 0 = mid grey, 1 = white).
@@ -374,11 +374,13 @@ impl FrontierBase {
         if self.character.is_identity() { d } else { self.apply_character(d) }
     }
 
-    /// `params::FilmCharacter` on setup densities: contrast about mid grey, interimage on the deviations from neutral, the tint
-    /// by level. `d_per_ev` already carries the contrast (`new`): the level is read on the stock's own ramp.
+    /// `params::FilmCharacter` on setup densities: the R / B layers' toe, contrast about mid grey, interimage on the deviations from
+    /// neutral, the tint by level. `d_per_ev` already carries the contrast (`new`): the level is read on the stock's own ramp.
     fn apply_character(&self, d: [f64; 3]) -> [f64; 3] {
         let ch = &self.character;
-        let d = d.map(|v| {
+        let toe_from = self.d_ref + CHARACTER_TOE_EV * self.d_per_ev / (1.0 + ch.contrast); // the bare setup's density there
+        let toe = |v: f64, k: f64| v + k * (v - toe_from).min(0.0);
+        let d = [toe(d[0], ch.toe[0]), d[1], toe(d[2], ch.toe[1])].map(|v| {
             let k = 1.0 + ch.contrast + if v < self.d_ref { ch.shadow_contrast } else { 0.0 };
             self.d_ref + k * (v - self.d_ref)
         });
@@ -1713,6 +1715,22 @@ mod tests {
         assert_eq!(b.apply_character(mid), mid, "contrast pivots on mid grey");
         let up = b.apply_character([b.d_ref + 0.5; 3]);
         assert!((up[1] - b.d_ref - 0.6).abs() < 1e-12, "contrast 0.2 scales a density step by 1.2: {up:?}");
+    }
+
+    #[test]
+    fn character_toe_bends_only_its_own_thin_layer() {
+        let dir = crate::test_data_dir();
+        let Ok(film) = crate::profile::load_profile_by_name(&dir, "kodak_gold_200") else { return };
+        let mut ch = crate::params::FilmCharacter::default();
+        ch.toe = [0.5, -0.2];
+        let b = super::FrontierBase::new(&film, &crate::params::FrontierModelParams::default(), &ch, &[]);
+        let at = |ev: f64| b.d_ref + ev * b.d_per_ev;
+        assert_eq!(b.apply_character([at(-1.4); 3]), [at(-1.4); 3], "nothing above the toe");
+        let (g, e) = (b.apply_character([at(-2.5); 3]), b.d_per_ev); // 1 EV into the toe
+        assert!((g[0] - at(-2.5) + 0.5 * e).abs() < 1e-12 && (g[2] - at(-2.5) - 0.2 * e).abs() < 1e-12, "slopes 1.5 / 0.8: {g:?}");
+        assert!((g[1] - at(-2.5)).abs() < 1e-12, "G has none");
+        let red = b.apply_character([at(0.5), at(-2.5), at(-2.5)]);
+        assert!((red[0] - at(0.5)).abs() < 1e-12, "a layer the colour exposes keeps its density, whatever G's level: {red:?}");
     }
 
     fn grey_row(evs: &[f64]) -> ImageBuf {

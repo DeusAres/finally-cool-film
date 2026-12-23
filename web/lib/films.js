@@ -58,8 +58,10 @@ export const FILMS = [
   { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: { area: 6.6, cloud: 2.6, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 3200 },
 ];
 const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
-// The fitted characters (engine FilmCharacter fields; density units). Written from eval/character
-// fit_cp.py (Kodaks, X-Tra, Pro 400H) / fit_pairs.py (C200), see eval/V4.md.
+// The fitted characters (engine FilmCharacter fields; density units): from eval/character fit_cp.py (Kodaks, X-Tra), fit_pairs.py (C200), see eval/V4.md;
+// Pro 400H from fit_abs.py on its own charts (0 EV), tested on -1 / +1 / +2 EV and on photos (eval/frontier_cp/README.md "The Fujis' own fit"; there too
+// why the same fit of C200 and X-Tra is not here). Its tint on Nessuno stays the photos' (eval/xtra/README.md). `toe` (the R / B layers falling at another
+// rate below -1.5 EV) is with the labs: seen only through them.
 const FILM_CHARACTER = {
   kodak_ultramax_400: { contrast: 0.278, shadow_contrast: 0.248, matrix: [[-0.021, 0.002, 0.019], [0.011, -0.031, 0.02], [-0.031, 0.156, -0.125]],
     tint_r: [0.005, 0.005, -0.029, -0.038, -0.003], tint_b: [0.04, 0.04, 0.058, 0.05, -0.031],
@@ -89,10 +91,10 @@ const FILM_CHARACTER = {
     tint_r: [-0.005, -0.009, 0.008, 0.014, 0.014], tint_b: [-0.005, -0.005, -0.005, -0.01, -0.01],
     lab: { frontier: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] },
       noritsu: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] } } },
-  fujifilm_pro_400h: { contrast: -0.14, shadow_contrast: -0.057, matrix: [[0.127, -0.183, 0.056], [-0.032, 0.036, -0.004], [0.021, -0.127, 0.106]],
+  fujifilm_pro_400h: { contrast: -0.124, shadow_contrast: -0.056, matrix: [[0.142, -0.214, 0.072], [-0.088, 0.111, -0.023], [0.014, 0.051, -0.065]],
     tint_r: [-0.011, -0.011, -0.011, 0.001, 0.001], tint_b: [-0.018, -0.018, 0.016, 0.02, 0.02],
-    lab: { frontier: { tint_r: [0.001, 0.001, 0.013, 0.027, 0.068], tint_b: [-0.028, -0.028, -0.016, -0.017, 0.039] },
-      noritsu: { tint_r: [-0.031, -0.031, -0.038, -0.008, 0.068], tint_b: [-0.025, -0.025, 0.015, 0.025, 0.048] } } },
+    lab: { frontier: { tint_r: [0.031, -0.001, 0.026, 0.015, 0.016], tint_b: [-0.06, -0.006, -0.037, -0.018, 0.049], toe: [0.238, -0.184] },
+      noritsu: { tint_r: [-0.001, -0.033, -0.025, -0.02, 0.016], tint_b: [-0.057, -0.003, -0.006, 0.024, 0.058], toe: [0.238, -0.184] } } },
   // Sun-kissed (6.5, on Gold's profile: no data sheet exists): Adam Insights' chart (a screen with the primaries) on it against the
   // same on Kodacolor 100, taken as Gold's equal (unverified), and natural colours kept at Gold's hue, duller; eval/newfilms/README.md.
   // Phoenix: nothing on the negative; in the labs the softer gradation Harman's own scanner settings ask for (SP-3000 gamma
