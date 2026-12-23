@@ -38,6 +38,18 @@ pub fn gpu_info() -> String {
     GPU.with(|g| g.borrow().as_ref().map(|b| b.info().to_owned())).unwrap_or_default()
 }
 
+/// GPU memory for the app's log: "held MB, freed MB since the start" ("" before `init_gpu`; `WgpuBackend::memory`).
+#[wasm_bindgen]
+pub fn gpu_memory() -> String {
+    GPU.with(|g| {
+        g.borrow().as_ref().map(|b| {
+            let (held, freed) = b.memory();
+            format!("gpu {} MB, {} freed", held >> 20, freed >> 20)
+        })
+    })
+    .unwrap_or_default()
+}
+
 fn gpu() -> Result<Rc<WgpuBackend>, JsError> {
     GPU.with(|g| g.borrow().clone()).ok_or_else(|| JsError::new("GPU not initialised"))
 }

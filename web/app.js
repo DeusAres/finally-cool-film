@@ -201,6 +201,9 @@ function syncEngine(u, { noGrain = false, tileMm = 0, region = null, filmCache =
   return engine;
 }
 
+/** For the log: the GPU memory the engine holds and has freed (sf.gpu_memory), so the next tab killed for memory shows it. */
+const gpuMemory = () => (gpu ? ` · ${sf.gpu_memory()}` : '');
+
 // The engine's photo textures (5.5): the preview, and the full-resolution frame of the loupe's tiles and the export (fullFrame),
 // kept side by side: a tile does not replace the preview's upload.
 const PREVIEW_SLOT = 0, FULL_SLOT = 1;
@@ -636,6 +639,8 @@ async function renderDefault(key) {
   try {
     const u = { ...ui(), ...Object.fromEntries(Object.keys(FORMAT).map((id) => [id, sliderBase(id)])) };
     prepareScanner(u.ev);
+    // its own breadcrumb: a tab killed here looked like one killed at rest (user 2026-12, iPhone 15)
+    setBusy('anteprima di base (mascotte)');
     const pv = photo.preview, frame = gpu ? { ...pv, w: Math.round(pv.w * LOW_SCALE), h: Math.round(pv.h * LOW_SCALE) } : pv;
     const { w, h } = outFrame(frame.w, frame.h);
     syncEngine(u, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h }, filmCache: false });
@@ -645,6 +650,7 @@ async function renderDefault(key) {
   } finally {
     if (photo === p && !loadingPhoto) prepareScanner();   // the sliders' exposure again (cached); the next render syncs the engine
     rendering = false;
+    setBusy(exporting ? 'export' : loadingPhoto ? loadMark : null);   // as render()
     if (dirty) render();   // an edit that arrived meanwhile
   }
 }
@@ -879,6 +885,7 @@ async function loadPhoto(file) {
         uploadFrame(preview.data, preview.w, preview.h);
       }
     }
+    if (gpu) log(`loaded${gpuMemory()}`);
     dropEngine();   // the input colour space is fixed at construction
     showPreview();
     await runAuto();
@@ -973,7 +980,7 @@ async function rotate(quarters) {
       } else if (gpu) uploadFrame(preview.data, preview.w, preview.h);
       Object.assign(photo, { rot, preview, hyper: null, hyperBase: null });   // Hyper Tone map: rebuilt from the turned thumb
       for (let i = 0; i < Math.abs(q); i++) cropUI.turn((c) => turnCrop(c, Math.sign(q)));   // the same part of the photo stays cropped
-      log(`rotate ${rot * 90}°, preview ${preview.w}x${preview.h}`);
+      log(`rotate ${rot * 90}°, preview ${preview.w}x${preview.h}${gpuMemory()}`);
       showPreview();
     }
     await render();
@@ -1522,6 +1529,6 @@ const booted = bootEngine().then(async (ok) => {
   // the GPU and the limits the engine got: the first thing to read in a device's failing render (the tablet, 2026-12-11)
   const ai = gpu ? (await navigator.gpu.requestAdapter().catch(() => null))?.info : null;
   log(`engine ready, gpu=${gpu}${gpu ? ` · ${[ai?.vendor, ai?.architecture, ai?.device, ai?.description].filter(Boolean).join(' ') || '?'} · ${sf.gpu_info()}` : ''}`);
-  gpuEvents.onLost = (i) => log(`webgpu device lost (${i.reason}): ${i.message}`);   // logged when it happens, not only at the next render error
+  gpuEvents.on = (m) => log(`webgpu ${m}`);   // logged when it happens, not only at the next render error
   status(gpu ? 'Pronto. Scegli una foto.' : 'WebGPU non disponibile: userò la CPU (lento).');
 }).catch((e) => { log('boot error: ' + (e?.stack || e)); bootError = 'Errore avvio: ' + (e?.message || e) + ' — tocca qui per ricaricare'; status(bootError, 'reload'); });
