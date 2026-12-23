@@ -73,18 +73,22 @@ fn unpack_spectra_lut(bytes: &[u8]) -> Option<SpectraLut> {
     if size == 0 || size * size * N_WAVELENGTHS * 2 != bytes.len() {
         return None;
     }
-    let (lo, hi) = bytes.split_at(n);
-    let mut v: Vec<u16> = lo.iter().zip(hi).map(|(&l, &h)| u16::from_le_bytes([l, h])).collect();
     let row = size * N_WAVELENGTHS;
-    for k in row..n {
-        v[k] = v[k].wrapping_add(v[k - row]);
-    }
-    for r in v.chunks_exact_mut(row) {
-        for k in N_WAVELENGTHS..row {
-            r[k] = r[k].wrapping_add(r[k - N_WAVELENGTHS]);
+    // A row at a time (`up`: the sums down the columns so far, `cur`: this row's values), so that only the f32 table is ever whole:
+    // on wasm the heap keeps its peak for good.
+    let (mut up, mut cur) = (vec![0u16; row], vec![0u16; row]);
+    let mut data = Vec::with_capacity(n);
+    let (lo, hi) = bytes.split_at(n);
+    for (lo, hi) in lo.chunks_exact(row).zip(hi.chunks_exact(row)) {
+        for ((u, &l), &h) in up.iter_mut().zip(lo).zip(hi) {
+            *u = u.wrapping_add(u16::from_le_bytes([l, h]));
         }
+        cur.copy_from_slice(&up);
+        for k in N_WAVELENGTHS..row {
+            cur[k] = cur[k].wrapping_add(cur[k - N_WAVELENGTHS]);
+        }
+        data.extend(cur.iter().map(|&b| half::f16::from_bits(b).to_f32()));
     }
-    let data = v.into_iter().map(|b| half::f16::from_bits(b).to_f32()).collect();
     Some(SpectraLut { size, n_wavelengths: N_WAVELENGTHS, data })
 }
 
@@ -103,7 +107,7 @@ pub fn load_arctic2026alpha02_lut(data_dir: &Path) -> Result<SpectraLut, String>
 
     let file = crate::vfs::read(&path)
         .map_err(|e| format!("opening arctic2026alpha02 LUT {}: {e}", path.display()))?;
-    let reader = std::io::Cursor::new(file);
+    let reader = std::io::Cursor::new(&file[..]);
 
     let (shape, data) =
         npy::load_npy_f32(reader).map_err(|e| format!("loading arctic2026alpha02 LUT: {e}"))?;
@@ -295,15 +299,6 @@ pub fn compute_tc_lut_with_window(
     let size = spectra_lut.size;
     let channels = 3;
     let n_pix = size * size;
-    let mut spec_f64 = vec![0.0f64; n_pix * n_wl];
-    for i in 0..n_pix {
-        let src =
-            &spectra_lut.data[i * spectra_lut.n_wavelengths..i * spectra_lut.n_wavelengths + n_wl];
-        let dst = &mut spec_f64[i * n_wl..(i + 1) * n_wl];
-        for (d, s) in dst.iter_mut().zip(src.iter()) {
-            *d = *s as f64;
-        }
-    }
     // Build sens*window as (n_wl × 3) row-major.
     let mut sw_flat = vec![0.0f64; n_wl * 3];
     for wl in 0..n_wl {
@@ -311,8 +306,18 @@ pub fn compute_tc_lut_with_window(
             sw_flat[wl * 3 + c] = sensitivity[wl][c] * window_normalized[wl][c];
         }
     }
+    // A row of the table at a time: its spectra as f64 whole were 24 MB, the wasm heap's peak (which it keeps for good). The same
+    // sums bit for bit (each cell's is its own).
     let mut data = vec![0.0f64; n_pix * channels];
-    dgemm_no_transpose(&spec_f64, &sw_flat, &mut data, n_pix, channels, n_wl);
+    let mut spec_f64 = vec![0.0f64; size * n_wl];
+    for (spectra, out) in spectra_lut.data.chunks_exact(size * spectra_lut.n_wavelengths).zip(data.chunks_exact_mut(size * channels)) {
+        for (dst, src) in spec_f64.chunks_exact_mut(n_wl).zip(spectra.chunks_exact(spectra_lut.n_wavelengths)) {
+            for (d, s) in dst.iter_mut().zip(src) {
+                *d = *s as f64;
+            }
+        }
+        dgemm_no_transpose(&spec_f64, &sw_flat, out, size, channels, n_wl);
+    }
 
     TcLut {
         size,

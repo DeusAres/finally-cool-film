@@ -24,8 +24,7 @@ impl NeutralFilters {
         let path = data_dir.join("filters").join("neutral_print_filters.json");
         let db = crate::vfs::read(&path)
             .ok()
-            .and_then(|b| String::from_utf8(b).ok())
-            .and_then(|s| serde_json::from_str::<RawDb>(&s).ok())
+            .and_then(|b| serde_json::from_slice::<RawDb>(&b).ok())
             .map(|raw| raw.0)
             .unwrap_or_default();
         Self { db }

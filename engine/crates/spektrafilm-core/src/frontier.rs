@@ -44,6 +44,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
 use spektrafilm_math::pchip3d::{PreparedPchip3d, pchip_interp, prepare_pchip_3d};
+use spektrafilm_math::pow_table::PowTable;
 use spektrafilm_math::spectral::N_WAVELENGTHS;
 
 use crate::params::{CHARACTER_TINT_EV, CHARACTER_TOE_EV, DeepColour, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams};
@@ -113,11 +114,21 @@ const FIRST_WL_NM: f64 = 380.0;
 const STEP_WL_NM: f64 = 5.0;
 
 fn srgb_decode(v: f64) -> f64 {
-    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    srgb_decode_by(v, |x| x.powf(2.4))
+}
+
+/// The sRGB decode with `pow24` for x^2.4.
+fn srgb_decode_by(v: f64, pow24: impl Fn(f64) -> f64) -> f64 {
+    if v <= 0.04045 { v / 12.92 } else { pow24((v + 0.055) / 1.055) }
 }
 
 fn srgb_encode(v: f64) -> f64 {
-    if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+    srgb_encode_by(v, |x| x.powf(1.0 / 2.4))
+}
+
+/// The sRGB encode with `root24` for x^(1/2.4).
+fn srgb_encode_by(v: f64, root24: impl Fn(f64) -> f64) -> f64 {
+    if v <= 0.0031308 { 12.92 * v } else { 1.055 * root24(v) - 0.055 }
 }
 
 /// Grey-ramp exposures of the film-type fit: EVs (scene grey = 0.18 * 2^ev), the middle
@@ -503,6 +514,24 @@ impl FrontierBase {
         let mut out = vec![0.0f64; steps * steps * steps * 3];
         out.par_chunks_exact_mut(3).zip(raw.par_iter()).for_each(|(dst, r)| {
             dst.copy_from_slice(&stage.encode(self.setup_density_of_raw(*r)));
+        });
+        out
+    }
+
+    /// `node_table` as f32, the GPU's table. Neighbouring nodes of equal density are encoded once: a black-and-white film's
+    /// are a few dozen different greys.
+    pub fn node_table_f32(&self, stage: &Stage, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Vec<f32> {
+        let raw = self.raw_density_nodes(data_min, data_max, steps);
+        let mut out = vec![0.0f32; steps * steps * steps * 3];
+        out.par_chunks_exact_mut(3 * steps).zip(raw.par_chunks_exact(steps)).for_each(|(row, raw)| {
+            let mut last = ([f64::NAN; 3], [0.0f32; 3]);
+            for (dst, r) in row.chunks_exact_mut(3).zip(raw) {
+                let d = self.setup_density_of_raw(*r);
+                if d != last.0 {
+                    last = (d, stage.encode_f32(d));
+                }
+                dst.copy_from_slice(&last.1);
+            }
         });
         out
     }
@@ -960,6 +989,23 @@ impl Stage {
 
     /// Setup densities `D'` -> encoded positive RGB (0..1).
     pub fn encode(&self, d: [f64; 3]) -> [f64; 3] {
+        self.encode_with(d, srgb_decode, srgb_encode)
+    }
+
+    /// `encode` rounded to f32, for the GPU's table (~10^5 nodes a bake), with the sRGB curves' powers from a table (`PowTable`: libm's
+    /// were ~40 % of the bake in wasm). They differ from libm's in the last bits of an f64: the node is `encode`'s own wherever
+    /// that could change its f32, i.e. nearer than `ROUNDING_GUARD` to where the f32 rounds the other way.
+    pub fn encode_f32(&self, d: [f64; 3]) -> [f32; 3] {
+        /// Over 10^4 times the tables' own error (< 1e-15): room for what the steps between the two curves make of it.
+        const ROUNDING_GUARD: f64 = 1e-11;
+        static POWERS: OnceLock<(PowTable, PowTable)> = OnceLock::new();
+        let (dec, enc) = POWERS.get_or_init(|| (PowTable::new(2.4), PowTable::new(1.0 / 2.4)));
+        let o = self.encode_with(d, |v| srgb_decode_by(v, |x| dec.get(x)), |v| srgb_encode_by(v, |x| enc.get(x)));
+        let safe = o.iter().all(|v| (v - ROUNDING_GUARD) as f32 == (v + ROUNDING_GUARD) as f32);
+        (if safe { o } else { self.encode(d) }).map(|v| v as f32)
+    }
+
+    fn encode_with(&self, d: [f64; 3], srgb_decode: impl Fn(f64) -> f64, srgb_encode: impl Fn(f64) -> f64) -> [f64; 3] {
         let mut x = [0.0f64; 3];
         let mut y = [0.0f64; 3];
         for c in 0..3 {
@@ -1069,11 +1115,16 @@ impl Stage {
 /// (eval/frontier_cp: the excess lightness of saturated colours, none on pastels below 0.1).
 const HUE_LIGHT_CHROMA: (f64, f64) = (0.19, 0.66);
 
+/// `v.rem_euclid(360.0)` for -360 < v < 720, the same bits without the division (it was ~5 % of a scan LUT's bake in wasm).
+fn deg360(v: f64) -> f64 {
+    if v >= 360.0 { v - 360.0 } else if v < 0.0 { v + 360.0 } else { v }
+}
+
 /// Hue angle (deg) on the opponent axes of linear light (red 30, yellow 90, green 150, cyan 210, blue 270, magenta 330); None on a grey.
 fn opp_hue(lin: &[f64; 3]) -> Option<f64> {
     let o1 = (lin[0] - lin[1]) * std::f64::consts::FRAC_1_SQRT_2;
     let o2 = (lin[0] + lin[1] - 2.0 * lin[2]) / 6f64.sqrt();
-    (o1 * o1 + o2 * o2 >= 1e-12).then(|| o2.atan2(o1).to_degrees().rem_euclid(360.0))
+    (o1 * o1 + o2 * o2 >= 1e-12).then(|| deg360(o2.atan2(o1).to_degrees()))
 }
 
 /// A per-hue value at hue `h` from its 6 knots (red 30, yellow 90, ... magenta 330 deg): each knot weighs smoothstep(1 - |d| / 60)
@@ -1081,7 +1132,7 @@ fn opp_hue(lin: &[f64; 3]) -> Option<f64> {
 fn knots(h: f64, g: &[f64; 6]) -> f64 {
     let (mut sw, mut sg) = (0.0, 0.0);
     for (i, gi) in g.iter().enumerate() {
-        let d = ((h - (30.0 + 60.0 * i as f64) + 180.0).rem_euclid(360.0) - 180.0).abs();
+        let d = (deg360(h - (30.0 + 60.0 * i as f64) + 180.0) - 180.0).abs();
         let w = smooth(0.0, 1.0, 1.0 - d / 60.0);
         sw += w;
         sg += w * gi;
@@ -1147,7 +1198,7 @@ fn blue_weight(lin: &[f64; 3]) -> f64 {
     if o1 * o1 + o2 * o2 < 1e-12 {
         return 0.0;
     }
-    let h = o2.atan2(o1).to_degrees().rem_euclid(360.0);
+    let h = deg360(o2.atan2(o1).to_degrees());
     let ss = |a: f64, b: f64, x: f64| {
         let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
@@ -1191,7 +1242,7 @@ fn warm_weight(lin: &[f64; 3], l: f64) -> f64 {
     if c < 1e-9 || l < 1e-6 {
         return 0.0;
     }
-    let h = o2.atan2(o1).to_degrees().rem_euclid(360.0);
+    let h = deg360(o2.atan2(o1).to_degrees());
     smooth(44.0, 52.0, h) * (1.0 - smooth(80.0, 100.0, h)) * smooth(0.15, 0.35, c / l)
 }
 
@@ -1204,7 +1255,7 @@ fn green_weight(lin: &[f64; 3]) -> f64 {
     if o1 * o1 + o2 * o2 < 1e-12 {
         return 0.0;
     }
-    let h = o2.atan2(o1).to_degrees().rem_euclid(360.0);
+    let h = deg360(o2.atan2(o1).to_degrees());
     let ss = |a: f64, b: f64, x: f64| {
         let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
@@ -1228,7 +1279,7 @@ fn cool_neutral(lin: &[f64; 3], l: f64, k: f64) -> [f64; 3] {
         let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    let h = o2.atan2(o1).to_degrees().rem_euclid(360.0);
+    let h = deg360(o2.atan2(o1).to_degrees());
     let w = ss(0.002, 0.008, c) * (1.0 - ss(0.03, 0.06, c)) * ss(135.0, 160.0, h) * (1.0 - ss(255.0, 275.0, h)) * (1.0 - ss(0.18, 0.30, l));
     if w <= 0.0 {
         return *lin;
@@ -1262,7 +1313,7 @@ fn pale_light_neutral(lin: &[f64; 3], l: f64, k: f64) -> [f64; 3] {
         let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    let h = o2.atan2(o1).to_degrees().rem_euclid(360.0);
+    let h = deg360(o2.atan2(o1).to_degrees());
     let w = ss(0.38, 0.62, l) * (1.0 - ss(0.20, 0.32, c)) * ss(62.0, 74.0, h) * (1.0 - ss(105.0, 125.0, h));
     if w <= 0.0 {
         return *lin;
@@ -1340,7 +1391,8 @@ impl FrontierLut {
     ) -> Self {
         let stage = base.stage(keys).with_output(out_matrix);
         let base = base.clone();
-        Self::from_grid(Box::new(move |n| base.node_table(&stage, data_min, data_max, n)), data_min, data_max, steps)
+        let table = base.node_table_f32(&stage, data_min, data_max, Self::gpu_steps(steps));
+        Self::with_table(table, Box::new(move |n| base.node_table(&stage, data_min, data_max, n)), data_min, data_max, steps)
     }
 
     /// A scan LUT of any density -> encoded-output function `f` (the narrowband scan), with the same
@@ -1359,16 +1411,25 @@ impl FrontierLut {
     /// A scan LUT from its node values at any grid (`NodeFn`), for callers with per-node tables. The GPU table
     /// (`3 * (steps - 1) + 1` nodes per axis) is evaluated now, the CPU scan's `steps`^3 on first use.
     pub fn from_grid(nodes: NodeFn, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
+        let table = nodes(Self::gpu_steps(steps)).iter().map(|&v| v as f32).collect();
+        Self::with_table(table, nodes, data_min, data_max, steps)
+    }
+
+    /// Nodes per axis of the GPU table: three times the CPU surface's cell density (the 17-node surface itself is ~1.5/255 off the
+    /// direct evaluation in the toe).
+    fn gpu_steps(steps: usize) -> usize {
+        3 * (steps - 1) + 1
+    }
+
+    /// `table`: `nodes` at `gpu_steps`, as f32.
+    fn with_table(table: Vec<f32>, nodes: NodeFn, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
         let step_inv = (steps - 1) as f64;
-        // GPU table: built directly at three times the cell density (the 17-node
-        // surface itself is ~1.5/255 off the direct evaluation in the toe).
-        let gs = 3 * (steps - 1) + 1;
         Self {
-            table: nodes(gs).iter().map(|&v| v as f32).collect(),
+            table,
             nodes,
             prepared: OnceLock::new(),
             pchip_steps: steps,
-            steps: gs,
+            steps: Self::gpu_steps(steps),
             data_min,
             inv: [0, 1, 2].map(|c| step_inv / (data_max[c] - data_min[c])),
         }
