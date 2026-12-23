@@ -2,7 +2,7 @@
 // function (decoding, lens, input pass, output pass, ICC) takes it from here; the WGSL
 // strings interpolate the same numbers.
 
-import { adaptBradford } from './dng.js';
+import { adaptBradford, xyToCCT } from './dng.js';
 
 // ---------- transfer functions ----------
 
@@ -118,6 +118,12 @@ const FILM_REF_XYZ = [0.9567908993343901, 1, 0.92136745658606822];   // D55 (eng
 export function sceneLight(xy) {
   const [x, y] = xy, A = adaptBradford(FILM_REF_XYZ, [x / y, 1, (1 - x - y) / y]);
   return mul(mul(XYZ_TO_RGB.rec2020, [A.slice(0, 3), A.slice(3, 6), A.slice(6, 9)]), RGB_TO_XYZ.rec2020);
+}
+/** The light Temperatura at `v` stands for, K (what its slider shows): the photo's own (`xy`, a raw's as-shot white; none, a JPEG: LIGHT_REF)
+ * moved as lightGains moves it, by the same step in mired (1e6 / K: equal steps, equal changes of colour). To 50 K, the slider's own step. */
+export function lightKelvin(v, xy) {
+  const own = xy ? xyToCCT(...xy) : LIGHT_REF;
+  return Math.round(1 / (1 / own + 1 / (LIGHT_REF - v) - 1 / LIGHT_REF) / 50) * 50;
 }
 export function lightGains(v, space) {
   if (!v) return [1, 1, 1];

@@ -285,7 +285,7 @@ const ROBERTSON = [
   [525, 0.31320, 0.35968, -15.628], [550, 0.32129, 0.36011, -23.325], [575, 0.32931, 0.36038, -40.770],
   [600, 0.33724, 0.36051, -116.45]];
 
-function xyToCCT(x, y) {
+export function xyToCCT(x, y) {
   const den = -2 * x + 12 * y + 3;
   const u = 4 * x / den, v = 6 * y / den;
   let dPrev = 0;

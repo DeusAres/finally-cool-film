@@ -20,7 +20,7 @@ const TIPS = {
   mshift: 'Sposta i colori verso il magenta o verso il verde, come un filtro.',
   yshift: 'Sposta i colori verso il giallo (più caldo) o il blu (più freddo).',
   // Colore
-  temp: 'Il colore della luce quando hai scattato. Con un raw la pellicola vede già la luce vera dello scatto (non il bilanciamento del telefono): qui la sposti, a destra più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto).',
+  temp: 'Il colore della luce quando hai scattato. Con un raw è già quella misurata allo scatto, e il numero la dice (un JPEG non la porta: 5500 K, luce di giorno). Qui la sposti, a destra più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto).',
   vibrance: 'Ravviva i colori spenti senza esagerare quelli già vivi né la pelle.',
   // Pellicola
   stock: 'Il negativo su cui scatti: colori, contrasto e latitudine sono quelli della pellicola scelta (profili spektrafilm). Il laboratorio e lo scanner restano gli stessi.',

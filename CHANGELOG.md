@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.19**: **La temperatura dice la luce vera della foto.**
+  - Con un raw la pellicola riceveva già la luce misurata allo scatto, ma il cursore Luce scriveva sempre 5500 K. Ora mostra quella della foto, e da lì ti sposti.
+  - I JPEG non portano la misura: per loro resta 5500 K. I colori delle foto non cambiano.
 - **v6.18**: **I verdi-ciano del Frontier, e una tabella sola.**
   - **Frontier**: turchesi e verdi acqua molto accesi erano 8-13 gradi troppo verdi su sei Kodak; ora girano verso il ciano come sulla macchina vera (campioni mai usati per la
     taratura: errore da 4,4-4,5 a 3,3-3,7; pellicole Fuji da 7,0-7,7 a 5,1-5,3). Gli altri colori restano: la maggior parte delle foto cambia poco o niente.
