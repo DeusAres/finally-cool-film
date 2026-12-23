@@ -80,6 +80,8 @@ struct BufferPool {
     /// one submit each.
     batching: bool,
     pending_clears: Vec<(wgpu::Buffer, Option<u64>)>,
+    /// Bytes of frame buffers and textures destroyed so far (`WgpuBackend::memory`).
+    freed: u64,
 }
 
 #[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
@@ -233,10 +235,9 @@ fn flush_pending_clears(encoder: &mut wgpu::CommandEncoder) {
 fn release_frame_buffers() {
     POOL.with(|p| {
         let mut p = p.borrow_mut();
-        for b in p.transient.drain(..) {
-            b.destroy();
-        }
-        for (b, _) in p.free.drain(..) {
+        let p = &mut *p;
+        for b in p.transient.drain(..).chain(p.free.drain(..).map(|(b, _)| b)) {
+            p.freed += b.size();
             b.destroy();
         }
         p.free = std::mem::take(&mut p.used);
@@ -267,7 +268,7 @@ const FILM_SLOTS: usize = 2;
 ///   input .. grain (a scanner, lab or output control moved);
 /// - `exposed`: before the grain. A render where only the grain changed copies it and runs the grain alone (a grain
 ///   control moved: the grain is ~1/3 of the film stage, profiled 2026-12-12).
-/// Not pooled: they live across frames. Dropped with the frame.
+/// Not pooled: they live across frames. Dropped when the preview's pixel count changes (`alloc_frame_as`).
 #[cfg(feature = "wgpu-backend")]
 #[derive(Default)]
 struct FilmCache {
@@ -314,6 +315,20 @@ impl FilmCache {
     }
 }
 
+/// A frame texture's bytes (`WgpuBackend::alloc_frame_as`: one level, 4 or 8 bytes a pixel).
+#[cfg(all(feature = "wgpu-backend", target_arch = "wasm32"))]
+fn texture_bytes(t: &wgpu::Texture) -> u64 {
+    t.width() as u64 * t.height() as u64 * t.format().block_copy_size(None).unwrap_or(0) as u64
+}
+
+/// Free a frame texture (on the web dropping it does nothing, see `TrackedCreate`).
+#[cfg(feature = "wgpu-backend")]
+fn destroy_frame(t: wgpu::Texture) {
+    #[cfg(target_arch = "wasm32")]
+    POOL.with(|p| p.borrow_mut().freed += texture_bytes(&t));
+    t.destroy();
+}
+
 /// Web front/back ends of the film chain, so a browser frame never crosses
 /// the JS↔wasm boundary as floats:
 /// - `frame`: the photo as an 8-bit sRGB-encoded texture, uploaded once;
@@ -333,6 +348,8 @@ struct WebIo {
     /// The photo textures (`FRAME_SLOTS`): the app's preview and its full-resolution frame (zoomed tiles, export), both kept
     /// so a tile does not replace the preview's upload; `active` is the one the input pass samples (`use_frame`).
     frames: [Option<wgpu::Texture>; FRAME_SLOTS],
+    /// The preview's texture before a quarter turn, kept for the next turn or photo of that shape (`alloc_frame_as`).
+    turned: Option<wgpu::Texture>,
     active: usize,
     input: Option<InputPass>,
     pack: Option<OutputPass>,
@@ -653,6 +670,21 @@ impl WgpuBackend {
         &self.info
     }
 
+    /// For the app's log: the bytes of the buffers and textures held (the small per-frame ones left out), and of the frame ones
+    /// destroyed since the start, which a browser may not have given back yet (`alloc_frame_as`).
+    #[cfg(target_arch = "wasm32")]
+    pub fn memory(&self) -> (u64, u64) {
+        let io = self.io.lock().unwrap();
+        let textures: u64 = io.frames.iter().chain([&io.turned]).flatten().map(texture_bytes).sum();
+        let films: u64 = io.film.developed.iter().chain(&io.film.exposed).map(|(_, b)| b.size()).sum();
+        let statics: u64 = self.static_bufs.lock().unwrap().values().map(|e| e.buf.size()).sum();
+        POOL.with(|p| {
+            let p = p.borrow();
+            let pooled: u64 = p.free.iter().chain(&p.used).map(|(b, _)| b.size()).sum();
+            (textures + films + statics + pooled, p.freed)
+        })
+    }
+
     /// Storage buffer holding `bytes`, reused from an earlier frame when the
     /// contents under `label` are byte-identical (exact comparison).
     fn static_storage(&self, label: &'static str, bytes: &[u8]) -> wgpu::Buffer {
@@ -712,20 +744,42 @@ impl WgpuBackend {
         self.alloc_frame_as(slot, width, height, wgpu::TextureFormat::Rgba16Float);
     }
 
+    /// The preview's textures (slot 0) are reused, one per orientation: WebKit keeps a destroyed texture's memory for as long
+    /// as a bind group that used it waits for the JS garbage collector (WebKit bug 326687, fixed in its sources in October
+    /// 2026), and WebGPU cannot free a bind group. A new texture per photo and per turn left ~23 MB behind each time (a
+    /// 2000x1500 half-float frame; the user's iPhone log 2026-12: tab killed at the second turn). One more texture held, at
+    /// most, instead of one lost each time. A reused texture is not zeroed: the app uploads the whole preview before rendering.
     fn alloc_frame_as(&self, slot: usize, width: u32, height: u32, format: wgpu::TextureFormat) {
         let mut io = self.io.lock().unwrap();
-        if let Some(t) = io.frames[slot].take() {
-            t.destroy();
-        }
-        // A new preview (slot 0: a new photo, a turn) makes the developed films useless; the full frame's tiles never use them.
-        if slot == 0 {
-            io.film.clear();
-        }
+        let io = &mut *io;
         io.frame_gen[slot] += 1;
-        let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let is = |t: &wgpu::Texture, w, h| t.width() == w && t.height() == h && t.format() == format;
+        let old = io.frames[slot].take();
+        if slot == 0 {
+            // The films of the old frame are useless (their key holds `frame_gen`), but at the same pixel count the next
+            // render rewrites their buffers (`FilmCache::slot`), ~69 MB not destroyed and created again on a turn.
+            if !old.as_ref().is_some_and(|t| t.width() * t.height() == width * height) {
+                io.film.clear();
+            }
+            let kept = [old, io.turned.take()].into_iter().flatten();
+            for t in kept {
+                if io.frames[0].is_none() && is(&t, width, height) {
+                    io.frames[0] = Some(t);
+                } else if io.turned.is_none() && is(&t, height, width) {
+                    io.turned = Some(t);
+                } else {
+                    destroy_frame(t);
+                }
+            }
+            if io.frames[0].is_some() {
+                return;
+            }
+        } else if let Some(t) = old {
+            destroy_frame(t);
+        }
         io.frames[slot] = Some(self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("frame"),
-            size,
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -739,7 +793,7 @@ impl WgpuBackend {
     pub fn free_frame(&self, slot: usize) {
         let mut io = self.io.lock().unwrap();
         if let Some(t) = io.frames[slot].take() {
-            t.destroy();
+            destroy_frame(t);
         }
         io.frame_gen[slot] += 1;
     }
