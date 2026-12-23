@@ -18,7 +18,7 @@
 // Incolla take the same part of it, the look (ui2.js lookOf, user 2026-12-06): no exposure (user: "non vogliamo alzare o
 // abbassare la luminosità inconsapevolmente"), no Raddrizza, crop or quarter turn: the photo's own. On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
 // with the look is made in the background for the patched photos in view (one at a time, Libreria only).
-import { DESK, store } from './util.js';
+import { DESK, store, isTyping, sleep } from './util.js';
 import { APP, pickFolder, folders, listFolder, fileOf } from './android.js';
 import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
@@ -55,7 +55,7 @@ const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[
 
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
- * shown photo; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); status(msg);
+ * shown photo; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
  * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js) }. Returns { add(files), rendered(photo), active() }.
  */
 export function initLibrary(api) {
@@ -298,10 +298,22 @@ export function initLibrary(api) {
   }
   /** Sviluppo: show `e`, and mark it as the selection. */
   async function go(e) {
-    if (!e) return;
+    if (!e || !(await free(e))) return;
     cur = e; sel = new Set([e.id]); anchor = e;
     marks(); strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
     await open(e);
+  }
+  /** The person asks for `e` in Sviluppo: true at once, or, during an export (the engine holds its photo) or a batch (it opens them in
+   * turn), once it is over. Until then the photo on screen stays the one marked and edited: with the mark already on `e`, what was
+   * done meanwhile went to neither (6.13). False when another photo was asked for since, or Sviluppo was left. */
+  let asked = 0;
+  async function free(e) {
+    const my = ++asked, busy = () => busyBatch || api.exporting();
+    if (!busy() || e === shown) return true;
+    toast(`Apro «${e.name}» appena finisce l'esportazione`);
+    if (shown) { cur = shown; marks(); }
+    while (busy()) await sleep(100);
+    return my === asked && view === 'dev' && byId.has(e.id);
   }
   /** A render of the shown photo (app.js, full renders only): its look becomes the thumbnail (debounced: a slider drag). */
   // By the photo, not by `shown`: a render still running when the next photo was asked for (arrows) lands after it, and its
@@ -327,6 +339,7 @@ export function initLibrary(api) {
   function bgSoon() { clearTimeout(bgTimer); bgTimer = setTimeout(bg, 400); }
   async function bg() {
     if (bgRunning || busyBatch || view !== 'lib') return;
+    if (api.exporting()) { bgSoon(); return; }   // no photo opens during an export: this one was taken for unreadable
     const e = entries.find((x) => x.inView && !offline(x) && (x.patch || x.stale) && !x.unreadable);
     if (!e) return;
     bgRunning = true;
@@ -402,6 +415,7 @@ export function initLibrary(api) {
         $('lbexst').textContent = `${n}/${ts.length} · ${e.name}`;
         bar().style.width = `${100 * (n - 1) / ts.length}%`;
         if (!(await open(e))) continue;
+        if (view === 'dev') { cur = e; marks(); }   // the batch opens them on screen: the strip follows
         let got = null;
         await api.exportFull(false, (blob, name) => { got = { blob, name }; });
         if (!got) continue;   // the export failed: its error is on the status line
@@ -508,7 +522,7 @@ export function initLibrary(api) {
     $('lbseg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     $('lbview').hidden = $('lbcol').hidden = v !== 'lib';
     if (v === 'lib') { stash(); api.prefetch([]); drawGrid(); drawCol(); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); bgSoon(); }
-    else { drawStrip(); if (cur) await open(cur); }
+    else { drawStrip(); const e = cur; if (e && await free(e)) { cur = e; marks(); await open(e); } }
   }
   $('lbseg').querySelectorAll('button').forEach((b) => b.onclick = () => setView(b.dataset.v));
   function syncChrome() {
@@ -523,7 +537,7 @@ export function initLibrary(api) {
   // keys: G / D the views, arrows the next photo (Sviluppo: the strip's order; Libreria: moves the selection), Enter opens,
   // Cmd / Ctrl+A selects every photo in the filter. Not while typing or on a slider (its own arrows).
   addEventListener('keydown', (ev) => {
-    if (!document.body.classList.contains('lbon') || ev.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.u2modal')) return;
+    if (!document.body.classList.contains('lbon') || isTyping(ev.target) || ev.target.matches?.('input[type=range]') || document.querySelector('.u2modal')) return;
     const k = ev.key, vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
     if (k === 'g' || k === 'G') setView('lib');
     else if (k === 'd' || k === 'D' || (k === 'Enter' && view === 'lib')) setView('dev');

@@ -51,7 +51,7 @@ const watchFrame = async () => {
     return {
       p, box: (s) => p.evaluate(boxOf, s), vis: (s) => p.locator(s).first().isVisible(), val: (id) => p.evaluate((id) => +document.getElementById(id).value, id),
       pill: () => p.evaluate(() => { const e = document.getElementById('u2pill'); return e.hidden ? '' : e.querySelector('span').textContent; }),
-      quiet: async () => { for (let n = 0; n < 2;) { await p.waitForTimeout(200); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } },
+      quiet: async () => { for (let n = 0, t = Date.now(); n < 2;) { if (Date.now() - t > 60000) throw new Error('never quiet: ' + await p.evaluate(() => document.getElementById('status').textContent)); await p.waitForTimeout(200); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } },
       touch: (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) }),
       group: async (g) => { await p.click(`.u2nav [data-g=${g}]`); await p.waitForTimeout(330); },
       tool: async (t) => { await p.click(`.u2t[data-t=${t}]`); await p.waitForTimeout(260); },
@@ -100,11 +100,19 @@ const watchFrame = async () => {
   ok('three steps', same(await u.val('ev'), ev1 + 0.3), await u.val('ev'));
   await p.click('#u2undo'); await u.quiet(); ok('one undo takes the run of steps', same(await u.val('ev'), ev1), await u.val('ev'));
   await p.click('.u2reset'); await u.quiet(); ok('Azzera', same(await u.val('ev'), ev0) && !(await u.vis('.u2reset')));
-  await p.click('.u2ask'); ok('Cosa fa', await u.vis('.tip')); await p.touchscreen.tap(180, 150); await p.waitForTimeout(50); ok('Cosa fa closes', !(await u.vis('.tip')));
+  await p.click('.u2ask'); ok('Cosa fa', await u.vis('.tip')); await p.touchscreen.tap(180, 150); await p.waitForTimeout(50); ok('Cosa fa closes', !(await u.vis('.tip'))); await p.waitForTimeout(350);   // else the next touch is a double tap's second
   // the photo under a finger: held, the original; moved, a pan, and Adatta to come back
   await u.touch('touchStart', [170, 150]); await p.waitForTimeout(500); ok('a held photo shows the original', await u.vis('#badge')); await u.touch('touchEnd'); await p.waitForTimeout(80); ok('until it is let go', !(await u.vis('#badge')));
   ok('Adatta away when fitted', !(await u.vis('#fit'))); await drag(u, [170, 150], [40, 0]); await p.waitForTimeout(450);
   ok('a pan is not a hold', !(await u.vis('#badge'))); await u.touch('touchEnd'); await p.click('#fit'); await p.waitForTimeout(50); ok('Adatta fits', !(await u.vis('#fit')));
+  // still under a finger that trembles, or that moves once the original shows; a double tap zooms once; the window left with it held
+  const at = () => p.evaluate(() => document.getElementById('view').style.transform), rest = await at();
+  await u.touch('touchStart', [170, 150]); await u.touch('touchMove', [174, 153]); await p.waitForTimeout(450); await u.touch('touchMove', [210, 190]); ok('holding the original does not drag it', await u.vis('#badge') && await at() === rest);
+  await p.evaluate(() => dispatchEvent(new Event('blur'))); ok('the window left: the original is let go', !(await u.vis('#badge'))); await u.touch('touchEnd');
+  await p.waitForTimeout(350); for (let i = 0; i < 2; i++) { await p.touchscreen.tap(170, 150); await p.waitForTimeout(60); } await p.waitForTimeout(400); ok('a double tap zooms, once', await u.vis('#fit')); await p.click('#fit');
+  // a drag the system takes away is an undo step like any other
+  const e0 = await u.val('ev'); await u.touch('touchStart', [thumb, y]); for (const d of [10, 20, 30]) await u.touch('touchMove', [thumb + d, y]); await u.touch('touchCancel'); await p.waitForTimeout(100); const e1 = await u.val('ev');
+  await p.click('#u2undo'); await u.quiet(); ok('a drag taken away by the system can be undone', e1 > e0 && same(await u.val('ev'), e0), `${e0} ${e1} ${await u.val('ev')}`);
   // Trasforma: the whole photo above the panel in each tool; the crop; the frame around the image on the canvas, always
   await p.evaluate(watchFrame); await u.group('transform');
   const above = async (t) => { const v = await u.box('#matLayer').then((m) => (m.w ? m : u.box('#view'))), q = await u.box('#u2'); ok(`${t}: the photo is under the panel`, v.b <= q.t, `${Math.round(v.b)} > ${Math.round(q.t)}`); };
@@ -128,6 +136,18 @@ const watchFrame = async () => {
   const look = () => p.evaluate(() => ['grain', 'ev', 'frame', 'borderPct'].map((id) => document.getElementById(id).value).join()); await u.group('base'); await u.tool('grain'); await p.click('[data-step="1"]'); await p.waitForTimeout(700); const l0 = await look();
   await p.click('#u2menu'); await p.waitForTimeout(260); short = await p.evaluate(shortReach, REACH); ok('menu: finger reach', !short.length, short.join(', '));
   await p.click('#u2resetall'); await p.waitForTimeout(60); ok('Azzera tutte', await look() !== l0); await p.click('#u2pill button'); await u.quiet(); ok('Azzera tutte, Annulla', await look() === l0, `${await look()}, not ${l0}`);
+  // nothing to reset: said, and no Annulla that would undo something else; an edit after it takes its Annulla away
+  await p.click('.u2reset'); await u.quiet(); for (let i = 0; i < 2; i++) { await p.click('#u2menu'); await p.click('#u2resetall'); await p.waitForTimeout(260); }
+  const film = () => p.evaluate(() => document.getElementById('stock').value), f0 = await film(); ok('nothing to reset: no Annulla', !(await u.vis('#u2pill button')) && await film() === f0, await u.pill());
+  await p.click('[data-step="1"]'); await p.click('#u2menu'); await p.click('#u2resetall'); await p.waitForTimeout(260); const offered = await u.vis('#u2pill button'); await p.click('[data-step="1"]'); await p.waitForTimeout(50); ok('Annulla of a reset: only while it is the last edit', offered && !(await u.vis('#u2pill button')));
+  // the Cornice reset with the rest: its button, its options, the next start
+  await p.evaluate(() => { const e = document.getElementById('frame'); e.value = 3; e.dispatchEvent(new Event('input')); }); await p.waitForTimeout(700); await p.click('#u2menu'); await p.click('#u2resetall'); await p.waitForTimeout(260);
+  ok('Azzera tutte takes the Cornice away', await p.evaluate(() => localStorage.getItem('fcf_frame') === 'none' && document.querySelector('#frameChips .on').dataset.f === '0' && document.getElementById('frameOptsRow').hidden));
+  // presets without a name: each its own; a store that keeps nothing: said
+  await u.group('presets'); const presetNames = () => p.evaluate(() => JSON.parse(localStorage.getItem('fcf_presets')).map((x) => x.name).sort().join()); for (let i = 0; i < 3; i++) await p.click('.u2psave'); await p.click('.u2pdel[data-i="2"]'); await p.click('.u2psave');
+  ok('presets without a name do not replace one another', await presetNames() === 'Preset 1,Preset 2,Preset 3,Prova', await presetNames());
+  await p.evaluate(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; }); await p.click('.u2psave'); ok('a preset not kept is not said saved', /non salvato/.test(await u.pill()), await u.pill()); await p.evaluate(() => { Storage.prototype.setItem = window.__set; });
+  await u.group('base');
   // a sheet: the focus in and back, pulled down; the histogram put away and back
   await p.click('#u2menu'); await p.waitForTimeout(260); ok('the focus goes into the sheet', await p.evaluate(() => !!document.activeElement.closest('.u2sheet')));
   const grab = await u.box('.u2grab'); await drag(u, [100, grab.t + 20], [0, 110]); await u.touch('touchEnd'); await p.waitForTimeout(260); ok('pulled down, it closes and gives the focus back', !(await u.vis('.u2modal')) && await p.evaluate(() => document.activeElement.id) === 'u2menu');
@@ -137,10 +157,18 @@ const watchFrame = async () => {
   await p.evaluate(() => { navigator.canShare = () => true; navigator.share = async (d) => { window.__shared = d.files[0].size; }; });
   await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForTimeout(50); await p.click('.u2x');
   await p.waitForFunction(() => { const e = document.getElementById('u2pill'); return !e.hidden && /pronta/.test(e.textContent); }).catch(() => {}); ok('an export goes on with the sheet closed', /pronta/.test(await u.pill()), await u.pill());
-  if (/pronta/.test(await u.pill())) { await p.click('#u2pill button'); await p.waitForTimeout(260); await p.click('#u2share'); ok('Salva', await p.evaluate(() => window.__shared > 1e4)); await p.click('.u2x'); await p.waitForTimeout(260); }
+  if (/pronta/.test(await u.pill())) { await p.click('#u2pill button'); await p.waitForTimeout(100); ok('Salva, in one tap', await p.evaluate(() => window.__shared > 1e4)); await p.click('#u2export'); ok('a saved file is not offered again', !(await u.vis('#u2share'))); await p.click('.u2x'); await p.waitForTimeout(260); }
   // a file that is no photo, then a good one
   await p.setInputFiles('#pick', { name: 'rotto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('no') }); await p.waitForFunction(() => !document.getElementById('u2pill').hidden && !document.querySelector('#u2pill.busy')); ok('a broken file, in Italian', /non si apre/.test(await u.pill()), await u.pill());
+  await p.click('#u2pill'); ok('the log lies over the message', await p.evaluate(() => { const r = document.getElementById('u2pill').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + 10)?.closest('#logPanel'); })); await p.keyboard.press('Escape'); ok('Escape closes the log', !(await u.vis('#logPanel')));
+  await p.setInputFiles('#pick', { name: 'rotto.dng', mimeType: '', buffer: Buffer.from('49492a00ffffff7f0000', 'hex') }); await p.waitForFunction(() => /raw/.test(document.getElementById('u2pill').textContent), null, { timeout: 5000 }).catch(() => {}); ok('a broken raw, in Italian', /raw è rovinato/.test(await u.pill()), await u.pill());
   await p.setInputFiles('#pick', photo); await u.quiet(); await p.waitForTimeout(200); ok('a good one takes the message away', await u.pill() === '', await u.pill());
+  // the narrowest screens: the page as wide as the window, the header, a slider's row and a sheet inside it
+  for (const width of [320, 344]) {
+    await p.setViewportSize({ width, height: 568 }); await p.waitForTimeout(300); const wide = () => p.evaluate((w) => (innerWidth !== w || document.documentElement.scrollWidth > w ? [`page ${innerWidth}`] : []).concat([...document.querySelectorAll('header button, #u2 .u2tool button, .u2x')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > w).map((e) => e.id || e.className)), width);
+    await u.tool('ev'); let out = await wide(); ok(`${width} px: inside the screen`, !out.length, out.join()); short = await p.evaluate(shortReach, REACH); ok(`${width} px: finger reach`, !short.length, short.join(', '));
+    await p.click('#u2menu'); await p.waitForTimeout(260); out = await wide(); ok(`${width} px: a sheet inside the screen`, !out.length, out.join()); await p.click('.u2x'); await p.waitForTimeout(260);
+  }
   // on its side: the photo beside the panel
   await p.setViewportSize(SIDE); await p.waitForTimeout(300); const v = await u.box('#view'), q = await u.box('#u2'); ok('on its side: the photo beside the panel', v.r <= q.l && v.b <= SIDE.height && v.w > 100, JSON.stringify([v, q]));
   short = await p.evaluate(shortReach, REACH); ok('on its side: finger reach', !short.length, short.join(', '));
@@ -161,12 +189,24 @@ const watchFrame = async () => {
   await u.group('transform'); const names = await p.$$eval('#u2 .tilthead label', (e) => e.filter((x) => x.getClientRects().length).map((x) => x.textContent).join()); ok('desktop: every block of Trasforma has its name', names === 'Griglia,Raddrizza,Ritaglia,Bordo,Cornice', names); await u.group('base'); await u.quiet();
   const d0 = await u.val('ev'); await p.locator('#u2 [data-id=ev] .u2range').focus(); await p.keyboard.press('ArrowRight'); await u.quiet(); ok('an arrow moves the slider', same(await u.val('ev'), d0 + 0.1));
   await p.keyboard.press('Control+z'); await u.quiet(); ok('Ctrl+Z', same(await u.val('ev'), d0)); await p.keyboard.press('Control+Shift+Z'); await u.quiet(); ok('Ctrl+Shift+Z', same(await u.val('ev'), d0 + 0.1));
+  await u.group('effects'); await p.keyboard.press('Control+z'); await u.quiet(); ok('Ctrl+Z after a click on a tab', same(await u.val('ev'), d0), await u.val('ev')); await u.group('base');
+  // fast undos over the turns, with a render running: as many steps as taps
+  const size = () => p.evaluate(() => { const v = document.getElementById('view'); return [v.width, v.height].join('x'); }), s0 = await size(); await u.group('transform'); for (let i = 0; i < 2; i++) { await p.click('#rotR'); await u.quiet(); } await u.group('base'); await u.quiet();
+  await p.evaluate(async () => { const r = document.querySelector('.u2tool[data-id="vibrance"] .u2range'), w = (t) => new Promise((k) => setTimeout(k, t)); r.value = 60; r.oninput(); r.onchange(); await w(100); for (let i = 0; i < 3; i++) { document.getElementById('u2undo').click(); await w(30); } });
+  await p.waitForTimeout(600); await u.quiet(); ok('three fast undos over two turns', await size() === s0 && await u.val('vibrance') === 0 && await p.locator('#u2undo').isDisabled(), `${await size()}, not ${s0}`);
+  // Trasforma without a finger: a dial's arrows and wheel, the colour picker, a format by Enter: each an undo step
+  await u.group('transform'); await u.quiet(); const state = () => p.evaluate(() => ['tilt', 'borderPct', 'borderColor'].map((id) => document.getElementById(id).value).join() + document.getElementById('cropBox').style.width);
+  for (const [name, act] of [['arrows', async () => { await p.focus('#tiltRuler'); await p.keyboard.press('ArrowRight'); }], ['wheel', async () => { await p.hover('#borderRuler'); await p.mouse.wheel(0, -100); }], ['colour picker', () => p.locator('#borderSwatches .u2pick input[type=color]').evaluate((e) => { e.value = '#336699'; e.dispatchEvent(new Event('input')); })], ['Enter on a format', async () => { await p.focus('[data-crop-format="2"]'); await p.keyboard.press('Enter'); }]]) {
+    const was = await state(); await act(); await p.waitForTimeout(700); const now = await state(), step = await p.locator('#u2undo').isEnabled(); if (step) await p.click('#u2undo'); await p.waitForTimeout(150); ok(`undo after ${name}`, step && now !== was && await state() === was, `${was} > ${now} > ${await state()}`);
+  }
+  await u.group('base'); await u.quiet();
   await p.evaluate(() => document.activeElement.blur()); await p.keyboard.down('o'); await p.waitForTimeout(50); ok('O shows the original', await u.vis('#badge')); await p.keyboard.up('o'); await p.waitForTimeout(50); ok('until it is let go (desktop)', !(await u.vis('#badge')));
   await p.click('#u2menu'); await p.waitForTimeout(260); await p.keyboard.press('Escape'); await p.waitForTimeout(260); ok('Escape closes a sheet', !(await u.vis('.u2modal')));
   const file = p.waitForEvent('download').catch(() => null); await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2ig'); ok('Instagram downloads', /_ig.*\.jpg$/.test((await file)?.suggestedFilename() ?? ''));
   await p.waitForTimeout(1300); ok('and the sheet closes', !(await u.vis('.u2modal')));
   const two = require('fs').readFileSync(photo); await p.setInputFiles('#pick', [1, 2].map((n) => ({ name: `foto${n}.jpg`, mimeType: 'image/jpeg', buffer: two }))); await p.waitForTimeout(800);
   ok('more photos: the Libreria', await u.vis('#lbgrid') && await p.locator('#lbgrid .lbc').count() === 3, await p.locator('#lbgrid .lbc').count()); await p.waitForTimeout(1200);
+  await p.click('#lbseg [data-v=dev]'); await p.waitForTimeout(400); const cur = () => p.evaluate(() => document.querySelector('#lbstrip .cur')?.title), c0a = await cur(); await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(400); await u.quiet().catch(() => {}); ok('an arrow after a click on Sviluppo: the photo before', await cur() !== c0a, await cur()); await p.waitForTimeout(600);
   await p.reload(); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); await p.waitForTimeout(600); ok('the Libreria after a reload', await p.locator('#lbgrid .lbc').count() === 3);
 
   await browser.close();

@@ -5,7 +5,7 @@
 // The strip and one-slider-at-a-time stay for phones and portrait tablets.
 // Built over the app's own controls: the classic panes stay in the page (hidden) and remain the one source of truth: UI 2
 // sets their values and dispatches their events, reads their labels and their formatted outputs. Prototype: user, 2026-11-03.
-import { store, DESK } from './util.js';
+import { store, DESK, isTyping } from './util.js';
 import { initPill, exportSays, exportedSays, PILL_CSS } from './pill.js';
 import { tipText, bindTip, showTip } from './tips.js';
 import { download } from './encoder.js';
@@ -13,7 +13,8 @@ import { initMascot } from './mascot.js';
 import { tiltRuler } from './ruler.js';
 import { FRAME_STYLES, FRAME_NAMES, FILED_DEFAULT } from './filmframe.js';
 import { onThumbDoubleTap } from './sliders.js';
-import { loadPresets, savePreset, deletePreset } from './presets.js';
+import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
+import { TOUCH_SLOP_PX } from './viewport.js';
 import { FILMS, FILM_DEFAULT, GRAIN_STEPS, filmCard } from './films.js';
 
 const $ = (id) => document.getElementById(id);
@@ -159,8 +160,8 @@ function tapTicks(root) {
  * Start UI 2. `api`: { baseOf(id): the value a tool resets to; snapshot(): the edit state; restore(s) (async: a 90° turn);
  * openTab(name): the classic tab whose side effects a group needs ('transform' or 'film'); cropEditing(on): the whole frame
  * with the crop box (Ritaglia), or the crop as the frame; cropGrid(on): the grid over the photo (Trasforma open);
- * rotate(q): a quarter turn (resolves when done);
- * exportFull(ig, deliver) }.
+ * landed(): resolves once the edits under way (a turn, a scanner, an undo) are on the photo;
+ * exportFull(ig, deliver), exportKey(): which picture an export made now gives; photoName() }.
  */
 export function initUI2(api) {
   document.body.classList.add('ui2');
@@ -183,7 +184,7 @@ export function initUI2(api) {
     <button class="u2ib" id="u2light"></button>
     ${ib('u2movie', 'movie', 'Modalità Movie: tutto a destra, spazio libero a sinistra')}
     ${ib('u2undo', 'undo', 'Annulla')}${ib('u2redo', 'redo', 'Ripeti')}
-    <button class="u2ib u2pri" id="u2export" aria-haspopup="dialog">${svg('share')}<span>Esporta</span></button></div>`);
+    <button class="u2ib u2pri" id="u2export" aria-label="Esporta" aria-haspopup="dialog">${svg('share')}<span>Esporta</span></button></div>`);
   $('u2open').onclick = () => $('pick').click();
   controls.insertAdjacentHTML('beforebegin', `<div id="u2">
     <div class="u2slot" id="u2slot"></div>
@@ -255,7 +256,7 @@ export function initUI2(api) {
   $('fit').onkeydown = (e) => { if (press(e)) { e.preventDefault(); $('fit').click(); } };
   // a still finger on the photo: the original, until it lifts (HOLD_MS: longer than a tap of the double tap, shorter than iOS's own
   // long press; a choice). One that moves pans, a second one zooms: neither starts it.
-  const HOLD_MS = 350, HOLD_PX = 8;
+  const HOLD_MS = 350;
   let holdTimer = 0, holding = null;
   const endHold = () => { clearTimeout(holdTimer); if (holding?.on) hold(false); holding = null; };
   $('stage').addEventListener('pointerdown', (e) => {
@@ -265,8 +266,11 @@ export function initUI2(api) {
     holding = { x: e.clientX, y: e.clientY, on: false };
     holdTimer = setTimeout(() => { holding.on = true; hold(true); haptic(); }, HOLD_MS);
   });
-  $('stage').addEventListener('pointermove', (e) => { if (holding && !holding.on && Math.hypot(e.clientX - holding.x, e.clientY - holding.y) > HOLD_PX) endHold(); });
+  $('stage').addEventListener('pointermove', (e) => { if (holding && !holding.on && Math.hypot(e.clientX - holding.x, e.clientY - holding.y) > TOUCH_SLOP_PX) endHold(); });
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, (e) => { if (e.pointerType === 'touch') endHold(); });
+  // the window left with O or the photo held (another app, a tab): the release never comes here
+  const letGo = () => { endHold(); hold(false); };
+  addEventListener('blur', letGo); document.addEventListener('visibilitychange', letGo);
 
   // --- while a slider moves the panel steps aside: only its own row stays, on the photo it changes (phone upright, and only if the
   // photo runs on under the panel). DRAG_MS: a tap on the track does not make the panel blink (a choice).
@@ -281,23 +285,62 @@ export function initUI2(api) {
 
   // --- undo / redo: a snapshot after every finished edit (slider release, a tap)
   let hist = [api.snapshot()], at = 0;
+  let half = false, missed = false;   // half: a state is being put back (the controls are between two states); missed: an edit made meanwhile
   const syncUndo = () => { $('u2undo').disabled = at === 0; $('u2redo').disabled = at === hist.length - 1; };
   const commit = () => {
+    if (half) { missed = true; return; }
     const s = api.snapshot();
     if (JSON.stringify(s) === JSON.stringify(hist[at])) return;
-    hist = hist.slice(0, at + 1); hist.push(s); at = hist.length - 1; syncUndo();
+    hist = hist.slice(0, at + 1); hist.push(s); at = hist.length - 1; syncUndo(); moved();
   };
-  // the − / + steps: one undo step for a run of taps, taken STEP_MS after the last (a choice), or at once when something else needs it
+  // Azzera tutte's Annulla on the pill goes back one step: it is offered only while that step is the last one
+  let resetNote = null;
+  const moved = () => { resetNote?.drop(); resetNote = null; syncReady(); };
+  // the − / + steps, and what moves by keys, wheel or the system's colour picker (no release to wait for): one undo step for a run of
+  // them, taken STEP_MS after the last (a choice), or at once when something else needs it; not while a finger still holds a dial
   const STEP_MS = 600;
   let stepTimer = 0;
-  const commitSoon = () => { clearTimeout(stepTimer); stepTimer = setTimeout(flush, STEP_MS); };
+  let down = false;
+  addEventListener('pointerdown', () => { down = true; }, { capture: true });
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { down = false; }, { capture: true });
+  const commitSoon = () => { clearTimeout(stepTimer); stepTimer = setTimeout(() => (down ? commitSoon() : flush()), STEP_MS); };
   function flush() { if (stepTimer) { clearTimeout(stepTimer); stepTimer = 0; commit(); } }
-  const go = async (d) => { flush(); const n = at + d; if (n < 0 || n >= hist.length) return; at = n; syncUndo(); await api.restore(hist[at]); draw(false); };
+  // Undo / redo: taps that come while a state is still being put back add up (`want`) into the next one. An edit still landing (a turn
+  // waiting for a render) lands first and is the step undone. `era`: the photo's history; another photo's leaves this one's walk behind.
+  let want = 0, walking = false, era = 0;
+  async function go(d) {
+    flush(); want += d;
+    if (walking) return;
+    walking = true;
+    const my = era;
+    try {
+      while (want) {
+        await api.landed();
+        if (my !== era) return;
+        const n = Math.min(hist.length - 1, Math.max(0, at + want)); want = 0;
+        if (n === at) break;
+        at = n; syncUndo();
+        half = true; missed = false;
+        await api.restore(hist[at]);
+        if (my !== era) return;
+        half = false;
+        if (missed) commit();
+      }
+    } finally { if (my === era) walking = half = false; }
+    moved(); draw(false);
+  }
+  /** Another photo's history: `h` ({ hist, at }), or one that starts from its state now. */
+  function begin(h) {
+    clearTimeout(stepTimer); stepTimer = 0;   // a step still to commit was the last photo's
+    era++; want = 0; walking = half = false;
+    ({ hist, at } = h ?? { hist: [api.snapshot()], at: 0 });
+    syncUndo(); moved(); draw(false);
+  }
   $('u2undo').onclick = () => go(-1);
   $('u2redo').onclick = () => go(1);
   syncUndo();
   // keys: Cmd / Ctrl+Z, with Shift the other way; O held: the original. Not while typing, nor behind a sheet.
-  const typing = (e) => e.target.closest?.('input:not([type=range]), textarea, select') || open || tools.hidden || document.body.classList.contains('lblib');
+  const typing = (e) => isTyping(e.target) || open || tools.hidden || document.body.classList.contains('lblib');
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && open) { close(); return; }
     if (typing(e)) return;
@@ -405,24 +448,27 @@ export function initUI2(api) {
     const name = pg.querySelector('.u2pname');
     const save = () => {
       const snap = api.snapshot();
-      const nm = name.value.trim() || `Preset ${loadPresets().length + 1}`;
-      savePreset({ name: nm, ...lookOf(snap) });
-      haptic(); draw(false); pill.note(`Preset «${nm}» salvato`);
+      const nm = name.value.trim() || freeName('Preset'), again = loadPresets().some((p) => p.name === nm);
+      const kept = savePreset({ name: nm, ...lookOf(snap) });
+      haptic();
+      if (kept) { name.value = ''; draw(false); }   // else the name typed stays
+      pill.note(kept ? `Preset «${nm}» ${again ? 'aggiornato' : 'salvato'}` : 'Preset non salvato: il browser non conserva i dati di questo sito');
     };
     pg.querySelector('.u2psave').onclick = save;
     name.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); save(); } };
     pg.querySelectorAll('.u2papply').forEach((b) => b.onclick = async () => {
-      const p = loadPresets()[+b.dataset.i], snap = api.snapshot();
+      const p = loadPresets()[+b.dataset.i];
       if (!p || wears(p)) return;
       haptic(); pill.developing();
-      const look = lookOf(p);
+      await api.landed();   // a turn on its way is part of the state the look is laid on
+      const look = lookOf(p), snap = api.snapshot();
       await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, v: { ...snap.v, ...look.v } });
       commit();
       if (group === 'presets') draw(false);   // the one worn is marked
     });
-    pg.querySelectorAll('.u2pdel').forEach((b) => b.onclick = () => { const p = loadPresets()[+b.dataset.i]; if (!p) return;
+    pg.querySelectorAll('.u2pdel').forEach((b) => b.onclick = () => { const i = +b.dataset.i, p = loadPresets()[i]; if (!p) return;
       deletePreset(p.name); haptic(); draw(false);
-      pill.note(`Eliminato «${p.name}»`, { action: 'Annulla', run: () => { savePreset(p); draw(false); } });
+      pill.note(`Eliminato «${p.name}»`, { action: 'Annulla', run: () => { putBack(p, i); draw(false); } });
     });
   }
   function wire(g, pg) {
@@ -544,6 +590,7 @@ export function initUI2(api) {
     let last = +el.value;
     r.oninput = () => {
       const v = +r.value;
+      moved();
       // ticks (Android only, see haptic): crossing the base value, each step of a stepped slider, the ends
       if ((last - base) * (v - base) < 0 || (v === base && last !== base) || (stepped && v !== last) || ((v === min || v === max) && v !== last)) {
         haptic();
@@ -558,6 +605,7 @@ export function initUI2(api) {
     };
     r.addEventListener('pointerdown', () => { r.dataset.held = '1'; });
     r.addEventListener('input', () => { if (r.dataset.held) dragOn(); });
+    r.addEventListener('touchcancel', () => { if (r.dataset.held) r.onchange(); });   // the system took the finger (a call, a gesture): no change event comes
     r.onchange = () => { delete r.dataset.held; dragOff(); el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
     // (once: a double click on the thumb is also a thumb double tap)
     const reset = () => { if (!modified(id)) return; flush(); r.value = base; r.oninput(); commit(); haptic(); };
@@ -583,10 +631,11 @@ export function initUI2(api) {
   // draw the current group; `dir` -1 / +1 slides that way, 0 fades
   let busy = null;
   function draw(anim = true, dir = 0, ms = SLIDE_MS) {
-    const html = body(group);
+    const html = body(group), typed = slot.querySelector('.u2pname')?.value;
     if (!anim) {
       const y = slot.lastElementChild?.scrollTop || 0;   // the live page is the last (a leaving one may precede it)
       slot.innerHTML = `<div class="u2page">${html}</div>`; slot.firstElementChild.scrollTop = y;
+      if (typed && group === 'presets') slot.querySelector('.u2pname').value = typed;   // Auto or an undo landing while a name is typed
       wire(group, slot.firstElementChild); syncNav(); return;
     }
     // a tap while a slide runs: the page still leaving goes now, and the one still coming in is the one to slide out.
@@ -619,11 +668,11 @@ export function initUI2(api) {
   for (const id of ['labRows', 'neutralRows', 'frontierRows']) if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   // a crop / tilt edit, a classic reset: values in the strip follow, and the edit is committed
   for (const id of ['tilt']) $(id)?.addEventListener('change', commit);
-  $('gridFormats')?.addEventListener('click', () => setTimeout(refreshTransformChips, 30));   // a viewing aid: no commit
-  ['cropFormats', 'cropBox'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(() => { commit(); if (group === 'transform') refreshTransformChips(); }, 30)));
-  $('tiltRuler')?.addEventListener('pointerup', () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
-  // the frame around the picture is part of the edit state since 4.66 (MAT_IDS): its dials, swatches and styles commit too
-  ['borderRuler', 'filedRuler', 'borderSwatches', 'frameChips', 'holeSwatches', 'printAll'].forEach((id) => $(id)?.addEventListener('pointerup', () => setTimeout(commit, 30)));
+  // Trasforma: every button (a tap or a key), a dial or the crop box let go, also by the system. The frame around the picture is part of
+  // the edit state since 4.66 (MAT_IDS); the Griglia, a viewing aid, is not: nothing to commit then
+  for (const el of [...Object.values(trBlocks), $('cropBox')]) for (const ev of ['click', 'pointerup', 'pointercancel']) el.addEventListener(ev, () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
+  // and what has no release: the dials' arrows and wheel, the system's colour picker
+  for (const id of ['tilt', ...MAT_IDS]) $(id).addEventListener('input', commitSoon);
   function refreshTransformChips() {
     if (group !== 'transform') return;
     const v = (t) => slot.lastElementChild?.querySelector(`.u2t[data-t="${t}"] .v`);
@@ -710,8 +759,11 @@ export function initUI2(api) {
       const on = (id, fn) => { const b = s.querySelector('#' + id); if (b) b.onclick = fn; };
       on('u2update', () => $('ver').click());
       on('u2resetall', () => {
-        flush(); $('resetAll').click(); commit(); draw(false); close();
-        pill.note('Modifiche azzerate', { action: 'Annulla', run: () => go(-1) });
+        flush();
+        const was = hist[at];
+        $('resetAll').click(); commit(); draw(false); close();
+        if (hist[at] === was) pill.note('Non c’è niente da azzerare');
+        else resetNote = pill.note('Modifiche azzerate', { action: 'Annulla', run: () => go(-1) });
       });
       on('u2log', () => { close(); const { action } = st.dataset; st.dataset.action = ''; st.click(); st.dataset.action = action ?? ''; });   // the log even when the line itself offers a reload
       on('u2classic', () => { store.set('fcf_ui2', '0'); location.replace(location.pathname + location.search.replace(/[?&]ui2\b/, '')); });
@@ -719,24 +771,32 @@ export function initUI2(api) {
   };
 
   // --- export sheet (the Bordo moved to Trasforma, 4.35). `job` is the export, not the sheet: closed meanwhile, the sheet finds it
-  // again when reopened, and a finished file waits for its Salva (before, closing the sheet lost it).
+  // again when reopened, and a finished file waits for its Salva (before, closing the sheet lost it). The file is of the photo and the
+  // edits it was started with (`key`): once the screen shows others, the main button is a new export and the file is offered by its name.
   const EXPORT = 'Esporta';
   const exportSheet = () => (open?.dataset.sheet === EXPORT ? open : null);
+  const ready = (j) => !!j?.file && !j.shared && j.key === api.exportKey();   // the file to save now
+  const samePhoto = (j) => JSON.parse(j.key)[0] === JSON.parse(api.exportKey())[0];
+  const readySays = (j) => (ready(j) ? 'La foto è pronta' : samePhoto(j) ? 'Pronta la foto com’era prima delle modifiche' : `«${j.name}» è pronta`);
+  const tellReady = (j) => { j.note = pill.note(readySays(j), { action: 'Salva', run: () => share(j), stay: true }); };
+  function syncReady() { if (job?.note) job.note.text(readySays(job)); }
   function syncJob() {
     const s = exportSheet();
     if (!s) return;
-    const q = (id) => s.querySelector(id), on = !!job?.running;
+    const q = (id) => s.querySelector(id), on = !!job?.running, now = ready(job);
     q('#u2full').disabled = q('#u2ig').disabled = q('#u2qr').disabled = on;
-    q('#u2prog').hidden = !job;
+    q('#u2prog').hidden = !job || (!!job.file && !now);
     q('#u2st').textContent = job?.text ?? '';
     q('.u2bar').hidden = !on && !job?.sent;   // the bar is progress, not a result (4.52)
     q('.u2bar').setAttribute('aria-valuenow', job?.pct ?? 0);
     q('#u2bar').style.width = `${Math.max(3, job?.pct ?? 0)}%`;
     q('#u2later').hidden = !on;
     q('#u2share')?.remove();   // a new export replaces the file a previous one offered
-    q('#u2full').classList.toggle('u2gopri', !job?.file);   // one primary button: saving is the next step once there is a file
-    if (job?.file) offerShare(s, job.file);
+    q('#u2full').classList.toggle('u2gopri', !now);   // one primary button: saving is the next step once there is a file
+    if (job?.file) offerShare(s, job, now);
   }
+  /** On a low window the sheet scrolls: what the export says, or its Salva, in sight. */
+  const showJob = () => { const s = exportSheet(); (s?.querySelector('#u2share') ?? s?.querySelector('#u2prog'))?.scrollIntoView({ block: 'nearest' }); };
   $('u2export').onclick = openExport;
   function openExport() {
     if ($('export').disabled && !job?.running) return;
@@ -757,19 +817,21 @@ export function initUI2(api) {
       s.querySelector('#u2ig').onclick = () => run(true);
       sync();
     });
-    syncJob();
+    syncJob(); if (job) showJob();
   }
   function run(ig) {
     if (job?.running) return;
     flush(); haptic();
-    const my = job = { running: true, text: 'Leggo la foto intera…', pct: 3, file: null, sent: false };
-    syncJob(); syncExport();
+    job?.note?.drop();
+    const my = job = { running: true, text: 'Leggo la foto intera…', pct: 3, file: null, sent: false, key: '', name: api.photoName(), shared: false, note: null };
+    syncJob(); syncExport(); showJob();
     const watch = new MutationObserver(() => {
       const t = exportSays(st.textContent);
       if (t) { Object.assign(my, t); syncJob(); }
     });
     watch.observe(st, { childList: true, characterData: true, subtree: true });
-    const deliver = (blob, name) => {
+    const deliver = (blob, name, key) => {
+      my.key = key;
       const f = new File([blob], name, { type: 'image/jpeg' });
       if (SHARE_SAVE && navigator.canShare?.({ files: [f] })) my.file = f; else { download(blob, name); my.sent = true; }
     };
@@ -778,11 +840,11 @@ export function initUI2(api) {
       const done = exportedSays(st.textContent), ok = my.file || my.sent;
       my.running = false; my.pct = 100;
       // no delivery is a failure (exportFull resolves anyway): the status line says which
-      my.text = ok ? `${my.sent ? 'Scaricata' : 'Pronta'}: ${done ?? 'foto esportata'}` : st.textContent.replace(/ \(tocca qui[^)]*\)$/, '');   // the log tap is on #status, not here
+      my.text = ok ? `${my.sent ? 'Scaricata' : 'Pronta'}: ${done ?? 'foto esportata'}` : (st.dataset.say || st.textContent).replace(/ \(tocca qui[^)]*\)$/, '');   // the log tap is on #status, not here
       syncJob(); syncExport();
       if (my.sent) { job = null; if (exportSheet()) setTimeout(() => { if (!job && exportSheet()) close(); }, 900); return; }
-      if (exportSheet()) return;   // it shows the result, or the error, and stays
-      if (my.file) pill.note('La foto è pronta', { action: 'Salva', run: openExport, stay: true });
+      if (exportSheet()) { showJob(); return; }   // it shows the result, or the error, and stays
+      if (my.file) tellReady(my);
       else job = null;   // the pill has the error
     });
   }
@@ -793,9 +855,21 @@ export function initUI2(api) {
   // before. Files only: a title or text next to them makes iOS drop "Salva immagine". The promise is not awaited for
   // the UI: after "Salva immagine" it may never settle. Desktop (fine pointer) keeps the plain download.
   const SHARE_SAVE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  function offerShare(s, file) {
-    s.querySelector('#u2prog').insertAdjacentHTML('afterend', go2('u2share', 'share', 'Salva nelle Foto', 'poi «Salva immagine»', true));
-    s.querySelector('#u2share').onclick = () => navigator.share({ files: [file] }).catch((e) => { if (e?.name !== 'AbortError') download(file, file.name); });
+  function offerShare(s, j, now) {
+    const [title, sub] = now ? ['Salva nelle Foto', 'poi «Salva immagine»']
+      : [ready({ ...j, shared: false }) ? 'Salva di nuovo' : 'Salva quella di prima', `«${esc(j.name)}»${samePhoto(j) && j.key !== api.exportKey() ? ', prima delle ultime modifiche' : ''}`];
+    s.querySelector('#u2prog').insertAdjacentHTML('afterend', go2('u2share', 'share', title, sub, now));
+    s.querySelector('#u2share').onclick = () => share(j);
+  }
+  /** `j`'s file to the share sheet, straight from a tap. `shared` from the tap on: the promise may never settle. */
+  function share(j) {
+    j.shared = true; j.note = null;
+    const over = () => { if (job !== j) return; job = null; if (exportSheet()) close(); };
+    navigator.share({ files: [j.file] }).then(over, (e) => {
+      if (e?.name !== 'AbortError') { download(j.file, j.file.name); over(); return; }
+      j.shared = false;   // closed without saving: still to save
+      if (job === j && !open) tellReady(j);
+    });
   }
 
   // --- a bottom sheet over a scrim: Escape, a tap outside, the cross or a pull down on its head close it; the focus goes in and back
@@ -804,7 +878,7 @@ export function initUI2(api) {
     const o = open; open = null;
     o.classList.remove('in'); setTimeout(() => o.remove(), 220);
     o.back?.focus?.({ preventScroll: true });
-    if (o.dataset.sheet === EXPORT && !job?.running) job = null;   // seen: the next Esporta starts clean
+    if (o.dataset.sheet === EXPORT && !job?.running && !job?.file) job = null;   // an error, seen: the next Esporta starts clean
     if (job?.running) pill.sync();   // the export goes on: the pill takes over its progress
   }
   function sheet(title, html, init) {
@@ -883,18 +957,18 @@ export function initUI2(api) {
     has: visible, openTool, name: (id) => SHORT[id] || labelOf(id), modified,
     renderDefault: api.renderDefault,
   });
+  let hinted = !!store.get('fcf_hint');
   return {
-    photoLoaded() {
-      clearTimeout(stepTimer); stepTimer = 0;   // a step still to commit was the last photo's
-      hist = [api.snapshot()]; at = 0; syncUndo(); draw(false); mascot.reset();
-    },
+    photoLoaded() { begin(); mascot.reset(); },
     // Libreria (lib/library.js): each photo keeps its own undo history; null starts one from the photo's current state
     history: () => { flush(); return { hist, at }; },
-    setHistory(h) { if (h) ({ hist, at } = h); else { hist = [api.snapshot()]; at = 0; } syncUndo(); draw(false); },
+    setHistory: begin,
+    /** The state an undo is putting back (null: none): the photo's, while the controls are still on their way to it. */
+    settling: () => (half ? hist[at] : null),
     rendered(img, look) {
       mascot.update(img, look);
-      if (DESK.matches || store.get('fcf_hint')) return;
-      store.set('fcf_hint', '1');   // once, on the first photo developed: the gesture nothing on screen shows
+      if (DESK.matches || hinted) return;
+      hinted = true; store.set('fcf_hint', '1');   // once (this session, where the browser keeps nothing), on the first photo developed: the gesture nothing on screen shows
       pill.note('Tieni il dito sulla foto: vedi l’originale', { action: 'Ok' });
     },
     // an edit made outside UI 2's own controls (the 90° turns, app.js): the strip follows, undo / redo gets it
@@ -925,6 +999,9 @@ body[data-backdrop="white"] #stage { background: #f4f4f4; }
 .u2ib svg { width: 22px; height: 22px; }
 .u2ib:disabled { color: #5d554d; }
 .u2pri { background: var(--accent); color: #1a1307; display: flex; gap: 6px; font-weight: 600; font-size: 15px; margin-left: 6px; height: 38px; padding: 0 14px; }
+/* text enlarged to 200 % (Android's setting): what no longer fits shortens or scrolls, nothing leaves the screen (Esporta, the groups, Perforata) */
+.u2head, #u2export, #u2export span, .u2nav button { min-width: 0; } #u2export { flex: 0 1 auto; } .u2ib:not(#u2export) { flex: none; }
+#u2export span, .u2nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } #frameChips { overflow-x: auto; scrollbar-width: none; }
 .u2pri:disabled { background: #2a2622; color: #857c72; } .u2pri::after { content: ""; position: absolute; inset: -4px 0; }
 body.ui2 #histo { left: auto; right: 8px; }
 #u2 { flex: none; background: var(--card); border-top: 1px solid var(--line); }
@@ -998,7 +1075,7 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
   overflow: hidden; touch-action: manipulation; cursor: default; user-select: none; -webkit-user-select: none; }
 .u2row .u2track { grid-area: track; }
 /* 8ch of the value's monospace (tabular) font: the longest one-word value (Standard, look.js toneName); two-word ones wrap (molto basso) */
-.u2row .u2val { grid-area: val; width: 8ch; font-size: 14px; line-height: 1.15; text-align: right; }
+.u2row .u2val { grid-area: val; width: min(8ch, 84px); font-size: 14px; line-height: 1.15; text-align: right; overflow-wrap: anywhere; }
 .u2acts { display: contents; } .u2ask { grid-area: ask; } .u2step { grid-area: back; } .u2auto { grid-area: auto; } .u2auto + .u2step, .u2step + .u2step { grid-area: on; } .u2reset { grid-area: rst; }
 .u2track { position: relative; height: 40px; --th: 28px; }
 /* the base value's tick: where the thumb's centre sits at the base (it travels th/2 .. width - th/2; --z: the base in 0..1) */
@@ -1116,6 +1193,14 @@ body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2d
 body.ui2 #status { display: none; }   /* its messages: pill.js; its numbers: the menu's Log */
 /* the crop box's handles over the histogram (4.86: it hid the top handles), Adatta still above */
 body.ui2 #cropUI { z-index: 4; } body.ui2 #tools { z-index: 5; }
+/* a window under 354 px (an iPhone SE at 320, a folded phone at 344): the header and a slider's row in what there is; the page was 354 px
+   wide there, and Esporta, + and the sheets' cross lay past the edge (6.13's fitted) */
+@media (max-width: 353px) {
+  #u2export span { display: none; } #u2export { width: 44px; padding: 0; justify-content: center; }
+  body.ui2:not(.u2desk) .u2row { padding: 2px 8px 0; grid-template-columns: 78px 44px minmax(0, 1fr) 44px auto; column-gap: 6px; }
+  .u2row .u2name { font-size: 12.5px; } .u2row .u2val { font-size: 12.5px; }
+  .u2ask, .u2row .u2reset { font-size: 12.5px; } .u2tr #cropOut { font-size: 12px; }
+}
 /* desktop: the column (see DESK) */
 body.u2desk { grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 380px); grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: "head head" "stage u2"; }
@@ -1130,6 +1215,7 @@ body.u2side header { grid-area: head; height: 44px; } body.u2side #stage { grid-
 body.u2side.u2empty { grid-template-areas: "head head" "stage stage"; }
 body.ui2.u2side #u2 { grid-area: u2; display: flex; flex-direction: column; min-height: 0; border-top: 0; border-left: 1px solid var(--line); background: var(--card); }
 body.u2side .u2slot { flex: 1; height: auto; min-height: 0; } body.u2side .u2page { padding-top: 4px; }
+body.u2side .u2sheet:has(#u2full) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; } body.u2side .u2sheet:has(#u2full) > :not(#u2full, #u2ig) { grid-column: 1 / -1; }   /* Esporta's two in a row: the result in sight */
 body.u2side .u2sheet { left: 50%; right: auto; width: min(480px, 100%); margin-left: max(-240px, -50vw); }
 body.u2desk #u2 { grid-area: u2; display: flex; flex-direction: column; min-height: 0; border-top: 0; border-left: 1px solid var(--line); }
 body.u2desk #histo { position: static; flex: none; width: auto; height: 104px; margin: 12px 16px 8px; background: #000; }
@@ -1162,8 +1248,6 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 .u2list .u2film { justify-content: center; padding: 1px 0 4px; border-radius: 10px; cursor: pointer; } .u2list .u2can small { display: none; }
 .u2list .u2can { font-size: 15px; } .u2list .u2fn { font-size: clamp(10px, .75vw, 11.5px); } .u2list .u2film[aria-checked="true"] { background: #2a2520; }
 .u2list .u2film[aria-checked="true"] .u2strip { position: absolute; left: 0; top: 0; height: 62px; margin: 0; border-radius: 3px; transition: none; }
-body.u2desk #status { flex: none; order: 2; margin: 0; padding: 6px 16px; min-height: 0; color: var(--muted); font: 10.5px ui-monospace, Menlo, monospace; cursor: pointer;
-  border-top: 1px solid var(--line); background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .u2nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; color: var(--muted); font: 11px -apple-system, system-ui, sans-serif; padding: 5px 0; }
 .u2nav button svg { width: 23px; height: 23px; }
 .u2nav button.on { color: var(--accent); font-weight: 600; }

@@ -91,9 +91,15 @@ const ui = () => ({
 const lensOf = (u) => ({ ca: u.ca * u.ca, vignette: u.vignette, falloff: u.falloff });
 
 
-const baselineEv = () => photo?.preview.raw?.baseline ?? 0;
+/** All a render reads: the sliders, the crop, the stock, the scanner, the photo and what the scanner measured of it. The preview and the
+ * loupe take it from the controls as they are at that render; an export takes one at its start and gives it to every tile (6.14: the
+ * tiles read the crop, and Hyper Tone's map the exposure, from the controls, so what moved during an export changed the tiles still
+ * to come). Below here nothing on a render's path reads a control, `film` or `scanner` itself. */
+const shot = (u = ui(), crop = viewCrop()) => ({ u, crop, film, scanner, photo, auto: photo.auto, inv: photo.inv });
+
+const baselineEv = (p = photo) => p?.preview.raw?.baseline ?? 0;
 /** Scene exposure gain of the input pass: Esposizione plus the DNG baseline (physical, before the film). */
-const sceneGain = (u) => 2 ** (u.ev + baselineEv());
+const sceneGain = ({ u, photo }) => 2 ** (u.ev + baselineEv(photo));
 
 // Everything else is read at render time and goes through `engine.update`.
 // The film model and the Frontier scanner are the engine's (the positive comes out of it);
@@ -105,8 +111,8 @@ const cropUI = initCropUI({ stage, view, active: () => !!photo, aspect: () => ph
   onEdit: () => render(), onMove: () => histoSoon() });
 initGridUI((id, turn) => cropUI.setGrid(id, turn));   // Griglia: the guide over the crop box (lib/grids.js)
 const viewCrop = () => (cropUI.editing() ? FULL : cropUI.crop());
-/** The output frame of a W×H source as rendered now: { ox, oy, w, h } (tilt.js cropPx). */
-const outFrame = (W, H) => cropPx(W, H, viewCrop());
+/** The output frame of a W×H source cropped to `c` (as rendered now): { ox, oy, w, h } (tilt.js cropPx). */
+const outFrame = (W, H, c = viewCrop()) => cropPx(W, H, c);
 // Output space: sRGB (the photos end on the web / Instagram). The engine renders Rec.2020 and the output pass maps it softly into
 // sRGB (output.js GAMUT).
 const OUT_SPACE = 'srgb';
@@ -115,11 +121,12 @@ const OUT_SPACE = 'srgb';
 // relative to (fw, fh: the tile's own size in an export, see exportFull), and the whole frame's size (W, H), in px. The grain
 // is a hash of the frame position, so every tile of an export gets the same grain as the whole frame.
 /** The render's top-left and the WHOLE frame's size (Hyper Tone's map spans the frame; Hyper Sharpness' pitch is the frame's). */
-const wholeFrame = (region) => {
-  const o = outFrame(photo.preview.w, photo.preview.h);
+const wholeFrame = ({ photo, crop }, region) => {
+  const o = outFrame(photo.preview.w, photo.preview.h, crop);
   return { origin_px: region ? [region.x0, region.y0] : [0, 0], frame_px: region ? [region.W, region.H] : [o.w, o.h] };
 };
-function renderParams(u, { noGrain = false, region = null } = {}) {
+function renderParams(s, { noGrain = false, region = null } = {}) {
+  const { u, film, scanner, photo, auto } = s;
   return {
     camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000, lens_blur_um: LENS_BLUR_UM },
     // P3 photos end up in Display P3 (same transfer curve as sRGB, so tones are
@@ -137,17 +144,17 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
     // v4 Scanner 'Nessuno': no scanner look, the engine returns the negative read in three narrow bands (engine narrowband.rs:
     // the bands of the real Gold 200 reference scans, eval/V4.md), inverted in the output pass (lib/invert.js).
     // optics_um: the machine's own softness, on image and grain alike (look.js).
-    scanner: neutralScan() ? { model: 'narrowband', narrowband: NARROWBAND, optics_um: SCANNER_OPTICS_UM.none, unsharp_mask: [0, 0] } : {
+    scanner: neutralScan(scanner) ? { model: 'narrowband', narrowband: NARROWBAND, optics_um: SCANNER_OPTICS_UM.none, unsharp_mask: [0, 0] } : {
       model: 'frontier', optics_um: SCANNER_OPTICS_UM[scanner], black_correction: false, white_correction: false,
       // always sent: the engine merges updates; the Noritsu has none (they are the Frontier's)
       ...(scanner === 'noritsu' ? { unsharp_mask: [0, 0] }
-        : hyperSharp(u, region)),
+        : hyperSharp(s, region)),
       frontier: {
         cmy: frontierCmy(u),
         ...labKeys(u),
         // debug_contrast_mode 3: the key's contrast is toe-locked below mid grey and free above it (frontier.rs; the look was
         // fitted with it).
-        auto: photo.auto, debug_contrast_mode: 3,
+        auto, debug_contrast_mode: 3,
         model: { ...labModel(u, scanner === 'noritsu' ? V4_NORITSU : V4_FRONTIER),
                  auto: { neutral_sigma: V4_NEUTRAL_SIGMA, ...(scanner === 'noritsu' ? V4_NORITSU_AUTO : V4_AUTO) } },
       },
@@ -158,7 +165,7 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
       grain: {
         active: !noGrain && u.grain > 0, ...filmGrain(film),
         amount: u.grain / V4_FILM.grain, seed: photo.grainSeed,
-        ...(region ? { origin_px: [region.x0, region.y0], frame_px: [region.fw, region.fh] } : wholeFrame(null)),
+        ...(region ? { origin_px: [region.x0, region.y0], frame_px: [region.fw, region.fh] } : wholeFrame(s, null)),
       },
       // v2-calib: strength comes from the profile's antihalation; halation_amount is a multiplier on it (Halation slider).
       // The emulsion's spread is the film's own sharpness (films.js `scatter`): there with the slider at 0 too.
@@ -169,14 +176,14 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
   };
 }
 
-function renderParamsJson(u, noGrain = false, tileMm = 0, region = null, filmCache = !tileMm) {
-  const p = renderParams(u, { noGrain, region });
+function renderParamsJson(s, noGrain = false, tileMm = 0, region = null, filmCache = !tileMm) {
+  const p = renderParams(s, { noGrain, region });
   p.io.film_cache = filmCache;   // a preview (full or reduced): the engine may keep its developed film; an export tile not
   return JSON.stringify(tileMm ? deepMerge(p, { camera: { film_format_mm: tileMm } }) : p);
 }
 
 // One engine per photo (the input colour space is fixed at construction); the film and the scanner are all updates.
-/** The engine set up for `u` (built once per photo: the input colour space is fixed at construction), updated with the
+/** The engine set up for the shot `s` (built once per photo: the input colour space is fixed at construction), updated with the
  * render params; the parse / merge / rebuild is skipped when they did not change (most sliders are ours: exposure, lens,
  * grain, texture). Calibration inputs (camera EV, enlarger filters, ... see spektrafilm-wasm Engine.update) are ignored by
  * update: none of ours change after the build. */
@@ -189,15 +196,15 @@ function dropEngine() {
   if (!enginePanicked) engine?.free();
   engine = null;
 }
-function syncEngine(u, { noGrain = false, tileMm = 0, region = null, filmCache = !tileMm } = {}) {
+function syncEngine(s, { noGrain = false, tileMm = 0, region = null, filmCache = !tileMm } = {}) {
   // another stock chosen while a photo loaded (setFilm leaves the loading photo's engine to it): its own engine
-  if (engine && engineFilm !== film) dropEngine();
+  if (engine && engineFilm !== s.film) dropEngine();
   if (!engine) {
-    engine = new sf.Engine(profileOf(film), PAPER, JSON.stringify(deepMerge(BASE_PARAMS, inputParams(photo.preview.p3), stockParams(film),
+    engine = new sf.Engine(profileOf(s.film), PAPER, JSON.stringify(deepMerge(BASE_PARAMS, inputParams(s.photo.preview.p3), stockParams(s.film),
       { io: { output_gamut_compress: NO_GAMUT } })));
-    engineParams = ''; engineFilm = film;
+    engineParams = ''; engineFilm = s.film;
   }
-  const json = renderParamsJson(u, noGrain, tileMm, region, filmCache);
+  const json = renderParamsJson(s, noGrain, tileMm, region, filmCache);
   if (json !== engineParams) { engine.update(json); engineParams = json; }
   return engine;
 }
@@ -231,34 +238,34 @@ function uploadFrame(data, w, h, slot = PREVIEW_SLOT) {
 // chain from the frame texture (sf.set_frame), see lens-gpu.js. CPU fallback
 // below (no WebGPU): float input built here, float output converted here.
 
-/** The sensor noise floor of `frame` (the preview's or an export's decode of this photo) at its pixel pitch, [luminance, R, G,
+/** The sensor noise floor of `frame` (the preview `pv`'s or an export's decode of its photo) at its pixel pitch, [luminance, R, G,
  * B] (noiseAt). Zeros: a JPEG. */
-function frameNoise(frame) {
-  return frame.raw ? noiseAt(Math.max(frame.w, frame.h)) : [0, 0, 0, 0];
+function frameNoise(frame, pv) {
+  return frame.raw ? noiseAt(pv, Math.max(frame.w, frame.h)) : [0, 0, 0, 0];
 }
-/** This photo's noise floor (dng.js noiseFloor, of the preview decode) for an image of it `longSide` px long: x the pitch ratio
+/** A photo's noise floor (dng.js noiseFloor, of its preview decode `pv`) for an image of it `longSide` px long: x the pitch ratio
  * (white noise: sigma per pixel ~ 1 / the pixel's side). Zeros: a JPEG, an ORF, a DNG without a NoiseProfile (the noise-aware
  * parts then do what they did before). */
-function noiseAt(longSide) {
-  const pv = photo.preview, nz = pv.raw?.noise;
+function noiseAt(pv, longSide) {
+  const nz = pv.raw?.noise;
   return nz ? nz.map((v) => v * longSide / Math.max(pv.w, pv.h)) : [0, 0, 0, 0];
 }
 
-/** 8-bit render of a region (x0, y0, w, h: in the output frame, outFrame) of `frame` into `target` (RGBA, w×h×4 bytes). */
-async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(frame, x0, y0, w, h, u) : null) {
-  const lens = lensOf(u), expo = sceneGain(u), c = viewCrop(), o = cropPx(frame.w, frame.h, c), at0 = DISPLAY_GAIN_LUT.length;
+/** 8-bit render of the shot `s`: a region (x0, y0, w, h: in the output frame, outFrame) of `frame` into `target` (RGBA, w×h×4 bytes). */
+async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(frame, x0, y0, w, h, s) : null) {
+  const { u, crop: c } = s, lens = lensOf(u), expo = sceneGain(s), o = outFrame(frame.w, frame.h, c), at0 = DISPLAY_GAIN_LUT.length;
   if (gpu) {
     if (frame.slot === FULL_SLOT) sf.use_full_window(...g.uniform.subarray(WINDOW_AT, WINDOW_AT + 3)); else sf.use_frame();
-    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(OUT_SPACE, invUniform(u)), target);
+    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(OUT_SPACE, invUniform(s)), target);
   }
   const map = frameMap(frame.w, frame.h, u.tilt, c);   // Raddrizza / Ritaglia (tilt.js); null when neither
   const rgb = lensActive(lens) || map
     ? extractLens(frame.data, frame.w, frame.h, frame.p3, x0, y0, w, h, expo, lensGeometry(o.w, o.h, lens), true, map)
     : extractLinear(frame.data, frame.w, frame.p3, x0, y0, w, h, expo, true);
-  applyMatrix(rgb, lightOf(u, frame.p3 ? 'rec2020' : 'srgb'));   // the scene's light (the GPU: the input pass's l0..l2)
-  const ip = inputPass(u);
+  applyMatrix(rgb, lightOf(s, frame.p3 ? 'rec2020' : 'srgb'));   // the scene's light (the GPU: the input pass's l0..l2)
+  const ip = inputPass(s);
   if (ip.ht) {   // Hyper Tone: the map's light part on the scene (hypertone.js hyperGainCPU, as the GPU pass)
-    const g = new Float32Array(3), L = LUMA[frame.raw || frame.p3 ? 'rec2020' : 'srgb'], nf = Math.max(NOISE_FLOOR_SIGMAS * frameNoise(frame)[0], NR_Y_MIN);   // as the GPU pass
+    const g = new Float32Array(3), L = LUMA[frame.raw || frame.p3 ? 'rec2020' : 'srgb'], nf = Math.max(NOISE_FLOOR_SIGMAS * frameNoise(frame, s.photo.preview)[0], NR_Y_MIN);   // as the GPU pass
     for (let y = 0, j = 0; y < h; y++) {
       for (let x = 0; x < w; x++, j += 3) {
         hyperGainCPU(ip.arr, at0, x0 + x, y0 + y, o.w, o.h, L[0] * rgb[j] + L[1] * rgb[j + 1] + L[2] * rgb[j + 2] + nf, g);
@@ -267,7 +274,7 @@ async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(f
     }
   }
   const out = engine.process(rgb, w, h), d32 = new Uint32Array(target.buffer, target.byteOffset, w * h);
-  const px = new Float32Array(3), inv = invUniform(u);
+  const px = new Float32Array(3), inv = invUniform(s);
   for (let p = 0, j = 0; p < w * h; p++, j += 3) {
     px[0] = out[j]; px[1] = out[j + 1]; px[2] = out[j + 2];
     if (inv) invertCPU(px, inv);   // v4: negative -> positive, as the GPU output pass
@@ -278,10 +285,10 @@ async function renderRegion(frame, x0, y0, w, h, target, u, g = gpu ? gpuInput(f
 /** The GPU input pass of a render of that region of `frame`: its WGSL, uniform and storage array. `frame` is sampled through
  * normalised coordinates, so a frame smaller than the uploaded one (the reduced preview, render) reads the texture scaled. The
  * full-resolution frame (FULL_SLOT) is read through a window around the tile (lens-gpu.js sourceWindow). */
-function gpuInput(frame, x0, y0, w, h, u) {
-  const space = frame.raw ? 'rec2020' : frame.p3 ? 'p3' : 'srgb', light = lightOf(u, space === 'srgb' ? 'srgb' : 'rec2020');
-  const ip = inputPass(u), tile = frame.slot === FULL_SLOT ? { span: EXPORT_TILE + 2 * EXPORT_PAD, lift: ip.lift ?? 0 } : null;
-  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(u), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, viewCrop(), frameNoise(frame), tile ? frame : photo.preview, tile) };
+function gpuInput(frame, x0, y0, w, h, s) {
+  const { u, crop, photo } = s, space = frame.raw ? 'rec2020' : frame.p3 ? 'p3' : 'srgb', light = lightOf(s, space === 'srgb' ? 'srgb' : 'rec2020');
+  const ip = inputPass(s), tile = frame.slot === FULL_SLOT ? { span: EXPORT_TILE + 2 * EXPORT_PAD, lift: ip.lift ?? 0 } : null;
+  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(s), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, crop, frameNoise(frame, photo.preview), tile ? frame : photo.preview, tile) };
 }
 /** A fresh copy of the photo's scene-linear thumb at `longSide`: the raw's own (decoded with it, raw.js previewThumb) under its
  * light (what the film is exposed to, so what the meter, the lab's AutoSetup and Hyper Tone read), or the JPEG preview's. */
@@ -293,8 +300,8 @@ function thumbOf(preview, longSide = THUMB_PX, mean = false) {
 }
 /** The scene's light (scene stage) as a 3x3 in the engine input space `space` ('rec2020' | 'srgb'): a raw's as-shot light
  * (color.js sceneLight; a JPEG carries none), then Temperatura (lightGains), the user's change of it. */
-function lightOf(u, space) {
-  const L = photo?.preview.raw?.light ? sceneLight(photo.preview.raw.light) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+function lightOf({ u, photo }, space) {
+  const L = photo.preview.raw?.light ? sceneLight(photo.preview.raw.light) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   const g = lightGains(u.temp, space);
   return L.map((r, i) => r.map((v) => v * g[i]));
 }
@@ -309,8 +316,8 @@ function applyMatrix(rgb, m) {
 
 /** The input pass of this render: its WGSL and storage array (DISPLAY_GAIN_LUT, then Hyper Tone's header and map when it is on:
  * Frontier, hypertone.js); else the plain pass. */
-function inputPass(u) {
-  if (htOn(u)) { const { arr, lift } = hyperPass(u); return { wgsl: INPUT_WGSL_HT, arr, lift, ht: true }; }
+function inputPass(s) {
+  if (htOn(s)) { const { arr, lift } = hyperPass(s); return { wgsl: INPUT_WGSL_HT, arr, lift, ht: true }; }
   return { wgsl: INPUT_WGSL, arr: DISPLAY_GAIN_LUT };
 }
 const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
@@ -341,8 +348,8 @@ function cameraEv() {
   return Math.log2(filmOf(film).iso / s.iso * Math.max(s.t, HANDHELD_T) / s.t) + RAW_GREY_EV - baselineEv();
 }
 
-function autoSetup(evIn = null) {
-  const eng = syncEngine(ui());   // a fresh engine has the library defaults (camera auto-exposure on, no scanner model)
+function autoSetup(evIn = null, u = ui()) {
+  const eng = syncEngine(shot(u));   // a fresh engine has the library defaults (camera auto-exposure on, no scanner model)
   const { rgb, w, h } = thumbOf(photo.preview);
   const scale = (k) => { for (let i = 0; i < rgb.length; i++) rgb[i] *= k; };
   scale(2 ** baselineEv());
@@ -359,39 +366,41 @@ function autoSetup(evIn = null) {
   return { ev, meterEv, auto };
 }
 
-function hyperSharp(u, region) {
+function hyperSharp(s, region) {
+  const { u } = s;
   if (!(u.hypersharp > 0)) return { unsharp_mask: [0, 0] };
-  const [W, H] = wholeFrame(region).frame_px, kpx = Math.max(W, H) / FRAME_UM, gate = Math.max(kpx / PREVIEW_KPX, 0.5);
+  const [W, H] = wholeFrame(s, region).frame_px, kpx = Math.max(W, H) / FRAME_UM, gate = Math.max(kpx / PREVIEW_KPX, 0.5);
   return { unsharp_mask: [HS_UM * kpx, u.hypersharp * HS_MAX], unsharp_threshold: [HS_T0 * gate, HS_T1 * gate] };
 }
 
-const htOn = (u) => scanner === 'frontier' && (u.htHi > 0 || u.htLo > 0);
+const htOn = ({ u, scanner }) => scanner === 'frontier' && (u.htHi > 0 || u.htLo > 0);
 /** photo.hyper: the Hyper Tone map of the output frame (lib/hypertone.js): built from the thumb at HYPER_THUMB_PX once per photo
  * and scanner density (photo.hyperBase, the guided filter: the costly part), then turned and cropped like the render, a cheap
  * resample of the smooth map, so a Raddrizza drag or a crop does not rebuild it. */
-function syncHyperMap(u) {
+function syncHyperMap({ u, crop, photo, auto }) {
   // The thumb as the scanner renders it, as on the machine (Hypertone dodges the scanned image): Auto's exposure + baseline (v4 has
   // no exposure slider) and the AutoSetup's density key (EV). Without the key a dark backlit frame that AutoSetup lifts by 2 EV
   // left its sky outside the map's dead zone: Hyper Tone luci 5 did nothing while the sky lost its blue (sunset, measured).
   // Not the operator's Densità (4.69, user: "effetto molla"): with it the map followed the slider and undid part of each step
   // (a darker print, lights less recovered, brighter again), shown when the slider rested; Densità now acts on top of the map.
-  const gain = 2 ** (scanEv() + baselineEv() + (photo.auto?.[0] ?? 0));
+  const gain = 2 ** (u.ev + baselineEv(photo) + (auto?.[0] ?? 0));
   if (photo.hyperBase?.gain !== gain) {
     const { preview } = photo, { rgb, w, h } = thumbOf(preview, HYPER_THUMB_PX, true);   // a raw's mean thumb (raw.js rawMeanThumb)
-    photo.hyperBase = { ...hyperToneMap(rgb, w, h, LUMA[preview.raw || preview.p3 ? 'rec2020' : 'srgb'], gain, noiseAt(Math.max(w, h))[0]), gain };   // a P3 JPEG's thumb is Rec.2020 (extractLinear)
+    photo.hyperBase = { ...hyperToneMap(rgb, w, h, LUMA[preview.raw || preview.p3 ? 'rec2020' : 'srgb'], gain, noiseAt(preview, Math.max(w, h))[0]), gain };   // a P3 JPEG's thumb is Rec.2020 (extractLinear)
     log(`hyper tone map ${photo.hyperBase.w}x${photo.hyperBase.h}`);
   }
   // the map spans the output frame as rendered (turned and cropped like it: the input pass samples it in output-frame px)
-  const b = photo.hyperBase, key = `${u.tilt}|${JSON.stringify(viewCrop())}`;
+  const b = photo.hyperBase, key = `${u.tilt}|${JSON.stringify(crop)}`;
   if (photo.hyper?.base !== b || photo.hyper.key !== key) {
-    const { data: map, w, h } = frameImage(b.map, b.w, b.h, 2, u.tilt, viewCrop());   // (move, base) per pixel
+    const { data: map, w, h } = frameImage(b.map, b.w, b.h, 2, u.tilt, crop);   // (move, base) per pixel
     photo.hyper = { map, w, h, base: b, key };
   }
 }
 /** The Hyper Tone pass's storage array (hypertone.js hyperArray) and its largest lift, kept while the map and the levels stay (a slider elsewhere
  * re-renders without rebuilding the ~1 MB array). */
-function hyperPass(u) {
-  syncHyperMap(u);
+function hyperPass(s) {
+  syncHyperMap(s);
+  const { u, photo } = s;
   const kHi = hyperLevel(u.htHi), kLo = hyperLevel(u.htLo), c = photo.hyperArr;
   if (c?.hyper !== photo.hyper || c.kHi !== kHi || c.kLo !== kLo) photo.hyperArr = { hyper: photo.hyper, kHi, kLo, arr: hyperArray(DISPLAY_GAIN_LUT, photo.hyper, kHi, kLo), lift: hyperMaxLift(photo.hyper, kLo) };
   return photo.hyperArr;
@@ -417,17 +426,17 @@ const SCENE_GREY = 0.18, MEDIAN_EV = -1.0, GREY_PX = 8;
 const GREY_RAMP_EV = [-4.5, -3.75, -3, -2.25, -1.5, -0.75, 0, 0.75, 1.5, 2.25, 3, 3.75, 4.5];
 /** v4: the inversion anchors of this frame (lib/invert.js), from the engine's negative scan of the metered thumb (no grain,
  * lens, dodge or Temperatura: the frame's own range, the sliders act on top) and of a mid-grey patch at the same exposure. */
-function v4Anchors(ev) {
+function v4Anchors(ev, u) {
   const { rgb, w, h } = thumbOf(photo.preview);
   const g = 2 ** (ev + baselineEv());
   for (let i = 0; i < rgb.length; i++) rgb[i] *= g;
-  const eng = syncEngine(ui(), { noGrain: true }), scan = eng.process(rgb, w, h);
+  const eng = syncEngine(shot(u), { noGrain: true }), scan = eng.process(rgb, w, h);
   const greyAt = (e) => eng.process(new Float32Array(GREY_PX * GREY_PX * 3).fill(SCENE_GREY * 2 ** e), GREY_PX, GREY_PX).slice(0, 3);
   const grey = greyAt(ev - (photo.meterEv ?? ev) + MEDIAN_EV);
   const ramp = 'tint_r' in filmCharacter(film, 'none') ? GREY_RAMP_EV.map(greyAt) : null;   // Gold's greys are the setup's neutral
   return invertAnchors(scan, { shared: true, grey, ramp, silver: !!filmOf(film).grain.bw });   // the scan is on the stock's grey axis (NARROWBAND)
 }
-const invUniform = (u) => (neutralScan() ? invertUniform(photo.inv, { mshift: u.mshift, yshift: u.yshift, ev: u.nbBright * LAB_D_EV }) : null);
+const invUniform = ({ u, scanner, inv }) => (neutralScan(scanner) ? invertUniform(inv, { mshift: u.mshift, yshift: u.yshift, ev: u.nbBright * LAB_D_EV }) : null);
 
 // ---------- preview ----------
 
@@ -484,9 +493,9 @@ function digest(a) {
 // the input pass's storage array is built once per state and reused (DISPLAY_GAIN_LUT, photo.hyperArr), never changed in place
 const arrDigests = new WeakMap();
 const arrDigest = (a) => { let d = arrDigests.get(a); if (!d) arrDigests.set(a, (d = digest(a))); return d; };
-const renderKey = (u, region, g, r, cs) => [frameGen, film, r.w, r.h, cs, INPUT_SHADERS.indexOf(g.wgsl), digest(g.uniform), arrDigest(g.arr),
-  digest(packParams(OUT_SPACE, invUniform(u))), renderParamsJson(u, false, 0, region)].join('|');
-const cacheScope = (u, cs) => JSON.stringify([frameGen, cs, sliderMoved, { ...u, [sliderMoved]: null }, film, scanner, viewCrop(), photo.rot]);
+const renderKey = (s, region, g, r, cs) => [frameGen, s.film, r.w, r.h, cs, INPUT_SHADERS.indexOf(g.wgsl), digest(g.uniform), arrDigest(g.arr),
+  digest(packParams(OUT_SPACE, invUniform(s))), renderParamsJson(s, false, 0, region)].join('|');
+const cacheScope = ({ u, film, scanner, crop, photo }, cs) => JSON.stringify([frameGen, cs, sliderMoved, { ...u, [sliderMoved]: null }, film, scanner, crop, photo.rot]);
 
 let lowCtx = null;   // the reduced render's canvas, drawn scaled onto the view
 /** Draw `img` (a reduced render) over the whole view canvas, scaled up. */
@@ -537,7 +546,7 @@ const loupeBlocked = () => rendering || exporting || loadingPhoto || engineBusy 
 async function runLoupe() {
   if (loupeBusy || !photo) return;
   if (loupeBlocked()) { scheduleLoupe(); return; }   // render() and an export's end ask again
-  const want = loupeWanted(), u = ui(), key = loupeKey(u);
+  const want = loupeWanted(), key = loupeKey(ui());
   if (!want?.some((t) => !loupe.has(t)) || loupe.key() !== key || loupeFailed === key) return;   // nothing new, or the preview on screen is not this render yet
   loupeBusy = true;
   const p = photo, t0 = performance.now();
@@ -553,7 +562,7 @@ async function runLoupe() {
       if (!t) break;
       rendering = true;
       let r;
-      try { r = await renderTile(frame, u, t.tx, t.ty, buf); } finally { rendering = false; }
+      try { r = await renderTile(frame, shot(), t.tx, t.ty, buf); } finally { rendering = false; }
       buf = r.buf;
       const img = new ImageData(t.cw, t.ch, { colorSpace: OUT_SPACE }), src = new Uint32Array(r.tile.buffer, r.tile.byteOffset, r.tw * r.th);
       const dst = new Uint32Array(img.data.buffer);
@@ -564,7 +573,7 @@ async function runLoupe() {
     if (n) { status(`Lente 1:1: ${n} tasselli ${w}×${h} in ${Math.round(performance.now() - t0)} ms`); log(`loupe ${n} tiles in ${Math.round(performance.now() - t0)} ms`); }
   } catch (e) {
     if (e === SUPERSEDED) log(`loupe: ${e.message}`);
-    else { loupeFailed = key; log('loupe error: ' + (e?.stack || e)); status('Lente 1:1 non riuscita: ' + (e?.message || e)); }
+    else { loupeFailed = key; log('loupe error: ' + (e?.stack || e)); status('Lente 1:1 non riuscita: ' + (e?.message || e), '', 'La lente 1:1 non è riuscita (tocca qui per il log)'); }
   } finally {
     loupeBusy = false;
     if (dirty) render(); else scheduleLoupe();   // a render asked for during the pass; or the view moved meanwhile
@@ -580,6 +589,7 @@ async function render() {
       dirty = false;
       const u = ui(), look = UI2 ? { key: defaultKey(), atDefault: atDefault(u) } : null;   // the mascot's, as this frame is rendered
       if (!loadingPhoto) prepareScanner();   // the scanner re-reads the negative when Esposizione moved (cached)
+      const s = shot(u);
       loupe.sync(loupeKey(u));   // the loupe's tiles are of the render on screen: new settings drop them
       const pv = photo.preview, { w, h } = outFrame(pv.w, pv.h), t0 = performance.now(), n = ++renderCount;
       // the reduced preview (LOW_SCALE): the same frame texture read as a smaller frame (gpuInput); GPU only (the CPU path reads pixels)
@@ -587,8 +597,8 @@ async function render() {
       const frame = low ? { ...pv, w: Math.round(pv.w * scale), h: Math.round(pv.h * scale) } : pv, r = outFrame(frame.w, frame.h);
       photo.reduced = low;   // from the start: a rest timer during this render must still ask for the full one
       const cs = OUT_SPACE, region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h };
-      const g = gpu ? gpuInput(frame, 0, 0, r.w, r.h, u) : null, key = g && renderKey(u, region, g, r, cs);
-      if (g) frames.scope(cacheScope(u, cs));
+      const g = gpu ? gpuInput(frame, 0, 0, r.w, r.h, s) : null, key = g && renderKey(s, region, g, r, cs);
+      if (g) frames.scope(cacheScope(s, cs));
       const hit = key && frames.get(key);
       // the histogram, the mascot and the 'after' image (photo.after) are full renders only
       const img = low ? (hit ? new ImageData(hit.data, r.w, r.h, { colorSpace: cs }) : new ImageData(r.w, r.h, { colorSpace: cs }))
@@ -597,8 +607,8 @@ async function render() {
       if (!hit) {
         // Breadcrumb: if iOS kills the tab mid-render, the next load says so.
         setBusy(`anteprima #${n} ${r.w}x${r.h} ${JSON.stringify(u)}`);
-        syncEngine(u, { region });
-        await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), u, g);
+        syncEngine(s, { region });
+        await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), s, g);
         if (key) frames.put(key, img.data, r.w, r.h, cs);
       }
       const t1 = performance.now();
@@ -619,7 +629,8 @@ async function render() {
     // row the status line offers a reload, which keeps nothing but recovers. A panic of the engine (wasm "unreachable") at
     // once: its state is left borrowed (the next scanner switch's free() threw, the user's tablet log 2026-12-11).
     if (e instanceof WebAssembly.RuntimeError) { enginePanicked = true; renderErrors = 1; }
-    status('Errore: ' + (e?.message || e) + (++renderErrors >= 2 ? ' — tocca qui per ricaricare' : ''), renderErrors >= 2 ? 'reload' : '');
+    const reload = ++renderErrors >= 2;
+    status('Errore: ' + (e?.message || e) + (reload ? ' — tocca qui per ricaricare' : ''), reload ? 'reload' : '', `Lo sviluppo non è riuscito — tocca qui per ${reload ? 'ricaricare' : 'il log'}`);
   } finally {
     rendering = false;
     setBusy(exporting ? 'export' : loadingPhoto ? loadMark : null);   // a decode in flight gets its marker back
@@ -647,10 +658,10 @@ async function renderDefault(key) {
     // its own breadcrumb: a tab killed here looked like one killed at rest (user 2026-12, iPhone 15)
     setBusy('anteprima di base (mascotte)');
     const pv = photo.preview, frame = gpu ? { ...pv, w: Math.round(pv.w * LOW_SCALE), h: Math.round(pv.h * LOW_SCALE) } : pv;
-    const { w, h } = outFrame(frame.w, frame.h);
-    syncEngine(u, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h }, filmCache: false });
+    const s = shot(u), { w, h } = outFrame(frame.w, frame.h, s.crop);
+    syncEngine(s, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h }, filmCache: false });
     const img = new ImageData(w, h, { colorSpace: OUT_SPACE });
-    await renderRegion(frame, 0, 0, w, h, new Uint8Array(img.data.buffer), u);
+    await renderRegion(frame, 0, 0, w, h, new Uint8Array(img.data.buffer), s);
     return img;
   } finally {
     if (photo === p && !loadingPhoto) prepareScanner();   // the sliders' exposure again (cached); the next render syncs the engine
@@ -751,15 +762,15 @@ function beforeImage() {
   return photo.beforeTilt.img;
 }
 function showBefore(on) {
-  if (!photo?.after) return;
-  if (on === showingBefore) return;
+  if (on === showingBefore || (on && !photo?.after)) return;
   showingBefore = on;
+  $('badge').style.display = on ? 'block' : 'none';
   loupe.show(!on);   // the tiles are the render's
   drawOverlays();
+  if (!photo?.after) return;   // let go while the next photo opens: its first render draws itself (it stayed on ORIGINALE)
   const img = on ? beforeImage() : photo.after;
   ctx.putImageData(img, 0, 0);
   drawHistogram(img);
-  $('badge').style.display = on ? 'block' : 'none';
 }
 const compare = $('compare');
 compare.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); showBefore(true); });
@@ -776,7 +787,7 @@ function floatersRoom() {
 const CROP_GAP = 16;
 const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
   margins: () => frameM, active: () => !!photo, onChange: () => { cropUI.place(); scheduleLoupe(); },
-  cover: u2Cover,
+  cover: u2Cover, still: () => showingBefore,   // a finger holding the original (ui2.js) does not drag it away
   // Trasforma: the box's handles, and the edge Bordo and Cornice are about, above UI 2's panel and, on the phone (the panel over
   // the stage), above what floats on the stage's bottom over it (Adatta)
   // CROP_GAP: a handle sits on the box's corner, half of its 44 px reach stays off the panel (a choice)
@@ -857,7 +868,7 @@ async function loadPhoto(file) {
     status('Caricamento motore…');
     await booted;
     if (my !== loadSeq) return;   // a newer pick waited too and loads instead
-    if (!engineReady) { status(bootError, 'reload'); loadingPhoto = false; return; }   // boot failed: show its error again
+    if (!engineReady) { status(bootError, 'reload', BOOT_SAY); loadingPhoto = false; return; }   // boot failed: show its error again
   }
   status('Decodifica…');
   // Nothing exportable until this photo has loaded and been auto-measured; stays disabled on error.
@@ -909,11 +920,18 @@ async function loadPhoto(file) {
   } catch (e) {
     if (my !== loadSeq) { log(`load superseded: ${file.name} (${e?.message || e})`); return; }   // the newer pick owns the status
     log('load error: ' + (e?.stack || e));
-    status('Errore: ' + (e?.message || e));
+    status('Errore: ' + (e?.message || e), '', fileError(e));
     if (photo === prev && prev) photoUsable();   // failed decode: the previous photo is still shown, keep it usable
   } finally {
     if (my === loadSeq) { loadingPhoto = false; loadMark = null; if (!rendering && !exporting) setBusy(null); }
   }
+}
+
+/** A failed open in plain words, by the error's kind, never its text (each browser has its own); '' for the decoders' own Italian messages
+ * (raw.js, dng.js, orf.js, nef.js: which camera, which format), said as they are. */
+function fileError(e) {
+  if (e instanceof DOMException) return 'Questo file non si apre: serve una foto JPEG, HEIC, DNG, ORF o NEF';
+  return e?.name === 'Error' && / (non|incompleto|mancante|richiedono)\b/.test(e.message) ? '' : 'Questo file raw è rovinato o di un tipo che non conosco';
 }
 
 /** The current photo's buttons enabled and shown (a load that finished, or a failed one that kept the previous photo, even one
@@ -1001,14 +1019,22 @@ async function rotate(quarters) {
     await render();
   } catch (e) {
     log('rotate error: ' + (e?.stack || e));
-    status('Errore: ' + (e?.message || e));
+    status('Errore: ' + (e?.message || e), '', 'La rotazione non è riuscita (tocca qui per il log)');
   } finally {
     rotBusy = false;
     if (rotPending && photo) rotate(0);   // a turn tapped for a newer photo while the old loop was ending
   }
 }
-// The 90° turns (their buttons sit in Raddrizza's header since 4.36): when one lands, UI 2 commits it to undo / redo.
-const turn = (q) => rotate(q).then(() => ui2?.edited?.());
+/** An edit that lands later (a turn, a scanner, Auto wait for the render in flight), its undo step once it has. An undo still being put
+ * on screen goes first; an undo or an export asked for meanwhile waits (landed). */
+let landing = 0;
+async function edit(fn) {
+  landing++;
+  try { while (restoring) await restoring; await fn(); ui2?.edited(); } finally { landing--; }
+}
+async function landed() { while (landing || restoring || engineBusy || rotBusy) await sleep(20); }
+// The 90° turns (their buttons sit in Raddrizza's header since 4.36)
+const turn = (q) => edit(() => rotate(q));
 $('rotL').addEventListener('click', () => turn(-1));
 $('rotR').addEventListener('click', () => turn(1));
 
@@ -1039,18 +1065,18 @@ async function runAuto() {
  * brighter print, its dark colours are cleaner). */
 const scanEv = () => +$('ev').value;
 
-/** What the current scanner needs for this photo at exposure `ev` (default: the slider's), measured once each: the neutral
+/** What the current scanner needs for this photo at exposure `ev` (default: the slider's; `u`: the sliders the engine is set to), measured once each: the neutral
  * inversion's anchors, or the Frontier / Noritsu AutoSetup. */
-function prepareScanner(ev = scanEv()) {
+function prepareScanner(ev = scanEv(), u = ui()) {
   const key = autoKey(ev);
   if (neutralScan()) {
     if (photo.inv?.key === key) return;
-    photo.inv = { ...v4Anchors(ev), key };
+    photo.inv = { ...v4Anchors(ev, u), key };
     const f = (v) => v.map((x) => x.toFixed(2)).join('/');
     log(`scanner none: density black ${f(photo.inv.lo)} white ${f(photo.inv.hi)} mid ${photo.inv.xm.toFixed(2)}`);
   } else {
     if (photo.autoCache[key]) { photo.auto = photo.autoCache[key]; return; }
-    photo.auto = photo.autoCache[key] = autoSetup(ev).auto;
+    photo.auto = photo.autoCache[key] = autoSetup(ev, u).auto;
     log(`scanner ${scanner}: autosetup ${photo.auto.map((v) => v.toFixed(3)).join(' ')}`);
   }
 }
@@ -1061,7 +1087,7 @@ function prepareScanner(ev = scanEv()) {
 // and AutoSetup (V4_NORITSU, fitted on real Noritsu scans). The choice is remembered.
 const SCANNERS = ['none', 'frontier', 'noritsu'];
 let scanner = SCANNERS.includes(store.get('fcf_scanner')) ? store.get('fcf_scanner') : 'none';
-function neutralScan() { return scanner === 'none'; }
+function neutralScan(s = scanner) { return s === 'none'; }
 const autoKey = (ev) => `${film}:${scanner}:${ev}`;   // the scanner's setup: the stock, the scanner, the exposure
 /** Show scanner `s` as chosen (its buttons and its own rows); no engine change. */
 function showScanner(s) {
@@ -1085,10 +1111,8 @@ async function switchEngine(change) {
   render();
 }
 const setScanner = (s) => switchEngine(() => showScanner(s));
-for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener('click', async () => {
-  if (b.dataset.scanner === scanner) return;
-  await setScanner(b.dataset.scanner);   // waits for a render in flight: UI 2's undo step only once it is applied
-  ui2?.edited?.();
+for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener('click', () => {
+  if (b.dataset.scanner !== scanner) edit(() => setScanner(b.dataset.scanner));
 });
 showScanner(scanner);
 
@@ -1151,9 +1175,9 @@ function fullSize() {
   return { fw: rawPv ? rawPv.fullW : turned ? size.h : size.w, fh: rawPv ? rawPv.fullH : turned ? size.w : size.h };
 }
 /** The export's scale of the full frame (and the loupe's: its tiles are the export's): native up to MAX_EXPORT_PIXELS of the
- * cropped frame. */
-function exportScale() {
-  const { fw, fh } = fullSize(), c = viewCrop();
+ * frame cropped to `c`. */
+function exportScale(c = viewCrop()) {
+  const { fw, fh } = fullSize();
   return Math.min(1, Math.sqrt(MAX_EXPORT_PIXELS / (fw * c.w * fh * c.h)));
 }
 
@@ -1209,43 +1233,62 @@ function dropFullFrame() {
   if (gpu) sf.free_frame(FULL_SLOT);
 }
 
-/** Render the export tile at (tx, ty) of `frame`'s output frame (outFrame): its EXPORT_TILE core with EXPORT_PAD around (the
+/** Render the export tile of the shot `s` at (tx, ty) of `frame`'s output frame (outFrame): its EXPORT_TILE core with EXPORT_PAD around (the
  * engine's halation and DIR reach across the seam), into `buf` (reused when big enough). The export's and the loupe's tiles. */
-async function renderTile(frame, u, tx, ty, buf) {
-  const { w, h } = outFrame(frame.w, frame.h);
+async function renderTile(frame, s, tx, ty, buf) {
+  const { w, h } = outFrame(frame.w, frame.h, s.crop);
   const x0 = Math.max(0, tx - EXPORT_PAD), y0 = Math.max(0, ty - EXPORT_PAD);
   const tw = Math.min(w, tx + EXPORT_TILE + EXPORT_PAD) - x0, th = Math.min(h, ty + EXPORT_TILE + EXPORT_PAD) - y0;
-  syncEngine(u, { tileMm: FRAME_UM / 1000 * Math.max(tw, th) / Math.max(w, h), region: { x0, y0, fw: tw, fh: th, W: w, H: h } });   // frame_px = the tile's dims: film_format_mm is already scaled to the tile, the engine's grain pitch is film_format_mm / max(frame_px)
+  syncEngine(s, { tileMm: FRAME_UM / 1000 * Math.max(tw, th) / Math.max(w, h), region: { x0, y0, fw: tw, fh: th, W: w, H: h } });   // frame_px = the tile's dims: film_format_mm is already scaled to the tile, the engine's grain pitch is film_format_mm / max(frame_px)
   if (!(buf?.length >= tw * th * 4)) buf = new Uint8Array(tw * th * 4);
   const tile = buf.subarray(0, tw * th * 4);
-  await renderRegion(frame, x0, y0, tw, th, tile, u);
+  await renderRegion(frame, x0, y0, tw, th, tile, s);
   return { tile, buf, x0, y0, tw, th };
 }
 
+/** The export's one reading of the controls: nothing after it looks at them again. The crop is the box, also while it is edited (the
+ * screen then shows the whole frame: viewCrop; until 6.14 so did the export). */
+function exportState() {
+  const { w, h } = photo.preview, crop = cropUI.crop();
+  return { key: exportKey(), u: ui(), crop, dust: dustAmount(), dustD: dustMarks(outFrame(w, h, crop)), style: frameStyle(), fo: frameOpts(),
+    bFrac: borderFrac(), mat: matColour(), quality: +$('quality').value };
+}
+/** Which picture an export made now would give (a string): the photo, its edits, its dust, the JPEG quality. An export's file goes
+ * with its own (deliver), so that UI 2 knows a file made before a change or of another photo. */
+function exportKey() {
+  const { cropFormat: _, cropPortrait: __, ...edits } = UI2_SNAPSHOT();   // the format's name changes no pixel
+  return JSON.stringify([photo?.grainSeed, dustAmount() > 0 && photo?.dustSeed, $('quality').value, edits]);
+}
+
+/** The photo's file name without its extension. */
+const photoName = () => (photo.file.name || 'foto').replace(/\.[^.]+$/, '');
+
+/** `deliver(blob, name, key)`: what to do with the file (`key`: exportKey as it started). */
 async function exportFull(ig = false, deliver = download) {
   // not during a photo load: its decode and the export's would be in memory together
   if (!photo || exporting || loadingPhoto) return;
-  while (engineBusy || rotBusy) await sleep(20);   // a pending stock / scanner switch or turn must land before the snapshot
+  await landed();   // a pending stock / scanner switch, turn or undo must land before the snapshot
   if (!photo || exporting || loadingPhoto) return;
   exporting = true;
   $('export').disabled = $('exportIG').disabled = $('auto').disabled = $('newPhoto').disabled = $('pick').disabled = $('rotL').disabled = $('rotR').disabled = true;
   setBusy('export', true);
   let enc = null;
   try {   // from `exporting = true` on: anything that throws must reach the finally (it re-enables the buttons)
+    const ex = exportState();   // before the first wait: the export is of what the controls say now
     // A preview render in flight shares the engine and the GPU frame: let it finish first.
     while (rendering) await sleep(20);
-    const u = ui(), dust = dustAmount(), dustD = dustMarks(outFrame(photo.preview.w, photo.preview.h)), style = frameStyle(), fo = frameOpts(), filed = fo.filed, fseed = photo.grainSeed;   // fixed for every strip
+    prepareScanner(ex.u.ev, ex.u);   // (cached) an Esposizione that render had not reached yet: its loop stops for the export
+    const s = shot(ex.u, ex.crop), { dust, dustD, style, fo, bFrac, mat, quality } = ex, filed = fo.filed, fseed = photo.grainSeed;   // fixed for every tile and strip
     const t0 = performance.now();
-    const { fw, fh } = fullSize(), c = viewCrop(), cw = fw * c.w, chh = fh * c.h;   // the output frame (Ritaglia) at full resolution
-    const bFrac = borderFrac(), mat = matColour();
+    const { fw, fh } = fullSize(), c = s.crop, cw = fw * c.w, chh = fh * c.h;   // the output frame (Ritaglia) at full resolution
     // IG: the posted image (iw × ih) fits inside the canvas with a bFrac mat; the film renders at IG_SUPER × that.
     const fm = frameMargins(style, cw, chh, filed), ecw = cw + 2 * fm.mx, ech = chh + 2 * fm.my;   // with the film frame (Cornice)
     const igFit = ig ? fitInside(ecw, ech, IG_W, IG_H, Math.round(bFrac * IG_H)) : null;
-    const scale = ig ? Math.min(1, IG_SUPER * Math.max(igFit.iw, igFit.ih) / Math.max(ecw, ech)) : exportScale();
+    const scale = ig ? Math.min(1, IG_SUPER * Math.max(igFit.iw, igFit.ih) / Math.max(ecw, ech)) : exportScale(c);
     enc = await openEncoder();   // before the decode: a dead encoder fails the export at once
     status('Esporto: decodifica…');
     const frame = await fullFrame(scale);   // { data (CPU path only), w, h, p3, raw, slot }
-    const { w, h } = outFrame(frame.w, frame.h), { p3 } = frame;   // the output frame: the crop of the decoded source
+    const { w, h } = outFrame(frame.w, frame.h, c), { p3 } = frame;   // the output frame: the crop of the decoded source
     const progressive = w * h > PROGRESSIVE_PIXEL_LIMIT ? 0 : 2;
     // v3.36: the mat keeps the photo's aspect (a 3:4 photo exports at exactly 3:4): bFrac of the long side on the long edges,
     // scaled by long / short across the short ones (portrait 2736x3648: 36 px left / right, 48 px top / bottom -> 2808x3744).
@@ -1260,7 +1303,7 @@ async function exportFull(ig = false, deliver = download) {
     let tileBuf = null;   // reused across tiles
     enc.check();
     const done = enc.result();
-    const quality = +$('quality').value, distance = jpegDistance(quality);
+    const distance = jpegDistance(quality);
     log(`export quality ${quality} (distance ${distance.toFixed(2)})`);
     const igFull = ig ? new Uint8Array(W * H * 3) : null;   // IG: the whole supersampled render, downscaled at the end
     if (!ig) enc.post({ cmd: 'start', width: W, height: H, distance, progressive, yuv444: 1, border: borderX, borderY, mat });
@@ -1277,14 +1320,14 @@ async function exportFull(ig = false, deliver = download) {
     const matStrip = (rows) => { const a = new Uint8Array(W * rows * 3); if (mx || my) for (let i = 0; i < a.length; i += 3) a.set(mat, i); return a; };
     const frameRows = (ey0, rows) => { for (let y = 0; y < rows; y += EXPORT_TILE) emit(matStrip(Math.min(EXPORT_TILE, rows - y)), ey0 + y, Math.min(EXPORT_TILE, rows - y)); };
     frameRows(0, my);   // the frame above the image
-    for (let s = 0; s < strips; s++) {
-      const ty = s * EXPORT_TILE, ch = Math.min(EXPORT_TILE, h - ty);
+    for (let n = 0; n < strips; n++) {
+      const ty = n * EXPORT_TILE, ch = Math.min(EXPORT_TILE, h - ty);
       const strip = matStrip(ch);
-      for (let c = 0; c < cols; c++) {
+      for (let i = 0; i < cols; i++) {
         if (enc.failed()) throw new Error(enc.failed());
-        const tx = c * EXPORT_TILE;
-        status(`Esporto ${w}×${h}: tile ${s * cols + c + 1}/${strips * cols}…`);
-        const { tile, buf, x0, y0, tw, th } = await renderTile(frame, u, tx, ty, tileBuf);
+        const tx = i * EXPORT_TILE;
+        status(`Esporto ${w}×${h}: tile ${n * cols + i + 1}/${strips * cols}…`);
+        const { tile, buf, x0, y0, tw, th } = await renderTile(frame, s, tx, ty, tileBuf);
         tileBuf = buf;
         const cw = Math.min(EXPORT_TILE, w - tx);
         const t32 = new Uint32Array(tile.buffer, tile.byteOffset, tw * th);
@@ -1294,7 +1337,7 @@ async function exportFull(ig = false, deliver = download) {
         }
       }
       emit(strip, my + ty, ch);
-      log(`strip ${s + 1}/${strips} sent`);
+      log(`strip ${n + 1}/${strips} sent`);
     }
     frameRows(my + h, my);   // and below it
     if (ig) {
@@ -1310,19 +1353,18 @@ async function exportFull(ig = false, deliver = download) {
     status('Esporto: JPEG (jpegli)…');
     enc.post({ cmd: 'finish' });
     const result = await done;
-    const stock = filmOf(film);   // fixed for the whole export (switchEngine waits for it)
-    const desc = `${stock.name}${neutralScan() ? '' : `, ${scanner === 'frontier' ? 'Frontier' : 'Noritsu'} scan`}`;
+    const stock = filmOf(s.film);
+    const desc = `${stock.name}${neutralScan(s.scanner) ? '' : `, ${s.scanner === 'frontier' ? 'Frontier' : 'Noritsu'} scan`}`;
     const bytes = await withMetadata(result, photo.file, desc, OUT_SPACE, iccSegment(OUT_SPACE), log);
     const blob = new Blob([bytes], { type: 'image/jpeg' });
-    const base = (photo.file.name || 'foto').replace(/\.[^.]+$/, '');
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     log(`export done ${(blob.size / 1e6).toFixed(1)} MB in ${secs} s`);
     status(`Esportata: ${result.width}×${result.height}, ${(blob.size / 1e6).toFixed(1)} MB in ${secs} s`);
-    deliver(blob, `${base}_${stock.tag}${ig ? '_ig' : ''}${border || (ig && bFrac) ? '_bordo' : ''}.jpg`);
+    deliver(blob, `${photoName()}_${stock.tag}${ig ? '_ig' : ''}${border || (ig && bFrac) ? '_bordo' : ''}.jpg`, ex.key);
   } catch (e) {
     enc?.post({ cmd: 'abort' });
     log('export error: ' + (e?.stack || e));
-    status('Export fallito: ' + (e?.message || e) + ' (tocca qui per il log)');
+    status('Export fallito: ' + (e?.message || e) + ' (tocca qui per il log)', '', 'Esportazione non riuscita, riprova (tocca qui per il log)');
   } finally {
     startEncoder();   // a fresh worker: the old one's wasm heap kept this export's peak
     setBusy(null);
@@ -1330,7 +1372,7 @@ async function exportFull(ig = false, deliver = download) {
     releaseDustStrip();
     $('export').disabled = $('exportIG').disabled = $('auto').disabled = $('newPhoto').disabled = $('pick').disabled = $('rotL').disabled = $('rotR').disabled = false;
     if (!loupeWanted()) dropFullFrame();   // its memory back, unless the loupe shows it (the preview kept its own slot)
-    if (engine) syncEngine(ui());   // back to preview params
+    if (engine) syncEngine(shot());   // back to preview params
     if (dirty) render();   // sliders moved during the export
     else scheduleLoupe();
   }
@@ -1349,14 +1391,19 @@ function openLog(title) {
 // failed boot) reloads instead, until the next message replaces it. One action per tap; never during an export.
 const reloadNow = () => { if (!exporting) freshReload(); };
 $('status').addEventListener('click', () => { if ($('status').dataset.action === 'reload') reloadNow(); else openLog('Log'); });
-$('logClose').addEventListener('click', () => { $('logPanel').style.display = 'none'; });
+const closeLog = () => { $('logPanel').style.display = 'none'; };
+$('logClose').addEventListener('click', closeLog);
+// (listening before UI 2 and the Libreria: this Escape is the log's alone)
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('logPanel').style.display === 'flex') { e.stopImmediatePropagation(); closeLog(); } });
 $('logCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(fullLog()); $('logCopy').textContent = 'Copiato ✓'; } catch { $('logCopy').textContent = 'Seleziona il testo'; }
 });
 
 // ---------- wiring ----------
 
-function status(msg, action = '') { const el = $('status'); el.textContent = msg; el.dataset.action = action; }
+/** The status line. `say`: the same in plain words for UI 2's pill (pill.js), where `msg` holds an error's own text (the browser's or
+ * the GPU's, in English and different in every browser). */
+function status(msg, action = '', say = '') { const el = $('status'); el.dataset.action = action; el.dataset.say = say; el.textContent = msg; }
 
 const DUST_RESEED = 0.27;   // Rimescola with Polvere off turns it on at this amount (the default before v3.33)
 const AUTO_EV_MIN = -2, AUTO_EV_MAX = 2.5;   // Auto's exposure range, see autoSetup
@@ -1404,12 +1451,14 @@ DESK.addEventListener('change', desk);
 }
 $('newPhoto').addEventListener('click', () => $('pick').click());
 // UI 2's undo step once measured (it waits for a render in flight), and its Esposizione slider at the new value
-$('auto').addEventListener('click', () => runAuto().then(() => { ui2?.redraw(); ui2?.edited(); }).catch((e) => { log('auto error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e)); }));
+$('auto').addEventListener('click', () => edit(() => runAuto().then(() => ui2?.redraw())).catch((e) => { log('auto error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e), '', 'Auto non riuscito (tocca qui per il log)'); }));
 let engineBusy = 0;   // a stock / scanner switch in progress (switchEngine): an export or a turn waits for it
 // Azzera impostazioni (File): every slider to its zero / off position, whatever its default (Qualità JPEG, the switches, rotation
 // and the photo's Auto stay as they are).
 $('resetAll').addEventListener('click', () => {
-  for (const id of Object.keys(FORMAT)) $(id).value = 0;
+  for (const id of Object.keys(FORMAT)) if (id !== 'frame') $(id).value = 0;
+  // the Cornice's buttons and what is remembered of it follow its event (ui2.js); it was off here and back at the next start
+  if (+$('frame').value) { $('frame').value = 0; $('frame').dispatchEvent(new Event('input')); }
   if (photo) $('ev').value = photo.autoEv;   // the exposure is the phone's, grain and halation the film's
   for (const [id, v] of Object.entries(V4_FILM)) $(id).value = v;
   syncOutputs();
@@ -1429,10 +1478,22 @@ $('ui2toggle').addEventListener('click', () => { store.set('fcf_ui2', UI2 ? '0' 
  * stay equal to a Gold photo's (Libreria's "edited" mark compares them). */
 const UI2_SNAPSHOT = () => ({ v: Object.fromEntries(UI2_IDS().map((id) => [id, $(id).value])), tilt: $('tilt').value, ...cropUI.state(),
   ...(film !== FILM_DEFAULT ? { film } : {}), scanner, rot: photo?.rot ?? 0 });
-async function ui2Restore(st) {
+let restoring = null, restoreNext = null;   // the restore under way (a promise), the state asked for since
+/** One restore at a time, the last one asked for wins: two at once (fast undos while a render ran) each worked out their turn from a
+ * photo the other was still turning, and the wrong turn stayed. */
+function ui2Restore(st) {
+  restoreNext = st;
+  return restoring ??= (async () => {
+    try { while (restoreNext) { const s = restoreNext; restoreNext = null; await restoreState(s); } } finally { restoring = null; }
+  })();
+}
+async function restoreState(st) {
+  const p = photo;
+  while (rotBusy) await sleep(20);   // a turn on its way changes photo.rot
   // the 90° turn first (it turns the crop with it), then the crop as it was in that turn
   const q = photo ? (st.rot - photo.rot + 4) & 3 : 0;
   if (q) await rotate(q === 3 ? -1 : q);
+  if (photo !== p) return;   // another photo opened meanwhile: the state was the last one's
   for (const [id, v] of Object.entries(st.v)) {
     if (!$(id)) continue;   // a slider removed since the state was saved (5.2: the v3 light sliders, always 0 in v4)
     if (!MAT_IDS.includes(id)) { $(id).value = v; continue; }
@@ -1446,6 +1507,7 @@ async function ui2Restore(st) {
   const f = filmOf(st.film).id;
   const my = ++filmSeq;   // a tap's profile fetch still in flight (an undo right after it) does not land over the restored state
   const fOk = f === film || await loadFilm(f).then(() => true, (e) => { log(`film ${f}: ${e?.message || e}`); return false; });   // a failed fetch keeps the stock
+  if (photo !== p) return;
   // a newer restore or tap while the profile came: its stock is the one that stays (this state's scanner still applies)
   if (my !== filmSeq) { if (st.scanner !== scanner) await setScanner(st.scanner); return; }
   if ((fOk && f !== film) || st.scanner !== scanner) await switchEngine(() => { if (fOk) showFilm(f); showScanner(st.scanner); });
@@ -1464,17 +1526,16 @@ if (UI2) {
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepAbove changes with it
     cropGrid: (on) => cropUI.guide(on),
-    rotate: (q) => rotate(q),
-    exportFull: (ig, deliver) => exportFull(ig, deliver),
+    landed, exportFull, exportKey, photoName,
   });
   // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted photo follows it in Trasforma (next frame:
   // ui2.js updates --u2h from its own observer)
   new ResizeObserver(() => requestAnimationFrame(() => { if (cropUI.open() && viewport.isFitted()) fitToScreen(); })).observe($('u2'));
   lib = initLibrary({
     load: loadPhoto, adopt: adoptPhoto, current: () => photo, defaults: quietDefaults,
-    snapshot: UI2_SNAPSHOT, restore: (st) => ui2Restore(st), edited: () => ui2.edited(),
+    snapshot: () => ui2.settling() ?? UI2_SNAPSHOT(), restore: ui2Restore, edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
-    exportFull: (ig, deliver) => exportFull(ig, deliver), download, status,
+    exportFull, exporting: () => exporting, download, status,
     lookOf, quietly, prefetch,
   });
 }
@@ -1541,6 +1602,7 @@ addEventListener('pageshow', (e) => { if (e.persisted) checkUpdate(); });
 // A photo picked or dropped while the engine still downloads waits for it (loadPhoto): decoding before the boot took the
 // CPU path for a GPU device and left the GPU frame unset.
 let engineReady = false, bootError = '';
+const BOOT_SAY = 'La camera oscura non è partita — tocca qui per ricaricare';
 const booted = bootEngine().then(async (ok) => {
   // the remembered stock's profile before any photo (the default one comes with the boot); unreachable: back to the default
   if (film !== FILM_DEFAULT) await loadFilm(film).catch((e) => { log(`film ${film}: ${e?.message || e}`); showFilm(FILM_DEFAULT); });
@@ -1550,4 +1612,4 @@ const booted = bootEngine().then(async (ok) => {
   log(`engine ready, gpu=${gpu}${gpu ? ` · ${[ai?.vendor, ai?.architecture, ai?.device, ai?.description].filter(Boolean).join(' ') || '?'} · ${sf.gpu_info()}` : ''}`);
   gpuEvents.on = (m) => log(`webgpu ${m}`);   // logged when it happens, not only at the next render error
   status(gpu ? 'Pronto. Scegli una foto.' : 'WebGPU non disponibile: userò la CPU (lento).');
-}).catch((e) => { log('boot error: ' + (e?.stack || e)); bootError = 'Errore avvio: ' + (e?.message || e) + ' — tocca qui per ricaricare'; status(bootError, 'reload'); });
+}).catch((e) => { log('boot error: ' + (e?.stack || e)); bootError = 'Errore avvio: ' + (e?.message || e) + ' — tocca qui per ricaricare'; status(bootError, 'reload', BOOT_SAY); });
