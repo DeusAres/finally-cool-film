@@ -58,29 +58,31 @@ def invert(stock, scan, keys, char, lab):
         J = np.stack([(o[i + 1] - o[0]) / h for i in range(3)], -1); T = J.transpose(0, 2, 1)
         x = np.clip(x + np.clip(np.linalg.solve(T @ J + 0.05 * np.eye(3), T @ r[..., None])[..., 0], -0.5, 0.5), -7.4, 5.4)
     return best, E
-def samples(scene, scan, film):
-    """Lab of the same points on C200 and on film, from the scans alone: clipped, near the border or moved ones out."""
-    a, b = P.load(read(scene, REFST, scan)), P.load(read(scene, film, scan)); cc, bw = P.register(a, b)
+def samples(fa, fb, n=N_SAMPLES):
+    """Lab of the same points on two scans of a view (their files): clipped, near the border or moved ones out."""
+    a, b = P.load(fa), P.load(fb); cc, bw = P.register(a, b)
     v = cv2.erode((bw.min(2) >= 0).astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
     clip = (a.max(2) > 250) | (a.min(2) < 3) | (bw.max(2) > 250) | (bw.min(2) < 3); v &= ~cv2.dilate(clip.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)
     A, B = (enc2lab(cv2.GaussianBlur(np.clip(i, 0, 255), (0, 0), 4)[::5, ::5][v[::5, ::5]]) for i in (a, bw))
     o = np.array_split(np.argsort(A[:, 0]), 30); ok = np.abs(B[:, 0] - np.interp(A[:, 0], [np.median(A[i, 0]) for i in o], [np.median(B[i, 0]) for i in o])) < MOVED
-    i = np.random.default_rng(0).permutation(np.where(ok)[0])[:N_SAMPLES]; return A[i], B[i]
-def predict(src, dst, scan, chars, S, T, key):
-    """Per band / family: |median (ours - real) a* b*| of dst rendered on the scene read from src's scan S; T the real dst."""
-    x, E = invert(src, scan, chart_keys(src, scan, chars[src][scan]) + key, chars[src][scan], S); ok = E < 1.5; S, T, x = S[ok], T[ok], x[ok]
-    C = np.hypot(S[:, 1], S[:, 2]); ch = chars[dst][scan]; g = np.where((C < 12) & (T[:, 0] > 10) & (T[:, 0] < 92))[0]
-    d = prints(dst, scan, solve(lambda k: prints(dst, scan, k, ch, x[g]), np.full(3, -0.1), np.full(3, .02), T[g]), ch, x) - T
-    fam = ((np.degrees(np.arctan2(S[:, 2], S[:, 1])) + 30) % 360 // 60).astype(int)
-    m = [(C < 12) & (S[:, 0] >= a) & (S[:, 0] < b) for a, b in GREYS] + [(C > 15) & (fam == k) for k in range(6)]
-    return np.array([np.hypot(*np.median(d[i, 1:], 0)) if i.sum() >= MIN_BIN else np.nan for i in m])
+    i = np.random.default_rng(0).permutation(np.where(ok)[0])[:n]; return A[i], B[i]
+def bins(S):
+    """The points of each grey band (GREYS) and of each hue family (red, yellow, green, green-cyan, blue, magenta: 60 deg of Lab hue each)."""
+    C = np.hypot(S[:, 1], S[:, 2]); fam = ((np.degrees(np.arctan2(S[:, 2], S[:, 1])) + 30) % 360 // 60).astype(int)
+    return [(C < 12) & (S[:, 0] >= a) & (S[:, 0] < b) for a, b in GREYS] + [(C > 15) & (fam == k) for k in range(6)]
+def predict(src, dst, chars, S, T, key=0.0):
+    """Per band / family: |median (ours - real) a* b*| of dst rendered on the scene read from src's scan S; T the real dst. src, dst: (film, scanner)."""
+    cs, ch = (chars[s][m] for s, m in (src, dst)); x, E = invert(*src, chart_keys(*src, cs) + key, cs, S); ok = E < 1.5; S, T, x = S[ok], T[ok], x[ok]
+    C = np.hypot(S[:, 1], S[:, 2]); g = np.where((C < 12) & (T[:, 0] > 10) & (T[:, 0] < 92))[0]
+    d = prints(*dst, solve(lambda k: prints(*dst, k, ch, x[g]), np.full(3, -0.1), np.full(3, .02), T[g]), ch, x) - T
+    return np.array([np.hypot(*np.median(d[i, 1:], 0)) if i.sum() >= MIN_BIN else np.nan for i in bins(S)])
 def pairs(film, chars, key):
     D = np.full((2, 4, 2, 2, 2), np.nan)   # greys / hues, scene, scanner, way round, old / new
     for i, scene in enumerate(SCENES):
         for j, scan in enumerate(F.SCANS):
-            A, B = samples(scene, scan, film)
+            A, B = samples(read(scene, REFST, scan), read(scene, film, scan))
             for d, (s, t, S, T) in enumerate(((REFST, film, A, B), (film, REFST, B, A))):
-                v = np.array([predict(s, t, scan, c, S, T, key) for c in chars]); v[:, np.isnan(v).any(0)] = np.nan   # the bins both have
+                v = np.array([predict((s, scan), (t, scan), c, S, T, key) for c in chars]); v[:, np.isnan(v).any(0)] = np.nan   # the bins both have
                 for q, k in enumerate((slice(0, 5), slice(5, 11))):
                     if (~np.isnan(v[0, k])).any(): D[q, i, j, d] = np.nanmean(v[:, k], 1)
     for q, name in enumerate(('greys', 'hues')):
@@ -90,15 +92,19 @@ def pairs(film, chars, key):
 CORNERS = {('fujifilm_c200', 'Frontier'): ((111, 660), (711, 674), (104, 1066), (702, 1082)), ('fujifilm_xtra_400', 'Frontier'): ((135, 664), (728, 676), (128, 1068), (722, 1080)),
            ('fujifilm_pro_400h', 'Frontier'): ((118, 654), (718, 668), (112, 1060), (708, 1077)), ('fujifilm_c200', 'Noritsu'): ((124, 662), (723, 675), (117, 1066), (714, 1080)),
            ('fujifilm_xtra_400', 'Noritsu'): ((126, 664), (726, 678), (118, 1066), (720, 1080)), ('fujifilm_pro_400h', 'Noritsu'): ((124, 664), (726, 676), (118, 1066), (718, 1080))}
+SG_UV = np.array([(c / 13, r / 9) for c in range(14) for r in range(10)]).T   # the patches' place on it, 0..1
 SKY = ['B5', 'B6', 'C5', 'C7', 'G2', 'J4']   # the SG's sky-like blues: hue 215-275, L* 40-80, C* over 10
+def studio_patches(film, scan):
+    """The SG in a Fuji's Studio scan, encoded RGB (0-255), A1 A2 ... N10."""
+    im = cv2.imread(read('Studio', film, scan))[:, :, ::-1].astype(float); q = np.array(CORNERS[film, scan], float); u, v = SG_UV
+    p = (((1 - u) * (1 - v))[:, None] * q[0] + (u * (1 - v))[:, None] * q[1] + ((1 - u) * v)[:, None] * q[2] + (u * v)[:, None] * q[3]).round().astype(int)
+    return np.array([im[y - 8:y + 9, x - 8:x + 9].reshape(-1, 3).mean(0) for x, y in p])
 def studio(film, chars):
     names = [f'{c}{r}' for c in string.ascii_uppercase[:14] for r in range(1, 11)]; ref = np.array([REF[n] for n in names]); C = np.hypot(ref[:, 1], ref[:, 2])
-    u, v = np.array([(c / 13, r / 9) for c in range(14) for r in range(10)]).T; ev = stops(np.array([lab2lin(np.array(l, float)) for l in ref]).reshape(-1, 3))
+    u, v = SG_UV; ev = stops(np.array([lab2lin(np.array(l, float)) for l in ref]).reshape(-1, 3))
     U, V = 2 * u - 1, 2 * v - 1; sky = [names.index(n) for n in SKY]; hue = lambda l: np.degrees(np.arctan2(l[:, 2], l[:, 1])); D = []
     for scan in F.SCANS:
-        im = cv2.imread(read('Studio', film, scan))[:, :, ::-1].astype(float); q = np.array(CORNERS[film, scan], float)
-        p = (((1 - u) * (1 - v))[:, None] * q[0] + (u * (1 - v))[:, None] * q[1] + ((1 - u) * v)[:, None] * q[2] + (u * v)[:, None] * q[3]).round().astype(int)
-        rgb = np.array([im[y - 8:y + 9, x - 8:x + 9].reshape(-1, 3).mean(0) for x, y in p]); real = enc2lab(rgb); ok = (rgb.max(1) < 250) & (rgb.min(1) > 1.5)
+        rgb = studio_patches(film, scan); real = enc2lab(rgb); ok = (rgb.max(1) < 250) & (rgb.min(1) > 1.5)
         g = (C < 5) & (real[:, 0] > 15) & (real[:, 0] < 92) & ok; E = []
         for name, c in zip(('old', 'new'), chars):   # the keys and the lamp's field (as light.py's) on the greys, for each character
             f = lambda x, m=slice(None): prints(film, scan, x[:3], c[film][scan], (ev + (x[3] * V + x[4] * U + x[5] * V * V)[:, None])[m])

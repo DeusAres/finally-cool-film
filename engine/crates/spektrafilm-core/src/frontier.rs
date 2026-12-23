@@ -43,11 +43,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
-use spektrafilm_math::pchip3d::{PreparedPchip3d, pchip_interp, prepare_pchip_3d};
 use spektrafilm_math::pow_table::PowTable;
 use spektrafilm_math::spectral::N_WAVELENGTHS;
 
-use crate::params::{CHARACTER_TINT_EV, CHARACTER_TOE_EV, DeepColour, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams};
+use crate::params::{CHARACTER_TINT_EV, CHARACTER_TOE_EV, DeepColour, FilmCharacter, FrontierAutoParams, FrontierModelParams, FrontierParams, VividTurn};
 use crate::profile::Profile;
 
 /// Highlights key, as functions of the output level above mid grey (u: 0 = mid grey, 1 = white).
@@ -318,10 +317,9 @@ impl FrontierBase {
     pub fn raw_density_nodes(&self, data_min: [f64; 3], data_max: [f64; 3], n: usize) -> Arc<Vec<[f64; 3]>> {
         use std::hash::{Hash, Hasher};
         static CACHE: OnceLock<Mutex<HashMap<u64, Arc<Vec<[f64; 3]>>>>> = OnceLock::new();
-        // Bounded memory: an entry is n^3 * 24 bytes, 2.82 MB for the GPU grid (49^3 at lut_resolution 17), 0.12 MB for the CPU
-        // scan's 17^3 (built only by the CPU path). The app holds two band sets (the Frontier's sensor, the narrowband scan) of one
-        // film and one domain, each with one or two grids: 4 entries, at most ~11.3 MB; a fifth (another domain, film or lut
-        // resolution) starts over.
+        // Bounded memory: an entry is n^3 * 24 bytes, 2.82 MB (49^3 at lut_resolution 17). The app holds two band sets (the Frontier's
+        // sensor, the narrowband scan) of one film and one domain, and a second film's while it compares: 4 entries, at most
+        // ~11.3 MB; a fifth (another domain, film or lut resolution) starts over.
         const MAX_ENTRIES: usize = 4;
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let bits = |v: &[f64], h: &mut std::collections::hash_map::DefaultHasher| v.iter().for_each(|x| x.to_bits().hash(h));
@@ -508,19 +506,9 @@ impl FrontierBase {
     }
 
     /// Encoded positive at the `steps^3` nodes of the density box (r-major, 3 per node): `encode` from the cached sensor
-    /// densities of the nodes (`raw_density_nodes`), so a key step costs the setup map and the encode only.
-    pub fn node_table(&self, stage: &Stage, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Vec<f64> {
-        let raw = self.raw_density_nodes(data_min, data_max, steps);
-        let mut out = vec![0.0f64; steps * steps * steps * 3];
-        out.par_chunks_exact_mut(3).zip(raw.par_iter()).for_each(|(dst, r)| {
-            dst.copy_from_slice(&stage.encode(self.setup_density_of_raw(*r)));
-        });
-        out
-    }
-
-    /// `node_table` as f32, the GPU's table. Neighbouring nodes of equal density are encoded once: a black-and-white film's
-    /// are a few dozen different greys.
-    pub fn node_table_f32(&self, stage: &Stage, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Vec<f32> {
+    /// densities of the nodes (`raw_density_nodes`), so a key step costs the setup map and the encode only. Neighbouring nodes
+    /// of equal density are encoded once: a black-and-white film's are a few dozen different greys.
+    pub fn node_table(&self, stage: &Stage, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Vec<f32> {
         let raw = self.raw_density_nodes(data_min, data_max, steps);
         let mut out = vec![0.0f32; steps * steps * steps * 3];
         out.par_chunks_exact_mut(3 * steps).zip(raw.par_chunks_exact(steps)).for_each(|(row, raw)| {
@@ -575,7 +563,7 @@ impl FrontierBase {
             hue_shift: m.hue_shift,
             hue_light: m.hue_lightness.map(|g| g.max(0.0)),
             hue_sat: m.hue_saturation.map(|g| g.max(0.0)),
-            yellow_shift: m.yellow_hue_shift,
+            vivid_turn: m.vivid_turn,
             deep: m.deep_colour,
             whites: (keys.whites as f64).clamp(-1.0, 1.0),
             whites_x0: Gradation::solve(m.gradation_a, sh, m).knee_x() - WHITES_REACH,
@@ -883,8 +871,8 @@ pub struct Stage {
     hue_light: [f64; 6],
     /// Saturation gain per hue (see `FrontierModelParams::hue_saturation`).
     hue_sat: [f64; 6],
-    /// Rotation of the vivid yellows, degrees (see `FrontierModelParams::yellow_hue_shift`).
-    yellow_shift: f64,
+    /// A narrow band of vivid colours turned (see `FrontierModelParams::vivid_turn`).
+    vivid_turn: VividTurn,
     /// Dark colours (see `FrontierModelParams::deep_colour`).
     deep: DeepColour,
     /// Encoded slope of the gradation at mid grey (the film's mid-tone density -> level slope).
@@ -1102,7 +1090,7 @@ impl Stage {
             self.sat
         } * (1.0 + self.sat_warm * ww)
             * if self.hue_sat == [1.0; 6] { 1.0 } else { opp_hue(&lin).map_or(1.0, |h| knots(h, &self.hue_sat)) };
-        let lin = vivid_yellow(lin.map(|v| (l + sat * (v - l)).clamp(0.0, 1.0)), self.yellow_shift);
+        let lin = vivid_turn(lin.map(|v| (l + sat * (v - l)).clamp(0.0, 1.0)), &self.vivid_turn);
         let lin = deep_colour(lin, &self.deep);
         // Working space = sRGB primaries, whatever the output: only this last matrix
         // (and the sRGB transfer) knows the output space.
@@ -1140,22 +1128,20 @@ fn knots(h: f64, g: &[f64; 6]) -> f64 {
     if sw > 0.0 { sg / sw } else { 0.0 }
 }
 
-/// The band of `yellow_hue_shift`: opponent hue of its centre and half width, degrees (the chart's yellows, 76-103; its ambers at 45-62 and greens
-/// from 120 were right), and its relative chroma ramp (under it greys keep the stock's tint, and their grain). Fitted on six Kodaks' charts
-/// (eval/frontier_cp/README.md, "Vivid yellows, whites").
-const YELLOW_BAND: (f64, f64) = (87.4, 30.0);
-const YELLOW_CHROMA: (f64, f64) = (0.3, 0.7);
+/// Relative chroma ramp of `VividTurn`: under it greys keep the stock's tint, and their grain. Fitted on six Kodaks' charts for the Noritsu's
+/// yellows (eval/frontier_cp/README.md, "Vivid yellows, whites"); the Frontier's green-cyans want it too (wider ones moved pale greys by 1.4 dE00).
+const VIVID_CHROMA: (f64, f64) = (0.3, 0.7);
 
-/// Vivid yellows turned `deg` degrees towards green.
-fn vivid_yellow(lin: [f64; 3], deg: f64) -> [f64; 3] {
-    if deg == 0.0 {
+/// Vivid colours of one narrow hue band turned (`VividTurn`), luminance kept.
+fn vivid_turn(lin: [f64; 3], t: &VividTurn) -> [f64; 3] {
+    if t.shift == 0.0 {
         return lin;
     }
     let Some(h) = opp_hue(&lin) else { return lin };
-    let band = smooth(0.0, 1.0, 1.0 - (h - YELLOW_BAND.0).abs() / YELLOW_BAND.1);
+    let band = smooth(0.0, 1.0, 1.0 - (deg360(h - t.hue + 180.0) - 180.0).abs() / t.width);
     let l = LUMA[0] * lin[0] + LUMA[1] * lin[1] + LUMA[2] * lin[2];
-    let c = smooth(YELLOW_CHROMA.0, YELLOW_CHROMA.1, rel_chroma(&lin, l));
-    rotate_hue(&lin, l, deg * band * c).map(|v| v.clamp(0.0, 1.0))
+    let c = smooth(VIVID_CHROMA.0, VIVID_CHROMA.1, rel_chroma(&lin, l));
+    rotate_hue(&lin, l, t.shift * band * c).map(|v| v.clamp(0.0, 1.0))
 }
 
 /// Relative chroma ramp of `DeepColour::lightness`. Over the grain's own chroma in a dark grey (with `HUE_LIGHT_CHROMA` the Noritsu's grain came out 10 %
@@ -1355,29 +1341,17 @@ pub fn lut_node(data_min: [f64; 3], data_max: [f64; 3], n: usize, idx: usize) ->
 }
 
 
-/// Node values (r-major, 3 per node) of a scan LUT at an `n`^3 grid over its domain (`lut_node`).
-type NodeFn = Box<dyn Fn(usize) -> Vec<f64> + Send + Sync>;
-
 /// The baked scanner LUT: film density (cmy) -> encoded output (the Frontier's sRGB-encoded positive, or the
-/// narrowband scan's encoded band transmittance).
+/// narrowband scan's encoded band transmittance). One table, read the same way by the GPU (`scan_lut.wgsl`) and the CPU
+/// (`apply`): until 6.15 the CPU, so every fit of eval/, read a 17-node PCHIP surface of its own, about 1 dE00 off the app's
+/// (eval/frontier_cp/README.md).
 pub struct FrontierLut {
-    nodes: NodeFn,
-    /// The CPU scan's PCHIP surface over the `pchip_steps`^3 nodes (`cpu`), built on first use: the GPU path samples `table`
-    /// only, and building it on every bake cost the 17^3 node evaluation and the PCHIP slopes for nothing.
-    prepared: OnceLock<PreparedPchip3d>,
-    pchip_steps: usize,
-    /// The GPU table's nodes as f32 (r-major, 3 per node): what the GPU samples.
+    /// The nodes (r-major, 3 per node).
     table: Vec<f32>,
     steps: usize,
-    data_min: [f64; 3],
-    /// Domain -> CPU-grid coordinate (0..pchip_steps - 1) per axis.
-    inv: [f64; 3],
-}
-
-/// The CPU scan of a `FrontierLut`: its PCHIP surface, built.
-pub struct CpuScan<'a> {
-    lut: &'a FrontierLut,
-    prepared: &'a PreparedPchip3d,
+    data_min: [f32; 3],
+    /// Domain -> grid coordinate (0..steps - 1) per axis.
+    inv: [f32; 3],
 }
 
 impl FrontierLut {
@@ -1390,83 +1364,51 @@ impl FrontierLut {
         out_matrix: [[f64; 3]; 3],
     ) -> Self {
         let stage = base.stage(keys).with_output(out_matrix);
-        let base = base.clone();
-        let table = base.node_table_f32(&stage, data_min, data_max, Self::gpu_steps(steps));
-        Self::with_table(table, Box::new(move |n| base.node_table(&stage, data_min, data_max, n)), data_min, data_max, steps)
+        Self::from_grid(|n| base.node_table(&stage, data_min, data_max, n), data_min, data_max, steps)
     }
 
     /// A scan LUT of any density -> encoded-output function `f` (the narrowband scan), with the same
-    /// node layout, interpolation and GPU table density as the Frontier's.
-    pub fn from_fn(f: impl Fn([f64; 3]) -> [f64; 3] + Send + Sync + 'static, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
-        let nodes = move |n: usize| -> Vec<f64> {
-            let mut out = vec![0.0f64; n * n * n * 3];
+    /// node layout, interpolation and density as the Frontier's.
+    pub fn from_fn(f: impl Fn([f64; 3]) -> [f64; 3] + Sync, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
+        let nodes = |n: usize| -> Vec<f32> {
+            let mut out = vec![0.0f32; n * n * n * 3];
             out.par_chunks_exact_mut(3).enumerate().for_each(|(idx, dst)| {
-                dst.copy_from_slice(&f(lut_node(data_min, data_max, n, idx)));
+                dst.copy_from_slice(&f(lut_node(data_min, data_max, n, idx)).map(|v| v as f32));
             });
             out
         };
-        Self::from_grid(Box::new(nodes), data_min, data_max, steps)
+        Self::from_grid(nodes, data_min, data_max, steps)
     }
 
-    /// A scan LUT from its node values at any grid (`NodeFn`), for callers with per-node tables. The GPU table
-    /// (`3 * (steps - 1) + 1` nodes per axis) is evaluated now, the CPU scan's `steps`^3 on first use.
-    pub fn from_grid(nodes: NodeFn, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
-        let table = nodes(Self::gpu_steps(steps)).iter().map(|&v| v as f32).collect();
-        Self::with_table(table, nodes, data_min, data_max, steps)
-    }
-
-    /// Nodes per axis of the GPU table: three times the CPU surface's cell density (the 17-node surface itself is ~1.5/255 off the
-    /// direct evaluation in the toe).
-    fn gpu_steps(steps: usize) -> usize {
-        3 * (steps - 1) + 1
-    }
-
-    /// `table`: `nodes` at `gpu_steps`, as f32.
-    fn with_table(table: Vec<f32>, nodes: NodeFn, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
-        let step_inv = (steps - 1) as f64;
+    /// A scan LUT from its node values at an `n`^3 grid (`lut_node`), for callers with per-node tables. `steps`: the setting
+    /// `lut_resolution`; the table has three times its cells (at 17 nodes the toe was ~1.5/255 off the direct evaluation).
+    pub fn from_grid(nodes: impl Fn(usize) -> Vec<f32>, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Self {
+        let steps = 3 * (steps - 1) + 1;
         Self {
-            table,
-            nodes,
-            prepared: OnceLock::new(),
-            pchip_steps: steps,
-            steps: Self::gpu_steps(steps),
-            data_min,
-            inv: [0, 1, 2].map(|c| step_inv / (data_max[c] - data_min[c])),
+            table: nodes(steps),
+            steps,
+            data_min: data_min.map(|v| v as f32),
+            inv: [0, 1, 2].map(|c| ((steps - 1) as f64 / (data_max[c] - data_min[c])) as f32),
         }
     }
 
-    /// Node table, `steps` and domain for the GPU's trilinear scan pass
-    /// (`scan_lut.wgsl`, mirrored by [`trilinear_reference`]).
+    /// Node table, `steps` and domain for the GPU's scan pass.
     pub fn gpu_table(&self) -> (&[f32], u32, [f32; 3], [f32; 3]) {
-        let f = |a: [f64; 3]| [a[0] as f32, a[1] as f32, a[2] as f32];
-        let k = (self.steps - 1) as f64 / (self.pchip_steps - 1) as f64;
-        (&self.table, self.steps as u32, f(self.data_min), f([self.inv[0] * k, self.inv[1] * k, self.inv[2] * k]))
+        (&self.table, self.steps as u32, self.data_min, self.inv)
     }
 
-    /// The CPU scan, its PCHIP surface built on the first call. Take it once before a parallel loop, not per pixel: the build
-    /// runs rayon jobs, and a worker waiting on them may pick up another pixel job and re-enter the build.
-    pub fn cpu(&self) -> CpuScan<'_> {
-        let prepared = self.prepared.get_or_init(|| prepare_pchip_3d((self.nodes)(self.pchip_steps), self.pchip_steps));
-        CpuScan { lut: self, prepared }
-    }
-}
-
-impl CpuScan<'_> {
-    /// Encoded output for a film density.
+    /// Encoded output for a film density: the GPU's scan pass on the CPU.
     #[inline]
     pub fn apply(&self, cmy: [f64; 3]) -> [f64; 3] {
-        let l = self.lut;
-        let top = (l.pchip_steps - 1) as f64;
-        let q = |c: usize| ((cmy[c] - l.data_min[c]) * l.inv[c]).clamp(0.0, top);
-        pchip_interp(self.prepared, q(0), q(1), q(2))
+        trilinear(&self.table, self.steps, self.data_min, self.inv, cmy.map(|v| v as f32)).map(f64::from)
     }
 }
 
 /// The GPU scan pass in Rust: `scan_lut.wgsl` line for line (f32 trilinear in
-/// the node table, encoded output). Reference for the parity test.
-pub fn trilinear_reference(
+/// the node table, encoded output).
+fn trilinear(
     table: &[f32],
-    steps: u32,
+    steps: usize,
     data_min: [f32; 3],
     inv: [f32; 3],
     cmy: [f32; 3],
@@ -1476,11 +1418,11 @@ pub fn trilinear_reference(
     let mut t = [0f32; 3];
     for c in 0..3 {
         let p = ((cmy[c] - data_min[c]) * inv[c]).clamp(0.0, top);
-        i0[c] = (p.floor() as usize).min(steps as usize - 2);
+        i0[c] = (p.floor() as usize).min(steps - 2);
         t[c] = p - i0[c] as f32;
     }
     let node = |i: usize, j: usize, k: usize| {
-        let b = ((i * steps as usize + j) * steps as usize + k) * 3;
+        let b = ((i * steps + j) * steps + k) * 3;
         [table[b], table[b + 1], table[b + 2]]
     };
     let mix = |a: [f32; 3], b: [f32; 3], t: f32| [0, 1, 2].map(|c| a[c] * (1.0 - t) + b[c] * t);
@@ -2010,13 +1952,17 @@ mod tests {
     }
 
     #[test]
-    fn vivid_yellow_turns_only_yellows_and_never_folds_the_hues() {
+    fn vivid_turn_turns_only_its_band_and_never_folds_the_hues() {
         let at = |h: f64| super::rotate_hue(&[0.5, 0.2, 0.2], 0.0, h - 30.0).map(|v| v + 0.35);   // relative chroma ~0.7, opponent hue h
-        let turn = |h: f64| super::opp_hue(&super::vivid_yellow(at(h), 16.0)).unwrap() - super::opp_hue(&at(h)).unwrap();
-        assert!(turn(87.4) > 10.0 && turn(50.0).abs() < 1e-9 && turn(125.0).abs() < 1e-9, "{} {}", turn(87.4), turn(50.0));
-        let hues: Vec<f64> = (50..130).map(|h| h as f64 + turn(h as f64)).collect();
-        assert!(hues.windows(2).all(|w| w[1] > w[0]), "hue order kept: no reversed gradient");
-        assert_eq!(super::vivid_yellow([0.3, 0.29, 0.26], 16.0), [0.3, 0.29, 0.26], "a warm grey stays");
+        // the app's two (look.js): the Noritsu's yellows, the Frontier's green-cyans
+        for (hue, width, shift) in [(87.4, 30.0, 16.0), (177.5, 34.0, 13.0)] {
+            let t = super::VividTurn { hue, width, shift };
+            let turn = |h: f64| super::opp_hue(&super::vivid_turn(at(h), &t)).unwrap() - super::opp_hue(&at(h)).unwrap();
+            assert!(turn(hue) > 0.6 * shift && turn(hue - width).abs() < 1e-9 && turn(hue + width).abs() < 1e-9, "{}", turn(hue));
+            let hues: Vec<f64> = (0..90).map(|i| hue - 45.0 + i as f64).map(|h| h + turn(h)).collect();
+            assert!(hues.windows(2).all(|w| w[1] > w[0]), "hue order kept: no reversed gradient");
+            assert_eq!(super::vivid_turn([0.3, 0.29, 0.26], &t), [0.3, 0.29, 0.26], "a warm grey stays");
+        }
     }
 
     #[test]
@@ -2099,7 +2045,8 @@ mod tests {
     fn gpu_trilinear_matches_direct_evaluation() {
         let Some(p) = pipeline() else { return };
         let fr = p.frontier().unwrap();
-        let (table, steps, dmin, inv) = fr.lut().gpu_table();
+        let lut = fr.lut();
+        let (_, steps, dmin, inv) = lut.gpu_table();
         let stage = fr.base.stage(&p.params.scanner.frontier);
         let (mut seed, mut max_err, mut n_over) = (12345u64, 0f64, 0u32);
         let mut rnd = || {
@@ -2107,14 +2054,9 @@ mod tests {
             (seed >> 11) as f64 / (1u64 << 53) as f64
         };
         for _ in 0..20000 {
-            let mut cmy = [0f32; 3];
-            for c in 0..3 {
-                let extent = (steps - 1) as f32 / inv[c];
-                cmy[c] = dmin[c] + extent * rnd() as f32;
-            }
-            let got = super::trilinear_reference(table, steps, dmin, inv, cmy);
-            let want = fr.base.encode([cmy[0] as f64, cmy[1] as f64, cmy[2] as f64], &stage);
-            let err = (0..3).map(|c| (got[c] as f64 - want[c]).abs()).fold(0.0, f64::max);
+            let cmy = [0, 1, 2].map(|c| (dmin[c] + (steps - 1) as f32 / inv[c] * rnd() as f32) as f64);
+            let (got, want) = (lut.apply(cmy), fr.base.encode(cmy, &stage));
+            let err = (0..3).map(|c| (got[c] - want[c]).abs()).fold(0.0, f64::max);
             max_err = max_err.max(err);
             n_over += (err > 1.0 / 255.0) as u32;
         }
@@ -2205,7 +2147,6 @@ mod tests {
         let Some(p) = pipeline() else { return };
         let (dmin, dmax) = crate::stages::scanning::scanner_lut_bounds(&p.film, &p.params);
         let steps = p.params.settings.lut_resolution as usize;
-        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         // the calibrated model (film-type LUT) and the structural one (linear setup), zero keys and every key moved
         for model in [crate::params::FrontierModelParams::default(), p.params.scanner.frontier.model.clone()] {
             for moved in [false, true] {
@@ -2223,12 +2164,6 @@ mod tests {
                 let gs = 3 * (steps - 1) + 1;
                 let want: Vec<f32> = node_table_uncached(&fr.base, &stage, dmin, dmax, gs).iter().map(|&v| v as f32).collect();
                 assert!(lut.gpu_table().0.iter().zip(&want).all(|(a, b)| a.to_bits() == b.to_bits()), "GPU table differs");
-                let got = lut.cpu().prepared;
-                let want = spektrafilm_math::pchip3d::prepare_pchip_3d(node_table_uncached(&fr.base, &stage, dmin, dmax, steps), steps);
-                for (a, b) in [(&got.lut, &want.lut), (&got.slope_x, &want.slope_x), (&got.slope_y, &want.slope_y), (&got.slope_z, &want.slope_z)] {
-                    assert_eq!(bits(a), bits(b), "CPU PCHIP surface differs");
-                }
-                assert_eq!((bits(&got.cell_min), bits(&got.cell_max)), (bits(&want.cell_min), bits(&want.cell_max)));
             }
         }
         // the narrowband setup scan reads the same cached densities: `raw_density` (a powf per wavelength) to rounding, with its

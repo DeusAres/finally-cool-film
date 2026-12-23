@@ -344,3 +344,46 @@ Each Fuji fitted on its own charts, then judged on scenes no fit had used. Taken
 - **Against it**: Richard Photo Lab's pairs (Pro 400H - Portra 400, Frontier; V4.md) go from 4.84 / 3.43 to 5.77 / 3.99 (rms greys a* b* / hue families): another lab, and against our Portra 400.
 - **A level the chart cannot see**: a tint common to every level is the operator's keys', so fit_abs.py keeps the old mean of the tints at -1.5 / 0 / +1.5 EV.
 - **Tried and left.** `setup_toe_slope` R 1.3 / 1.6 for the Fujis (greys at +1 EV 2.73 -> 3.52 / 4.08), B 1.3 (worse); the Frontier's `cool_neutral_warm` 0.5 / 0 (under 0.15).
+
+## The machines' own errors
+machines.py: every SG patch of the nine films at -1 / 0 / +1 EV on both machines, what is wrong alike on the stocks (the machine) and what is not. Four corrections tried under a
+rule written before the fits: **the Frontier's green-cyans taken (6.16)**, three left.
+- **How much is the machine's.** Weighted Lab error of the colours on the six Kodaks (rms), Frontier / Noritsu: all 4.01 / 4.11, alike on the 18 frames 2.71 / 3.08, the stock's 1.80 / 1.95, the single frame's
+  2.35 / 1.91.
+- **The map** (`machines.py map`; ours - real, the Kodaks' mean, then the Fujis'; X-Tra -1 EV Noritsu left out):
+
+  | colours | Frontier | Noritsu | whose |
+  |---|---|---|---|
+  | green-cyans C9 D9 F9 J2 | hue -12 -13 -8 -10 (Fujis -20 -23 -12 -10) | -3 +1 0 +1 | the Frontier |
+  | dark cyans E9 B7 | hue -28 -22 (-42 -56) | +2 +16 | the Frontier, mostly `green_hue_shift` |
+  | vivid reds M4 G4 L3 M5 | L* +2.4..+3.3 (+6..+7); -1 / 0 / +1 EV 0 / +4 / +6 | -2.4..+1.2 | follows the exposure |
+  | light blues C5 C7 B5 | hue -7 -9 +4 (-10 -8 +5) | -17 -18 -13 (-10 -5 -6) | partly the Noritsu; C5 C7 against B5 is off on both |
+  | pale warm colours, skin | C* -4..+3 | C* +5..+8 (Fujis -3..+3, their vivid ones -12..-19) | the Noritsu, that session |
+  | browns E2 I7 I8 | hue -7 -7 -9 (0) | -4 -3 -6 (0) | the Kodaks |
+  | pinks L4 L5 | L* -4 (0) | -3 -4 (-3) | the Kodaks |
+
+- **The rule.** One op per error, on a band of opponent hue and relative chroma, fitted at 0 EV on Gold / Portra 400 / Ultramax and on the other three, each half tested on the rest, at -1 / +1 EV and on the Fujis:
+  all colours better, the target patches by 0.5, no other patch worse by 0.5, skin (0.03) and greys (no patch over 0.2) still, the films as far apart. One retry at half strength. Then Studio's SG and photos.
+- **Tried** (dE00 all colours on the six at 0 EV; `machines.py fit`, bands fitted):
+
+  | op | `fit` | at 0 EV | why not |
+  |---|---|---|---|
+  | Frontier green-cyans, +13 deg at 177.5 +- 34 | Frontier 172 shift 0.3,0.7 | 3.69 -> 3.63 | taken, below |
+  | Frontier vivid reds, light x 0.85 | Frontier 34 light 1,2.6 | 3.69 -> 3.59 | -1 EV 3.94 -> 4.06, half 3.97: right there without it |
+  | Noritsu light blues, +7 deg at 227 | Noritsu 228 shift 0.3,0.7 | 3.58 -> 3.54 | C6 +0.6..+1.2, Fujis up to +0.13; half: C6 +0.56 on one half |
+  | Noritsu pale warm colours, saturation x 0.78 | Noritsu 48 sat 0.3,0.7,0.8,1.4 | 3.58 -> 3.45 | Fujis' skin at -1 EV 4.08 -> 4.55, greys 1.3, the films closer (Kodaks +1 EV 3.80 -> 3.73, real 4.55) |
+
+- **The green-cyan turn (taken, 6.16; look.js `vivid_turn`).** First left out: single dark greys moved by up to 0.63. That was the eval's own 17-node table, which mixed them with the dark colours the turn moves; read through the
+  app's table ("The LUT" below) the same turn, same rule, same keys moves no grey by more than 0.08 (up to 0.33 on one frame of 27 when the keys are searched again: the search). C9 D9 F9 H9 at 0 EV 4.54 / 4.39 -> 3.68 / 3.30 (the two
+  halves), -1 / +1 EV 4.64 / 4.73 -> 3.27 / 3.22, Fujis 7.0-7.7 -> 5.1-5.3; all colours -0.05..-0.13 in every group, no other patch worse by more than 0.12, skin and the films' distance still. On what no fit had seen: Studio's SG
+  -1.46 +- 0.27 on the patches it moves, better on 9 films of 9; 52 scene pairs, green-cyans -0.23 +- 0.28, greens -0.08 +- 0.05, the rest within 0.01. Such colours are rare: most photos do not change.
+- **Dark cyans.** `green_hue_shift` 20 (v3's, by eye, for woods) turns dull dark greens whole and fades out only at opponent hue 165-195. Ending at 130-160: E9 / B7 4.15 -> 3.64 / 5.37 -> 4.76, all colours
+  -0.01, F4 and I9 +0.2..+0.4; the two halves pick different ends. Left.
+- **Vivid reds.** From -1 to +1 EV the real Frontier prints M4 5 L* darker against the same greys (49 / 46 / 44; Noritsu 57 / 56 / 55), ours stays (49 / 50 / 50). A scanner's constant cannot follow it: the film's layers
+  or the lab's per-frame handling. Open.
+- **The LUT: the eval now reads the app's.** The app's GPU reads a 49-node table trilinearly; the CPU scan, so every fit in eval/ until 6.15, read a 17-node PCHIP surface of its own, up to 0.9 dE00 off it on the
+  colours and 1.3 on the greys (at most 5.8). One table and one reading now (engine `FrontierLut::apply`). The nine films measured again at -1 / 0 / +1 EV: colours of the six Kodaks 3.74 / 3.65 -> 3.76 / 3.72 on the
+  Frontier at 0 EV, 3.59 / 3.57 -> 3.53 / 3.59 on the Noritsu, no film more than 0.13 worse or better except Pro 400H on the Noritsu, 3.48 -> 3.72: the fits stand. The key search of `dark.py` also stopped
+  after three steps, 14 L* short on Portra 160's Noritsu frame at 0 EV under the new table; it now runs until the greys stop improving. The figures above this line are the old reading's.
+- **Open: 6.10's Noritsu yellows.** On Studio's SG, which 6.10 did not have, its `vivid_turn` (16 deg on the yellows) is not confirmed: without it the colours are 0.15-0.24 better on four Kodaks, equal on Portra 160, 0.14 worse on Ektar, 0.18-0.28 worse on
+  the three Fujis (yellows alone without it: +0.09 +- 0.46). Left as it is.

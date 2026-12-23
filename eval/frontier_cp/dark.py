@@ -29,11 +29,11 @@ def frame(stock, scan, ev, over, ch=None):
     """(ours, real) Lab of the patches, ours with the keys that match the real greys (L* 15-92: neither end clips); ch: films.js's."""
     real = F.real_lab(CHARTS[stock], scan, ev); render = keyed(stock, scan, ev, ch or character(stock, scan), 'dark', over)
     grey = F.NEUT & (real[:, 0] > 15) & (real[:, 0] < 92)
-    k = np.zeros(4); lab = render(k)
-    for _ in range(3):
+    k = np.zeros(4); lab = render(k); off = lambda lab: np.abs((lab - real)[grey]).mean()
+    for _ in range(8):   # a dense frame (Portra 160 on the Noritsu: density 2.7) takes 5 of the 0.6 steps; three left it 14 L* dark
         J = np.stack([(render(k + h) - lab)[grey].ravel() / STEP for h in np.eye(4) * STEP], 1)
-        d = np.clip(np.linalg.lstsq(J, (real - lab)[grey].ravel(), rcond=None)[0], -0.6, 0.6); k = k + d; lab = render(k)
-        if np.abs(d).max() < 0.01: break
+        d = np.clip(np.linalg.lstsq(J, (real - lab)[grey].ravel(), rcond=None)[0], -0.6, 0.6); k = k + d; was, lab = lab, render(k)
+        if np.abs(d).max() < 0.01 or (np.abs(d).max() < 0.5 and off(lab) > 0.99 * off(was)): break   # the four keys can trade among themselves for nothing
     return lab, real
 if __name__ == '__main__':
     scan = sys.argv[1]; evs = (sys.argv[2] if len(sys.argv) > 2 else '0EV').split(','); over = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
