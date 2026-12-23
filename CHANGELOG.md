@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.15**: **Più leggera e più pronta, foto identiche.**
+  - **Memoria**: il motore occupa 21 MB invece di 54; modifiche ed esportazioni ripetute riusano quasi tutto quello che prima ricreavano ogni volta (quasi 900 oggetti
+    sulla scheda video alla prima esportazione, ora 8).
+  - **Prima foto** più veloce: nelle prove da 1,1 a 0,7 secondi. I calcoli dello scanner durano circa il 40 % in meno.
+  - Da provare su iPhone: è un altro passo contro la chiusura improvvisa della pagina, non ancora confermata come risolta.
 - **v6.14**: **Interfaccia nuova.**
   - **Prima schermata**: scegli il rullino, poi la foto. **Telefono in orizzontale**: foto e comandi affiancati (prima il pannello la copriva).
   - **Cursori** più precisi: −, + e Azzera sempre nello stesso posto, *Cosa fa* spiega il controllo, il pannello si fa da parte mentre trascini.
