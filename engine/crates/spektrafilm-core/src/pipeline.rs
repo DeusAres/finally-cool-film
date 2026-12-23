@@ -93,6 +93,7 @@ fn apply_film_specific_params(film: &Profile, params: &mut RuntimeParams) {
         g.agx_particle_scale = [g.agx_particle_scale[0]; 3];
         g.density_min = [g.density_min[0]; 3];
         g.uniformity = [g.uniformity[0]; 3];
+        g.scan_noise_chroma = 0.0; // the scanner reads one image: its noise is grey too
         let h = &mut params.film_render.halation;
         h.halation_strength = [h.halation_strength[0]; 3];
         h.scatter_core_um = [h.scatter_core_um[0]; 3];

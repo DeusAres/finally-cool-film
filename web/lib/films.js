@@ -5,6 +5,8 @@
 // Left out: the slides (Ektachrome, Kodachrome, Velvia, Provia: a positive is not inverted, the scanners here read negatives),
 // the cine stocks (Vision3, Vericolor: not what a Frontier / Noritsu lab scans) and Portra 800's push profiles (a development
 // choice, not a stock).
+// Not from there (6.5, eval/newfilms/README.md): the black-and-white stocks and Phoenix 200, built from their makers' data sheets, and
+// Sun-kissed, which has none and borrows Gold's profile (`profile`).
 // What follows each stock from its profile alone (the engine reads it): spectral sensitivities, density curves, dyes, mask,
 // halation (the profile's antihalation, engine pipeline.rs antihalation_scale), the DIR couplers (spektrafilm's negative set),
 // the grain's density range, and the scanners' film-type setup (Frontier / Noritsu / Nessuno fit their grey axis on the
@@ -14,7 +16,7 @@
 // after the setup, so every scanner adds its own look on top of the stock's, as a real lab does. The scanners' and the lab's
 // fits (look.js) are Gold's (its character is the reference, none); the fits of Gold's own profile (V4_STOCK) stay Gold's,
 // and the grain is brought to Gold's (`grain`, below).
-import { V4_STOCK } from './look.js';
+import { V4_DIR, V4_STOCK } from './look.js';
 
 export const FILM_DEFAULT = 'kodak_gold_200';
 // id: the profile's name (web/data/profiles/<id>.json); name: its info.name (export metadata; here too: a profile is fetched
@@ -27,16 +29,21 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // Portra 400 1.35 / 1.32, Portra 800 1.26 / 1.24, Ektar 1.32 / 1.23, C200 1.44 / 1.43, X-Tra 1.53 / 1.55, Pro 400H 1.25 /
 // 1.24; grain = 1 / that. Per-stock graininess is not modelled: Kodak's Print Grain Index (Portra 400 37, Ultramax 400 46 on
 // their datasheets; the others only from secondary sources, in conflict; Fuji publishes another measure) is not enough for it.
+// The black-and-white stocks instead carry their own graininess (6.5): the real one against Gold's on the Color Precision charts, the same on
+// both scanners within ~15 % (L* std at 23 um: T-Max 100 1.15, T-Max 400 1.6, Tri-X 2.0, FP4 2.0, HP5 2.65, Delta 3200 4.15), over the engine's.
+// Phoenix ~1.7x Gold's (the smoothest areas of 14 real scans: a rough measure), Sun-kissed 1.25x (its chart against Kodacolor 100's).
+// interimage: the share of Gold's interimage effect the film has (none given: 1).
 // iso: the box speed (ISO, as each stock is named), what a film camera's meter is set to: app.js cameraEv.
 // character: the stock's own rendering as real lab scans show it, relative to Gold 200 (engine FilmCharacter: contrast and
 // shadow contrast about mid grey, an interimage matrix on the colour, the grey tint by level), applied where the scanners'
 // film-type channel is, so no scanner (Frontier, Noritsu, Nessuno) neutralises it; Gold's is none (the scanners' fits are on
-// it). The lab's AutoSetup and Nessuno's inversion take out the light's cast only, never this tint (6.2: frontier.rs auto_setup,
+// it); none either on the black-and-white stocks (nothing to tint, their sheets' contrast matches the real scans). The lab's AutoSetup and Nessuno's inversion take out the light's cast only, never this tint (6.2: frontier.rs auto_setup,
 // invert.js), so the same values hold on every scanner. Fitted (6.2, eval/V4.md "Stock character") through the app's chain on real
 // scans: the Kodaks against Gold on the Color Precision chart frames (the same negatives on a Frontier and a Noritsu, -1 / 0 / +1
 // EV), C200 against Gold on Emulsive's 16 pairs (Noritsu HS-1800), Pro 400H and X-Tra against C200 on Color Precision's Fujifilm
 // chart session (same two scanners and exposures). The tints of the negative (all) and of the labs on the Fuji stocks are fitted on
-// photos instead, to the same real differences from Gold (6.4, eval/xtra/README.md). Values: FILM_CHARACTER below.
+// photos instead, to the same real differences from Gold (6.4, eval/xtra/README.md); since 6.5 each lab has its own on the Kodaks
+// and Pro 400H (on C200 and X-Tra both keep 6.4's: their targets are estimates, the fit gained 0.1-0.3). Values: FILM_CHARACTER below.
 export const FILMS = [
   { id: 'kodak_gold_200', name: 'Kodak Gold 200', short: 'Gold 200', tag: 'gold200', grain: 1, iso: 200 },
   { id: 'kodak_ultramax_400', name: 'Kodak Ultramax 400', short: 'Ultramax 400', tag: 'ultramax400', grain: 0.82, iso: 400 },
@@ -47,6 +54,14 @@ export const FILMS = [
   { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: 0.7, iso: 200 },
   { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: 0.65, iso: 400 },
   { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: 0.8, iso: 400 },
+  { id: 'harman_phoenix_200', name: 'Harman Phoenix 200', short: 'Phoenix 200', tag: 'phoenix200', grain: 2, iso: 200, interimage: 0 },
+  { id: 'lomochrome_92_sunkissed', name: "LomoChrome Color '92 Sun-kissed", short: 'Sun-kissed', tag: 'sunkissed', grain: 1.25, iso: 400, profile: 'kodak_gold_200' },
+  { id: 'kodak_trix_400', name: 'Kodak Tri-X 400', short: 'Tri-X 400', tag: 'trix400', grain: 0.7, iso: 400 },
+  { id: 'kodak_tmax_100', name: 'Kodak T-Max 100', short: 'T-Max 100', tag: 'tmax100', grain: 0.39, iso: 100 },
+  { id: 'kodak_tmax_400', name: 'Kodak T-Max 400', short: 'T-Max 400', tag: 'tmax400', grain: 0.49, iso: 400 },
+  { id: 'ilford_hp5', name: 'Ilford HP5 Plus', short: 'HP5 Plus', tag: 'hp5', grain: 0.85, iso: 400 },
+  { id: 'ilford_fp4', name: 'Ilford FP4 Plus', short: 'FP4 Plus', tag: 'fp4', grain: 0.99, iso: 125 },
+  { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: 1.61, iso: 3200 },
 ];
 const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
 // The fitted characters (engine FilmCharacter fields; density units). Written from eval/character
@@ -54,45 +69,63 @@ const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
 const FILM_CHARACTER = {
   kodak_ultramax_400: { contrast: 0.278, shadow_contrast: 0.248, matrix: [[-0.021, 0.002, 0.019], [0.011, -0.031, 0.02], [-0.031, 0.156, -0.125]],
     tint_r: [0.005, 0.005, -0.029, -0.038, -0.003], tint_b: [0.04, 0.04, 0.058, 0.05, -0.031],
-    lab: { tint_r: [0.029, 0.029, 0.016, 0.005, -0.03], tint_b: [0.028, 0.028, -0.019, -0.056, 0.025] } },
+    lab: { frontier: { tint_r: [0.01, 0.01, 0.014, -0.008, -0.071], tint_b: [-0.014, -0.014, -0.033, -0.038, 0.011] },
+      noritsu: { tint_r: [0.049, 0.049, 0.016, -0.003, -0.068], tint_b: [0.043, 0.043, -0.013, -0.013, 0.014] } } },
   kodak_portra_160: { contrast: -0.005, shadow_contrast: -0.039, matrix: [[0.152, -0.276, 0.124], [-0.133, 0.124, 0.009], [-0.063, 0.108, -0.046]],
     tint_r: [-0.034, -0.034, -0.045, -0.032, 0.023], tint_b: [0.024, 0.024, 0.053, 0.038, -0.012],
-    lab: { tint_r: [-0.037, -0.037, 0.026, 0.025, -0.03], tint_b: [0.015, 0.015, -0.015, -0.03, 0.02] } },
+    lab: { frontier: { tint_r: [-0.024, -0.024, 0.016, 0.014, -0.016], tint_b: [0.033, 0.033, -0.018, -0.02, 0.001] },
+      noritsu: { tint_r: [-0.037, -0.037, -0.002, 0.015, -0.029], tint_b: [-0.009, -0.009, -0.004, 0.002, 0.023] } } },
   kodak_portra_400: { contrast: -0.06, shadow_contrast: 0.032, matrix: [[0.09, -0.15, 0.06], [-0.089, 0.079, 0.01], [-0.064, 0.156, -0.092]],
     tint_r: [-0.023, -0.023, -0.028, -0.021, 0.014], tint_b: [0.012, 0.012, 0.03, 0.024, -0.007],
-    lab: { tint_r: [-0.026, -0.026, 0.018, 0.01, -0.025], tint_b: [0.013, 0.013, -0.008, -0.02, 0.011] } },
+    lab: { frontier: { tint_r: [-0.005, -0.005, 0.014, 0.007, -0.021], tint_b: [0.019, 0.019, -0.01, -0.012, 0.005] },
+      noritsu: { tint_r: [-0.02, -0.02, 0.009, 0.009, -0.026], tint_b: [-0.006, -0.006, -0.001, -0.002, 0.006] } } },
   kodak_portra_800: { contrast: -0.012, shadow_contrast: 0.008, matrix: [[0.152, -0.168, 0.016], [-0.116, 0.11, 0.006], [-0.091, 0.206, -0.115]],
     tint_r: [-0.034, -0.034, -0.05, -0.028, 0.027], tint_b: [0.031, 0.031, 0.016, 0.005, -0.013],
-    lab: { tint_r: [-0.017, -0.017, 0.003, 0.023, -0.032], tint_b: [0.036, 0.036, -0.024, -0.013, 0.005] } },
+    lab: { frontier: { tint_r: [-0.021, -0.021, 0.011, 0.009, -0.022], tint_b: [0.024, 0.024, -0.017, -0.017, -0.004] },
+      noritsu: { tint_r: [-0.022, -0.022, 0.006, 0.01, -0.015], tint_b: [0.03, 0.03, 0.008, 0.005, -0.008] } } },
   kodak_ektar_100: { contrast: 0.041, shadow_contrast: 0.051, matrix: [[0.221, -0.294, 0.073], [-0.049, 0.061, -0.012], [-0.064, 0.222, -0.158]],
     tint_r: [-0.06, -0.06, -0.063, -0.043, 0.03], tint_b: [0.046, 0.046, 0.057, 0.033, -0.023],
-    lab: { tint_r: [-0.039, -0.039, 0.045, 0.028, -0.045], tint_b: [0.024, 0.024, -0.031, -0.046, 0.01] } },
+    lab: { frontier: { tint_r: [-0.018, -0.018, 0.045, 0.03, -0.068], tint_b: [-0.003, -0.003, -0.067, -0.058, -0.053] },
+      noritsu: { tint_r: [-0.055, -0.055, 0.01, 0.012, -0.081], tint_b: [0.046, 0.046, 0.023, 0.015, -0.025] } } },
   fujifilm_c200: { contrast: -0.114, shadow_contrast: -0.092, matrix: [[0.091, -0.157, 0.067], [-0.003, -0.034, 0.036], [0.046, -0.086, 0.041]],
     tint_r: [-0.005, -0.005, 0.003, 0.012, 0.012], tint_b: [-0.011, -0.011, -0.002, -0.002, -0.002],
-    lab: { tint_r: [-0.009, -0.009, 0.011, 0.013, 0.013], tint_b: [-0.021, -0.021, 0.003, -0.001, -0.001] } },
+    lab: { frontier: { tint_r: [-0.009, -0.009, 0.011, 0.013, 0.013], tint_b: [-0.021, -0.021, 0.003, -0.001, -0.001] },
+      noritsu: { tint_r: [-0.009, -0.009, 0.011, 0.013, 0.013], tint_b: [-0.021, -0.021, 0.003, -0.001, -0.001] } } },
   fujifilm_xtra_400: { contrast: -0.192, shadow_contrast: -0.031, matrix: [[0.179, -0.263, 0.084], [-0.047, -0.02, 0.067], [0.031, -0.102, 0.071]],
     tint_r: [-0.005, -0.009, 0.008, 0.014, 0.014], tint_b: [-0.005, -0.005, -0.005, -0.01, -0.01],
-    lab: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] } },
+    lab: { frontier: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] },
+      noritsu: { tint_r: [-0.035, -0.013, 0.007, 0.017, 0.017], tint_b: [-0.149, -0.034, 0.018, 0.018, 0.018] } } },
   fujifilm_pro_400h: { contrast: -0.14, shadow_contrast: -0.057, matrix: [[0.127, -0.183, 0.056], [-0.032, 0.036, -0.004], [0.021, -0.127, 0.106]],
     tint_r: [-0.011, -0.011, -0.011, 0.001, 0.001], tint_b: [-0.018, -0.018, 0.016, 0.02, 0.02],
-    lab: { tint_r: [-0.012, -0.012, -0.011, 0.005, 0.005], tint_b: [-0.024, -0.024, 0.003, -0.005, -0.005] } },
+    lab: { frontier: { tint_r: [0.001, 0.001, 0.013, 0.027, 0.068], tint_b: [-0.028, -0.028, -0.016, -0.017, 0.039] },
+      noritsu: { tint_r: [-0.031, -0.031, -0.038, -0.008, 0.068], tint_b: [-0.025, -0.025, 0.015, 0.025, 0.048] } } },
+  // Sun-kissed (6.5, on Gold's profile: no data sheet exists): Adam Insights' chart (a screen with the primaries) on it against the
+  // same on Kodacolor 100, taken as Gold's equal (unverified), and natural colours kept at Gold's hue, duller; eval/newfilms/README.md.
+  // Phoenix: nothing on the negative; in the labs the softer gradation Harman's own scanner settings ask for (SP-3000 gamma
+  // -4 / -2 / 0): the size is ours, toward 14 real scans' burnt whites (0-9 % over L* 97; 21-25 % without).
+  harman_phoenix_200: { lab: { frontier: { contrast: -0.25 }, noritsu: { contrast: -0.25 } } },
+  lomochrome_92_sunkissed: { matrix: [[-0.373, 0.364, 0.009], [-0.054, 0.081, -0.027], [-0.125, 0.639, -0.514]] },
 };
 
 /** The stock `id` names, or the default one for an unknown / missing id (an old setting, a removed stock). */
 export const filmOf = (id) => BY_ID.get(id) ?? BY_ID.get(FILM_DEFAULT);
-/** The stock's character (engine film_render.character; {} = none, Gold 200). `lab`: read by a lab scanner (Frontier, Noritsu), which
- * adds a tint of its own on that stock (`lab`, density, same knots) to the one the negative has. Apart since 6.3 (X-Tra) / 6.4 (all): fitted
- * through the labs' curves, which compress the shadows, one tint came out 1.5-5x too strong on Nessuno. A real camera-scanned Superia
- * negative is neutral within ~0.02 density in the shadows once its base is out; the labs' scans are not (eval/xtra/README.md). */
-export const filmCharacter = (id, lab = true) => {
-  const { lab: add, ...character } = FILM_CHARACTER[filmOf(id).id] ?? {};
-  if (!lab || !add) return character;
-  const sum = (k) => character[k].map((v, i) => v + add[k][i]);
-  return { ...character, tint_r: sum('tint_r'), tint_b: sum('tint_b') };
+/** The stock's character (engine film_render.character; {} = none, Gold 200) as `scanner` reads it: the negative's own ('none'), to which
+ * each lab scanner adds its part on that stock (`lab`, added field by field). Apart since 6.3 (X-Tra) / 6.4 (all): fitted through the labs'
+ * curves, which compress the shadows, one tint came out 1.5-5x too strong on Nessuno. A real camera-scanned Superia negative is neutral
+ * within ~0.02 density in the shadows once its base is out; the labs' scans are not (eval/xtra/README.md). One per machine since 6.5: a
+ * Frontier and a Noritsu have a channel per film of their own, and on the same negatives they differ by up to 12 b*. */
+export const filmCharacter = (id, scanner) => {
+  const { lab, ...character } = FILM_CHARACTER[filmOf(id).id] ?? {};
+  const plus = (a, b) => (Array.isArray(b) ? b.map((v, i) => v + (a?.[i] ?? 0)) : b + (a ?? 0));
+  return { ...character, ...Object.fromEntries(Object.entries(lab?.[scanner] ?? {}).map(([k, v]) => [k, plus(character[k], v)])) };
 };
+/** The DIR couplers of stock `id`: Gold's fitted ones (look.js V4_DIR), scaled between the layers by its `interimage` (none on Phoenix). */
+export const filmDir = (id) => ({ ...V4_DIR, inhibition_interlayer: V4_DIR.inhibition_interlayer * (filmOf(id).interimage ?? 1) });
+/** The engine profile of stock `id`: its own, or the one it borrows (`profile`: a film without a data sheet). */
+export const profileOf = (id) => filmOf(id).profile ?? filmOf(id).id;
 /** The profile's data file, as the engine looks it up (spektrafilm-wasm register_file). */
-export const profilePath = (id) => `profiles/${id}.json`;
+export const profilePath = (id) => `profiles/${profileOf(id)}.json`;
 /** Engine overrides set when the engine is built for stock `id` (v4): V4_STOCK is fitted on Gold 200's own profile (look.js:
  * its red layer speed, and the shoulder where Gold's curves flatten by logE 1-2, gamma ~0.29 vs the mids' ~0.53; the other
  * stocks' profiles keep ~0.4-0.6 there, C200's red 0.24 and Pro 400H's red / green ~0.35 aside: their data, left as it is). */
-export const stockParams = (id) => (id === FILM_DEFAULT ? V4_STOCK : {});
+export const stockParams = (id) => (profileOf(id) === FILM_DEFAULT ? V4_STOCK : {});

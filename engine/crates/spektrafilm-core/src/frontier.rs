@@ -230,6 +230,8 @@ pub struct FrontierBase {
     lut_y: Vec<f64>,
     /// The stock's character, put back on the setup densities (`params::FilmCharacter`).
     character: FilmCharacter,
+    /// A black-and-white film (one silver image): the machine prints it neutral.
+    mono: bool,
 }
 
 impl FrontierBase {
@@ -251,6 +253,7 @@ impl FrontierBase {
             lut_x: [Vec::new(), Vec::new(), Vec::new()],
             lut_y: Vec::new(),
             character: character.clone(),
+            mono: film.is_bw(),
         };
         b.dmin = b.raw_density([0.0; 3]);
         b.fit_setup(ramp_cmy);
@@ -384,6 +387,9 @@ impl FrontierBase {
 
     /// The setup's per-channel map (linear fit or LUT).
     fn map_channel(&self, dn: [f64; 3]) -> [f64; 3] {
+        if self.mono {
+            return dn; // one image: nothing to align, and the LUT's slopes beyond the ramp (R and B only) would tint it
+        }
         if self.lut_y.is_empty() {
             return [
                 self.slope[0] * dn[0] + self.offset[0],
@@ -483,7 +489,9 @@ impl FrontierBase {
         let mut shift = [0.0f64; 3];
         let dens_ev = keys.density as f64 + keys.auto[0] as f64;
         for c in 0..3 {
-            shift[c] = dens_ev * self.d_per_ev - (keys.cmy[c] as f64 + keys.auto[1 + c] as f64 + m.balance_cmy[c]);
+            // a black-and-white film: no cast to take out and no colour balance of the machine, only the operator's CMY (a toning)
+            let machine = if self.mono { 0.0 } else { keys.auto[1 + c] as f64 + m.balance_cmy[c] };
+            shift[c] = dens_ev * self.d_per_ev - (keys.cmy[c] as f64 + machine);
         }
         let c = keys.contrast as f64;
         // mid-slope factor: x(1 + SLOPE_UP c) up to ~2.8 at +1, down to 0.2 at -1
@@ -1574,6 +1582,27 @@ mod tests {
         assert!((gold_ref - gold).abs() < 1e-6, "reference = own slope must not move the key: {gold_ref} vs {gold}");
         assert!(steep_own < gold - 0.2, "without a reference the steeper stock should be keyed darker: {steep_own} vs {gold}");
         assert!((steep_ref - gold).abs() < 0.1, "with the reference the keys should agree in EV: {steep_ref} vs {gold}");
+    }
+
+    /// A black-and-white film prints neutral at every density, whatever the machine's colour balance and AutoSetup's colour; the
+    /// operator's CMY still tones it.
+    #[test]
+    fn a_black_and_white_film_prints_neutral() {
+        let dir = crate::test_data_dir();
+        let Ok(film) = crate::profile::load_profile_by_name(&dir, "ilford_hp5") else { return };
+        let film = crate::profile::resolve_for_render(film, None);
+        let mut m = crate::params::FrontierModelParams::default();
+        m.balance_cmy = [0.03, 0.0, -0.05];
+        let ramp: Vec<[f64; 3]> = super::ramp_evs(&m).iter().map(|ev| [0.7 + 0.2 * ev, 0.0, 0.0]).collect();
+        let b = super::FrontierBase::new(&film, &m, &Default::default(), &ramp);
+        let mut keys = crate::params::FrontierParams { auto: [0.0, 0.04, 0.0, -0.06], ..Default::default() };
+        let spread = |v: [f64; 3]| v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min);
+        for i in 0..20 {
+            let v = b.encode([0.1 * i as f64, 0.0, 0.0], &b.stage(&keys));
+            assert!(spread(v) < 1e-6, "density {i}: {v:?}");
+        }
+        keys.cmy = [0.0, 0.0, 0.1];
+        assert!(spread(b.encode([0.7, 0.0, 0.0], &b.stage(&keys))) > 0.01, "the operator's Y key should tone it");
     }
 
     /// `FilmCharacter`: the interimage matrix leaves a grey alone (zero deviations), the tint moves R / B only and by its level,

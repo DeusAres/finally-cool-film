@@ -14,6 +14,13 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v6.5**: **Otto pellicole nuove, e ogni scanner legge le pellicole a modo suo.**
+  - **Bianco e nero**: Tri-X 400, T-Max 100, T-Max 400, HP5 Plus, FP4 Plus, Delta 3200. Curve, sensibilità ai colori e grana vengono
+    dalle schede Kodak e Ilford e da scansioni vere fatte su Frontier e Noritsu. Grigio puro su tutti gli scanner.
+  - **Harman Phoenix 200**: dalla sua scheda (niente maschera arancione, contrasto alto, aloni forti). I coloranti non sono pubblicati: stimati.
+  - **LomoChrome Color '92 Sun-kissed**: non esiste una scheda tecnica. È una stima, da una tavola colori e da una ventina di foto vere: colori smorzati, magenta verso il mattone.
+  - **Frontier e Noritsu separati**: Kodak e Pro 400H hanno ora una tinta per ciascuna macchina, come i canali per pellicola degli
+    scanner veri (Ektar sul Noritsu: scarto dalle scansioni reali da 4,7 a 1,7). Gold, C200, X-Tra e tutto Nessuno non cambiano.
 - **v6.4**: **Tutte le altre pellicole sistemate come la X-Tra.** Su Nessuno la tinta di ogni pellicola era troppo forte nelle ombre:
   ora è tarata sulle foto contro le scansioni reali, coi bianchi neutri. C200 e Pro 400H hanno le curve delle loro schede tecniche
   Fuji (quelle di partenza erano sbagliate) e una tinta rifatta anche su Frontier e Noritsu. Le Kodak su Frontier e Noritsu, e

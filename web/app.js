@@ -28,8 +28,8 @@ import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
-import { FILMS, FILM_DEFAULT, filmCharacter, filmOf, stockParams } from './lib/films.js';
-import { GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_DIR, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
+import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmOf, profileOf, stockParams } from './lib/films.js';
+import { GRAIN_UNIT, HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, SCATTER_SCALE, V4_AUTO, V4_FILM, V4_FRONTIER, V4_GRAIN, V4_GRAIN_SCALE, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 // Engine default; sets the physical pixel size of the engine's own effects (grain, halation, DIR diffusion) as the frame's
 // long side in mm. Not util.js FRAME_UM (36 mm, the 24×36 frame, for the JS effects): the engine's look was tuned at 35,
@@ -166,8 +166,8 @@ function renderParams(u, { noGrain = false, region = null } = {}) {
       // v3.12: film scatter (core 2.2 / tail 9.3 µm) at half size: at full size it took ~35 % of the fine detail
       // everywhere, visible in the highlights where the shoulder leaves no contrast to hide it (sunlit walls).
       halation: { active: u.halation > 0, halation_amount: u.halation, scatter_spatial_scale: SCATTER_SCALE },
-      dir_couplers: V4_DIR,
-      character: filmCharacter(film, !neutralScan()),   // the negative's own rendering, plus the lab scanners' part (lib/films.js)
+      dir_couplers: filmDir(film),
+      character: filmCharacter(film, scanner),   // the negative's own rendering, plus the lab scanner's part (lib/films.js)
     },
   };
 }
@@ -196,7 +196,7 @@ function syncEngine(u, { noGrain = false, tileMm = 0, region = null, filmCache =
   // another stock chosen while a photo loaded (setFilm leaves the loading photo's engine to it): its own engine
   if (engine && engineFilm !== film) dropEngine();
   if (!engine) {
-    engine = new sf.Engine(film, PAPER, JSON.stringify(deepMerge(BASE_PARAMS, inputParams(photo.preview.p3), stockParams(film),
+    engine = new sf.Engine(profileOf(film), PAPER, JSON.stringify(deepMerge(BASE_PARAMS, inputParams(photo.preview.p3), stockParams(film),
       { io: { output_gamut_compress: NO_GAMUT } })));
     engineParams = ''; engineFilm = film;
   }
@@ -423,7 +423,7 @@ function v4Anchors(ev) {
   const eng = syncEngine(ui(), { noGrain: true }), scan = eng.process(rgb, w, h);
   const greyAt = (e) => eng.process(new Float32Array(GREY_PX * GREY_PX * 3).fill(SCENE_GREY * 2 ** e), GREY_PX, GREY_PX).slice(0, 3);
   const grey = greyAt(ev - (photo.meterEv ?? ev) + MEDIAN_EV);
-  const ramp = 'tint_r' in filmCharacter(film) ? GREY_RAMP_EV.map(greyAt) : null;   // Gold's greys are the setup's neutral
+  const ramp = 'tint_r' in filmCharacter(film, 'none') ? GREY_RAMP_EV.map(greyAt) : null;   // Gold's greys are the setup's neutral
   return invertAnchors(scan, { shared: true, grey, ramp });   // the scan is on the stock's grey axis (NARROWBAND)
 }
 const invUniform = (u) => (neutralScan() ? invertUniform(photo.inv, { mshift: u.mshift, yshift: u.yshift, ev: u.nbBright * LAB_D_EV }) : null);

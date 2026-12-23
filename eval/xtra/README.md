@@ -56,3 +56,11 @@ State: X-Tra has new density curves and character (films.js: the negative's tint
 - Labs: C200 held out 4.3 -> 2.0 (Frontier), 3.3 -> 1.8 (Noritsu); Pro 400H 2.1 -> 2.1, 4.2 -> 3.6. The Kodaks' keep the chart's fit (a refit
   on photos would gain at most 0.6 rms). Open: Ektar is ~5 rms off on the Noritsu and ~3 on the Frontier: the real machines differ by
   up to 12 b* on it, one tint for both cannot follow.
+
+## One tint per lab scanner (6.5)
+- perlab.py: the labs' tint fitted for each machine apart (knots -1.5 / 0 / +1.5 / +3 EV) on five photos, stock - Gold on near-neutral pixels, L* 5-99,
+  against the same machine's real chart scans. Rms on three photos left out, 6.4 -> 6.5, Frontier | Noritsu: Ultramax 3.1 -> 1.5 | 1.8 -> 1.5,
+  Portra 160 1.5 -> 0.9 | 3.0 -> 1.6, Portra 400 0.8 -> 0.6 | 1.7 -> 1.2, Portra 800 1.3 -> 0.9 | 2.3 -> 1.1, Ektar 2.5 -> 1.9 | 4.7 -> 1.7,
+  Pro 400H 1.9 -> 1.5 | 3.3 -> 2.5.
+- Not taken: C200 (1.9 -> 1.8 | 1.6 -> 1.5) and X-Tra (1.9 -> 1.7 | 2.8 -> 2.5: orange shadows and pink clouds on a photo): their targets are estimates.
+- Harman's scanner sheets confirm that the real machines have a channel per film (custom, or from the DX code) besides a generic one.

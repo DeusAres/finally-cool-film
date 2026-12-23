@@ -350,6 +350,8 @@ export function initUI2(api) {
     const q = (s) => t.querySelector(s);
     t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { $(b.dataset.scan).click(); haptic(); });   // the app applies it and commits the undo step (app.js), as for a stock
     // a stock: the app applies it (its profile may need a fetch) and commits the undo step itself (app.js setFilm)
+    const films = q('.u2films'), on = films?.querySelector('.on');   // the chosen stock's column in view
+    if (on) films.scrollLeft += on.getBoundingClientRect().left - films.getBoundingClientRect().left - (films.clientWidth - on.clientWidth) / 2;
     t.querySelectorAll('[data-film]').forEach((b) => b.onclick = () => {
       const sel = $('stock');
       if (sel.value === b.dataset.film) return;
@@ -732,8 +734,9 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2seg { display: flex; margin: 6px 0 0; background: #0f0e0d; border-radius: 11px; padding: 3px; }
 .u2seg button { flex: 1; border: 0; background: none; color: var(--muted); padding: 7px 0; border-radius: 9px; font: 500 14px -apple-system, system-ui, sans-serif; }
 .u2seg button.on { background: #2f2923; color: var(--fg); }
-/* Pellicola: 9 stocks in 3 rows; on the phone they take the title's place too (the tool's 102 px: the strip's chip names it) */
-.u2films { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+/* Pellicola: the stocks in 3 rows, by columns, the ones past the third scroll sideways (a bit of the fourth shows); on the phone they take the title's place too (the tool's 102 px: the strip's chip names it) */
+.u2films { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 30%; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.u2films::-webkit-scrollbar { display: none; }
 .u2films button { padding: 5px 0; font-size: 13px; }
 body.ui2:not(.u2desk) .u2tool[data-id="stock"] .u2top { display: none; }
 body.ui2:not(.u2desk) .u2films { margin-top: 4px; }
