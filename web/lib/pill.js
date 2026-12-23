@@ -21,8 +21,9 @@ export function exportedSays(t) {
   return m && `${m[1]} · ${m[2].replace('.', ',')} MB`;
 }
 
-/** The pill for a status line: { text, busy?, stay?, ms? }; null: nothing worth saying (render times, the loupe's tiles). */
-function says(t) {
+/** The pill for a status line `t` (`say`: its plain words, app.js status): { text, busy?, stay?, ms? }; null: nothing worth saying (render times, the loupe's tiles). */
+function says(t, say) {
+  if (say) return { text: say, stay: true };   // an error, said by its kind
   if (!t || /^\d+×\d+ · /.test(t) || /^Pronto/.test(t) || /^Lente 1:1: \d/.test(t)) return null;
   if (/^Caricamento motore/.test(t)) return { text: 'Preparo la camera oscura…', busy: true };
   if (/^Decodifica/.test(t)) return { text: 'Apro e sviluppo la foto…', busy: true };
@@ -31,20 +32,20 @@ function says(t) {
   if (ex) return { text: ex.text, busy: true };
   const done = exportedSays(t);
   if (done) return { text: `Esportata: ${done}`, ms: NOTE_MS };
-  if (/^Errore: .*(could not be decoded|not a supported image|InvalidStateError)/i.test(t)) return { text: 'Questo file non si apre: serve una foto JPEG, HEIC, DNG, ORF o NEF', stay: true };   // the browser's own words, in English
   return { text: t, stay: true };   // errors, an update waiting: until the next line
 }
 
 /** `stage`: the photo's container; `st`: the status line; `quiet(t)`: this line is already shown elsewhere (the export sheet, the
- * Libreria's column). Returns { note(text, { action, run }): a passing note, with a button if `action`; developing(): a
+ * Libreria's column). Returns { note(text, { action, run }): a passing note, with a button if `action`; it returns { text(t), drop() }, which
+ * reword it or take it away as long as it is the one shown; developing(): a
  * development was asked for: said only if it takes a while, until the next status line; sync() }. */
 export function initPill(stage, st, quiet) {
   stage.insertAdjacentHTML('beforeend', '<div id="u2pill" role="status" aria-live="polite" hidden><i></i><span></span><button hidden></button></div>');
   const el = stage.querySelector('#u2pill'), text = el.querySelector('span'), btn = el.querySelector('button');
-  let timer = 0, wait = 0, noteUntil = 0;
+  let timer = 0, wait = 0, noteUntil = 0, shown = 0;   // shown: the number of the message on screen
   const hide = () => { clearTimeout(timer); el.hidden = true; noteUntil = 0; };
   function show({ text: t, busy = false, stay = false, ms = 0, action = '', run = null, tap = null }) {
-    clearTimeout(timer);
+    clearTimeout(timer); shown++;
     text.textContent = t; el.classList.toggle('busy', busy); el.classList.toggle('stay', stay);
     btn.hidden = !action; btn.textContent = action;
     btn.onclick = (e) => { e.stopPropagation(); hide(); run?.(); };
@@ -53,7 +54,7 @@ export function initPill(stage, st, quiet) {
   }
   const line = () => {
     clearTimeout(wait);
-    const t = st.textContent, s = says(t);
+    const t = st.textContent, s = says(t, st.dataset.say);
     if (s && !quiet(t)) { noteUntil = 0; show({ ...s, tap: s.stay ? () => st.click() : null }); }
     else if (performance.now() >= noteUntil) hide();   // a render that lands under a note leaves it its time
   };
@@ -64,6 +65,8 @@ export function initPill(stage, st, quiet) {
       const ms = stay ? 0 : action ? ACTION_MS : NOTE_MS;
       noteUntil = stay ? Infinity : performance.now() + ms;
       show({ text: t, ms, action, run });
+      const my = shown, on = () => my === shown && !el.hidden;
+      return { text(x) { if (on()) text.textContent = x; }, drop() { if (on()) hide(); } };
     },
     developing() {
       clearTimeout(wait);

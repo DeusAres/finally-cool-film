@@ -7,6 +7,7 @@ pub mod interp;
 pub mod lut;
 pub mod npy;
 pub mod pchip3d;
+pub mod pow_table;
 pub mod precision;
 pub mod spectral;
 pub mod vforce;

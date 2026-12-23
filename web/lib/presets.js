@@ -21,12 +21,24 @@ export function loadPresets() {
   } catch { return []; }
 }
 
-/** Save `preset` under its name (trimmed), replacing one of the same name; returns the new list. */
+/** Save `preset` under its name (trimmed), replacing one of the same name; false when the browser keeps nothing (storage off or full). */
 export function savePreset(preset) {
   const name = preset.name.trim();
-  const list = [{ ...preset, name, ver: VER }, ...loadPresets().filter((p) => p.name !== name)];
+  return store.set(KEY, JSON.stringify([{ ...preset, name, ver: VER }, ...loadPresets().filter((p) => p.name !== name)]));
+}
+
+/** `base` with the first number from `n` on that no saved preset has. */
+export function freeName(base, n = 1) {
+  const taken = loadPresets().map((p) => p.name);
+  while (taken.includes(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}
+
+/** A deleted preset back in its place `i`; under a free name if another took its own meanwhile (which stays). */
+export function putBack(preset, i) {
+  const list = loadPresets();
+  list.splice(i, 0, { ...preset, name: list.some((p) => p.name === preset.name) ? freeName(preset.name, 2) : preset.name });
   store.set(KEY, JSON.stringify(list));
-  return list;
 }
 
 /** Delete the preset called `name`; returns the new list. */

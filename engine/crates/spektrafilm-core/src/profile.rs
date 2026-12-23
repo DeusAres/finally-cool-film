@@ -359,8 +359,7 @@ impl Profile {
 pub fn load_profile(path: &Path) -> Result<Profile, ProfileError> {
     let bytes =
         crate::vfs::read(path).map_err(|e| ProfileError::Io(path.display().to_string(), e))?;
-    let reader = std::io::Cursor::new(bytes);
-    let mut profile: Profile = serde_json::from_reader(reader)
+    let mut profile: Profile = serde_json::from_slice(&bytes)
         .map_err(|e| ProfileError::Parse(path.display().to_string(), e))?;
     validate_profile(&profile)?;
     // Resolve the default base+fog column so the field is usable straight

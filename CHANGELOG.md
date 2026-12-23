@@ -11,6 +11,12 @@ Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
   - Messaggi in italiano semplice; i numeri tecnici stanno in ⋯ > Log tecnico.
   - **Fujifilm Pro 400H** ritarata sulle sue tavole: nuvole non più rosate, cieli più ciano come sulla pellicola vera. Errore medio sui colori, su esposizioni non usate
     per tararla: da 5,7 a 4,8 (Frontier) e da 5,2 a 3,7 (Noritsu). Le altre pellicole non cambiano.
+  - **Esportazione corretta**: con Trasforma aperta il ritaglio veniva ignorato; toccare i comandi durante un'esportazione poteva rovinare la foto (pezzi spostati,
+    Hyper Tone diverso). Ora vale quello che c'era sullo schermo quando è partita.
+  - **Altri errori corretti**: Annulla più volte di fila dopo una rotazione poteva lasciare la foto girata male; Azzera tutte lasciava la cornice accesa nel menu; uno
+    slider interrotto da una chiamata ora si può annullare; il doppio tocco poteva tornare subito indietro.
+  - **Computer**: scegliendo un'altra foto durante un'esportazione la striscia segnava quella sbagliata e la modifica si perdeva; le frecce della Libreria non
+    rispondevano più dopo un clic su un pulsante.
 - **v6.13**: **Molta meno memoria video, soprattutto in esportazione.**
   - Con un raw da 10 MP: circa 280 MB a riposo dopo un export (prima 450-525), picco in esportazione circa 360 (prima 530-620). Foto identiche.
   - **Lente 1:1**: se la foto intera non si decodifica lo dice e si ferma (prima riprovava senza fine); aprire un'altra foto ferma la decodifica in corso.
