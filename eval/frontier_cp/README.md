@@ -263,4 +263,24 @@ dark.py's frames again, all patches: what the six Kodaks share is the machine's 
   tested on the rest and at -1 / +1): greys over L* 80 dE00 2.6 / 3.8 / 2.9 / 2.5 / 5.9 -> 1.7 / 2.8 / 1.8 / 2.1 / 3.7, colours as before.
 - **Tried and left.** The same narrow rotation at 300 deg (violets +14): 0.1 better one way, worse the other. At 330 it would fold hues with the
   magenta knot. A chroma gain per saturation (pale 0.88, vivid 1.02): worse greys. All of it on the Frontier: +0.1..-0.4, worse at -1 EV.
-- Still open: the Noritsu's darkest greys b* -3 (real +4, ours ~0), pale cyans (C5) 10 deg too cyan.
+- Still open: pale cyans (C5) 10 deg too cyan.
+
+## The chart's light (6.11)
+The real chart is not evenly lit: the SG's equal greys (L* 50 in the reference) read 62-65 in the bottom row and 69-71 in the top one, its blacks 2-3 and 5-7, on every
+stock and both machines. Rendered flat, every patch carried an error by its place on the chart, up to 6 L*.
+- **Fit** (light.py, the greys only): top to bottom -0.18 EV, left to right +0.11, 0.06 more at both ends, a 0.7 % veil of glare at the top row, the grey card -0.21 EV: means
+  of Gold, Portra 400, Ultramax on both machines (v -0.05..-0.13, u +0.02..+0.09; the veil 0.2-1.1 %).
+- **Test**, the colours of Portra 160, Portra 800, Ektar: 4.40 -> 3.75 Noritsu, 3.90 -> 3.78 Frontier; Portra 400 and Ektar at -1 / +1 EV 4.30 -> 3.89 / 5.16 -> 4.52
+  and 4.09 -> 3.96 / 4.36 -> 4.05. The SG and the grey card now agree on the tone (within ~1 L* nearly everywhere). sim.py renders it (SIM_LIGHT=0: the even light).
+- **Checked again with it**: 6.9's dark colours (without them the dark patches 4.7 -> 7.4, 5.0 -> 6.7) and 6.10's yellows (2.7 -> 6.1) and whites hold. The 18 per-hue values
+  refitted on Gold and Portra 400 do not carry over (the other four 3.81 -> 4.08 Noritsu, 3.94 -> 3.87 Frontier): kept as they are.
+- **Taken**: `setup_toe_slope` blue 0.75 -> 1.0. Colours / greys, Noritsu 0 EV 3.71 / 2.88 -> 3.58 / 2.65 and 3.67 / 3.45 -> 3.57 / 3.06 on the other three, -1 EV 3.94 / 3.62 ->
+  3.92 / 2.60, +1 4.60 / 3.74 -> 4.16 / 3.21; Frontier 3.54 / 2.61 -> 3.40 / 2.15, 3.96 / 3.62 -> 3.90 / 3.29, 4.13 / 3.16 -> 3.90 / 2.84.
+- **AutoSetup's cast** (engine `against_grey`): the chart cannot show it (its keys are fitted). Pixels beyond the setup's neutralised range carry the film's own grey tint, which
+  was read as the light's: on an all-grey backlit or night frame a Y key of up to 0.03 (blue slope 0.75) and 0.06 (1.0), a lilac sky over dark rocks. Read against the
+  film's grey of the same level it is under 0.002.
+  The level reads its highlights the same way (on the densest channel the film's blue tint in the lights counted as brightness: a sea under a pale sky 3.4 L* darker, now
+  2.0). Level on five real Gold frames (recon_model.py, blue slope 0.75 / 1.0): Frontier Daylight +4.5 / +3.9 L*, the others within 1.4 either way; Noritsu alike within 0.4.
+- **The Fujis** (their own session, its light not measured) at 0 EV: greys better in 5 of 6 cases, colours within 0.1; the cost: C200's and Pro 400H's deepest greys b* +2..+5 over the real ones
+  (-2..+3 before).
+- Fits before 6.11 (tone, per-hue, stock characters) were made on the even light; the characters are differences of stocks patch by patch, where it cancels.

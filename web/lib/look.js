@@ -100,11 +100,11 @@ export const V4_NEUTRAL_SIGMA = 0.06;
 // History: eval/V4.md, "Look constants", V4_AUTO.
 export const V4_AUTO = { strength: 1.0, k_col: 0.68, highlight_weight: 0.6, target_offset: -0.07, highlight_max_channel: true, clamp_density_dense: 1.0,
   thin_lift: 0.85, thin_k_col: 0.68, ref_d_per_ev: 0.14059, lowkey_lift: 0.5, lowkey_spread_lo: 2.6, lowkey_spread_hi: 3.6 };
-// Film-type setup's toe beyond the neutralised range (both scanners): blue slope 0.75, red 1.0. Real Frontier / Noritsu chart scans at
-// -3 EV have milky blue-grey blacks (b* -13; ours were +5): chromatic dE00 at -3 EV 8.55 -> 7.21; blue 0.5-0.6 matched the
-// blacks but cost 0.3-0.4 at 0 EV, 0.75 a compromise. Left: the real lab prints a thin frame with ~1.5x the 0 EV contrast (a
-// film-toe question, eval/frontier_cp/README.md). History: eval/V4.md, "Look constants", V4_TOE_SLOPE.
-export const V4_TOE_SLOPE = [1.0, 0.75];
+// Film-type setup beyond the neutralised range, both ends (both scanners): red and blue at their native slope. 6.11; blue was 0.75, a compromise with the milky
+// blue-grey blacks of the real -3 EV scans (chromatic dE00 there 7.2 with it, 8.5 without) made on a chart taken as evenly lit. With its real light (eval/frontier_cp/README.md,
+// "The chart's light") 1.0 is closer on both machines at -1 / 0 / +1 EV: the Noritsu's shadows b* -5 -> -2, the whites' yellow gone, colours by 0.02-0.44 dE00.
+// The -3 EV blacks are the price. History: eval/V4.md, "Look constants", V4_TOE_SLOPE.
+export const V4_TOE_SLOPE = [1.0, 1.0];
 // Frontier tone and colour, fitted on the Color Precision tool's Gold 200 chart frames (ColorChecker SG + Kodak grey scale,
 // -1..+2 EV, eval/frontier_cp: fit_tone.py, proto_all.py) with the operator's keys as free nuisances. Tone: gradation_a 11.15,
 // black 0.023, white 0.97 (grey L* rms 1.6-2.0), no shoulder (0.95); white_top: above the chart's brightest patch (encoded 0.92)

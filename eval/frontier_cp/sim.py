@@ -14,6 +14,12 @@ W, H, PITCH, PATCH, R = 1564, 1041, 38, 30, 7
 _S = [float(v) for v in os.environ.get("SIM_SURROUND", "70").split(",")]
 SURROUND, BODY = (_S + [0.0, 0.0])[:3], 8.05   # surround Lab (L or "L,a,b"); the SG body is its own black
 BOARD = os.environ.get("SIM_BOARD") == "1"   # the real frame's white board: bottom right, ~10 % of the frame, L* 92 (a choice)
+# The light on the real chart, not even: the SG's equal greys read L* 62 at the bottom and 71 at the top, its blacks 2 and 7 (every stock, both
+# machines). EV over the SG = LIGHT[0] v + LIGHT[1] u + LIGHT[2] v^2 (u, v -1..1: left to right, top to bottom), a veil of glare up to VEIL (scene
+# linear) at the top row, none from the middle down, and the grey card CARD_EV darker. Mean of six fits on the greys alone (Gold, Portra 400, Ultramax on
+# both machines, light.py); the colours, not fitted, came closer on the three other Kodaks and at -1 / +1 EV (README.md, "The chart's light").
+# SIM_LIGHT=0: the even light of the fits before 6.11.
+LIGHT, VEIL, CARD_EV = ((-0.09, 0.056, 0.058), 0.0067, -0.21) if os.environ.get("SIM_LIGHT") != "0" else ((0, 0, 0), 0, 0)
 RAMP_LOG = np.linspace(-2.8, 0.1, 59)
 def lab_lin(L): return lab2lin(np.array([L, 0, 0]))
 def scene():
@@ -28,10 +34,14 @@ def scene():
             img[y:y + PATCH, x:x + PATCH] = lab2lin(REF[n]); cen[n] = (x + PATCH // 2, y + PATCH // 2)
     ky, kx = 760, 180
     img[ky - 30:ky + 60, kx - 20:kx + 20 * 22 + 20] = lab_lin(85)   # the card around the steps
-    kd = []
+    kd = []; card = np.s_[ky - 30:ky + 60, kx - 20:kx + 20 * 22 + 20]
     for i in range(20):
         refl = 10 ** -(0.05 + 0.1 * i); img[ky:ky + 30, kx + 22 * i:kx + 22 * i + 22] = refl * np.ones(3) * (lab_lin(100)[1])
         kd.append((kx + 22 * i + 11, ky + 15))
+    img[card] *= 2 ** CARD_EV
+    v, u = np.mgrid[-40:10 * PITCH + 20, -40:14 * PITCH + 20]; v = (v - PATCH / 2) / (9 * PITCH) * 2 - 1; u = (u - PATCH / 2) / (13 * PITCH) * 2 - 1
+    sg = np.s_[y0 - 40:y0 + 10 * PITCH + 20, x0 - 40:x0 + 14 * PITCH + 20]
+    img[sg] = img[sg] * (2 ** (LIGHT[0] * v + LIGHT[1] * u + LIGHT[2] * v * v))[..., None] + VEIL * np.maximum(-v, 0)[..., None]
     ramp = []   # dense neutral ramp for the tone fit: log10 reflectance RAMP_LOG, 8 x 8 patches right of the SG
     for i, lg in enumerate(RAMP_LOG):
         x, y = 820 + (i % 8) * PITCH, y0 + (i // 8) * PITCH

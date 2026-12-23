@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.11**: **Ombre calde sul Noritsu, bianchi e cieli puliti su tutti e due gli scanner.**
+  - **La tavola di riferimento non era illuminata in modo uniforme**: ora ne teniamo conto e il confronto con gli scanner veri è più affidabile.
+  - **Ombre del Noritsu** più calde, come le stampa la macchina vera; bianchi meno gialli anche sul Frontier.
+  - **Bilanciamento automatico** più giusto in controluce e di notte: la tinta delle ombre non viene più scambiata per luce colorata.
 - **v6.10**: **Noritsu: gialli e bianchi come quelli veri.**
   - **Gialli vivi**: uscivano aranciati su tutte le pellicole; ora sono color limone come sullo scanner vero. Errore sulle tavole di sei Kodak
     da 6,1 a 3,5. Arancio, verdi pieni, pelle e grigi non cambiano.

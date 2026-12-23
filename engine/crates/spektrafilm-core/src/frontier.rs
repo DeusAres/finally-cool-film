@@ -228,6 +228,8 @@ pub struct FrontierBase {
     /// (film-type LUT); empty = the linear `slope`/`offset` fit.
     lut_x: [Vec<f64>; 3],
     lut_y: Vec<f64>,
+    /// The grey ramp through the setup (`map_channel`), rising G: what a grey reads at each level (`against_grey`).
+    grey: Vec<[f64; 3]>,
     /// The stock's character, put back on the setup densities (`params::FilmCharacter`).
     character: FilmCharacter,
     /// A black-and-white film (one silver image): the machine prints it neutral.
@@ -252,11 +254,18 @@ impl FrontierBase {
             d_per_ev: 1.0,
             lut_x: [Vec::new(), Vec::new(), Vec::new()],
             lut_y: Vec::new(),
+            grey: Vec::new(),
             character: character.clone(),
             mono: film.is_bw(),
         };
         b.dmin = b.raw_density([0.0; 3]);
         b.fit_setup(ramp_cmy);
+        for &c in ramp_cmy {
+            let d = b.map_channel(b.normalised_density(c));
+            if b.grey.last().is_none_or(|k: &[f64; 3]| d[1] > k[1] + 1e-4) {
+                b.grey.push(d);
+            }
+        }
         // the keys' density per EV follows the stock's contrast (an EV of exposure key moves the print as an EV of light)
         b.d_per_ev *= 1.0 + character.contrast;
         b
@@ -414,6 +423,19 @@ impl FrontierBase {
         }
         let t = (d - x[i - 1]) / (x[i] - x[i - 1]);
         y[i - 1] + t * (y[i] - y[i - 1])
+    }
+
+    /// Setup densities (`map_channel`) less what a grey of the same G density deviates from neutral there: 0 deviation for a grey at every level the
+    /// ramp covers (its ends held beyond), not only inside the setup's neutralised range.
+    fn against_grey(&self, d: [f64; 3]) -> [f64; 3] {
+        let g = &self.grey;
+        if self.mono || g.len() < 2 {
+            return d;
+        }
+        let i = g.partition_point(|v| v[1] < d[1]).clamp(1, g.len() - 1);
+        let (a, b) = (g[i - 1], g[i]);
+        let t = ((d[1] - a[1]) / (b[1] - a[1])).clamp(0.0, 1.0);
+        std::array::from_fn(|c| d[c] - (a[c] - a[1]) * (1.0 - t) - (b[c] - b[1]) * t)
     }
 
     fn fit_setup(&mut self, ramp_cmy: &[[f64; 3]]) {
@@ -1407,6 +1429,7 @@ pub fn trilinear_reference(
     mix(mix(c00, c01, t[1]), mix(c10, c11, t[1]), t[0])
 }
 
+
 /// AutoSetup (guessed LATD-style structure, see `eval/FRONTIER.md`).
 ///
 /// `cmy` is the developed film density of a thumbnail (`width * height * 3`).
@@ -1433,6 +1456,8 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     };
     let bx = ((sw as f64 * p.border_mask_frac).round() as usize).min(sw.saturating_sub(1) / 2);
     let by = ((sh as f64 * p.border_mask_frac).round() as usize).min(sh.saturating_sub(1) / 2);
+    // The frame's densities against the film's grey (`against_grey`): its tint beyond the neutralised range is neither the light's cast nor, on the
+    // densest channel (`highlight_max_channel`), a brighter highlight (a pale sky darkened the sea's frame by 3 L*).
     let mut px: Vec<[f64; 3]> = Vec::with_capacity(sw * sh);
     // The same pixels before the stock's character: the colour is read there (below).
     let mut bare: Vec<[f64; 3]> = Vec::with_capacity(sw * sh);
@@ -1453,6 +1478,7 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
             }
             let n = ((y1 - y0) * (x1 - x0)) as f64;
             let d = base.map_channel(base.normalised_density([acc[0] / n, acc[1] / n, acc[2] / n]));
+            let d = base.against_grey(d);
             px.push(base.with_character(d));
             bare.push(d);
         }
@@ -1483,7 +1509,9 @@ pub fn auto_setup(base: &FrontierBase, cmy: &[f32], width: usize, height: usize)
     // Colour: the trimmed mean, or (neutral_sigma > 0) a mean weighted towards near-neutral pixels, before the stock's character:
     // a grey is neutral there on every stock, so what is read (and taken out) is the light's cast, not the stock's grey tint.
     // Real Frontier and Noritsu scans show the stock's tint alike (eval/V4.md 6.2); read after the character (6.0), k_col took
-    // 68 % of it out on the Frontier and 115 % on the Noritsu.
+    // 68 % of it out on the Frontier and 115 % on the Noritsu. `bare` holds each pixel against the film's grey of its
+    // level (6.11): beyond the setup's neutralised range that grey is not neutral, and its tint, read as the light's, cooled a backlit frame's
+    // sky (an all-grey one: Y key -0.02..-0.06).
     let colour = if p.neutral_sigma > 0.0 {
         let (mut acc, mut wsum) = ([0.0f64; 3], 0.0);
         for d in &kept_bare {
@@ -1952,6 +1980,19 @@ mod tests {
 
     /// AutoSetup takes out the light's cast, not the stock's own grey tint (`FilmCharacter`): the colour keys of a grey frame and
     /// of the same frame in a warm light are the ones of the stock without its tint, at every level.
+    #[test]
+    fn auto_setup_reads_no_cast_on_greys_at_any_level() {
+        let Some(p) = pipeline() else { return };
+        let mut q = p.params.clone();
+        q.scanner.frontier.model.setup_toe_slope = [1.0, 1.0];
+        q.scanner.frontier.model.auto.neutral_sigma = 0.06;
+        let p = p.with_params(q);
+        // backlit: 70 % of the frame 3.5 EV under mid grey, the rest 2 over, both beyond the setup's neutralised range
+        let px: Vec<_> = (0..32 * 32).flat_map(|i| [from_f64(if i % 32 < 22 { 0.18 * 2f64.powf(-3.5) } else { 0.72 }); 3]).collect();
+        let a = p.frontier_auto_setup(ImageBuf::from_data(32, 32, px)).unwrap();
+        assert!(a[1..].iter().all(|v| v.abs() < 5e-3), "a cast read on greys: {a:?}");
+    }
+
     #[test]
     fn auto_setup_leaves_the_stock_tint() {
         let Some(p) = pipeline() else { return };
