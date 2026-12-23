@@ -2,6 +2,13 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.14**: **Interfaccia nuova.**
+  - **Prima schermata**: scegli il rullino, poi la foto. **Telefono in orizzontale**: foto e comandi affiancati (prima il pannello la copriva).
+  - **Cursori** più precisi: −, + e Azzera sempre nello stesso posto, *Cosa fa* spiega il controllo, il pannello si fa da parte mentre trascini.
+  - **Testi** leggibili anche sulle foto chiare, pulsanti grandi quanto un dito, istogramma (si può nascondere) e mascotte più discreti.
+  - **Tieni premuta la foto** per vedere l'originale. **Trasforma**: la foto sta intera sopra i comandi; Cornice e Bordo non si spostano più mentre cambiano.
+  - **Esporta**: puoi chiudere il foglio, la foto pronta ti aspetta. **Annulla** anche dopo aver eliminato un preset o azzerato tutto.
+  - Messaggi in italiano semplice; i numeri tecnici stanno in ⋯ > Log tecnico.
 - **v6.13**: **Molta meno memoria video, soprattutto in esportazione.**
   - Con un raw da 10 MP: circa 280 MB a riposo dopo un export (prima 450-525), picco in esportazione circa 360 (prima 530-620). Foto identiche.
   - **Lente 1:1**: se la foto intera non si decodifica lo dice e si ferma (prima riprovava senza fine); aprire un'altra foto ferma la decodifica in corso.

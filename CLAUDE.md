@@ -31,7 +31,7 @@ The user writes Italian; answer in Italian, short, human bullet points.
 ## Verification
 - `python3 scripts/eval/check.py --auto --no-build` before every publish (after `scripts/build-web.sh` if the engine changed; ~3.5 min for
   everything: run it in the background). It runs the areas the changes touch beside the photo cases (scripts/eval/areas, check.py
-  AREAS): geometry always, grain, sliders, switch; the photo cases only for what can move the look: a smoke set unless something that
+  AREAS): geometry always, grain, sliders, switch, ui (the interface driven), memory (GPU); the photo cases only for what can move the look: a smoke set unless something that
   renders changed beyond the interface (AUTO_RENDER / AUTO_UI / ENGINE), the full set then. One area alone: `--area NAME --area-only`.
   It shows what changed; an intended change is fine, an unexplained one is a bug. Never `--update` blindly (only `--update --cases
   NAMES` / `--area NAME --area-only --update` for the explained ones); never `--cases __none__`.
