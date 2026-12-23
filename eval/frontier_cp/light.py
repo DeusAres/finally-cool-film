@@ -1,20 +1,20 @@
-"""The light on the real chart (sim.py LIGHT, VEIL, CARD_EV; README.md, "The chart's light"): an EV field over the SG, a veil of glare and the
+"""The light on the real chart (sim.py LIGHTS; README.md, "The chart's light", "The Fujis' light"): an EV field over the SG, a veil of glare and the
 grey card's own exposure, fitted by Gauss-Newton on the greys of one frame per stock, the operator's keys free. The colours are only reported: they are the test.
   CP_REAL=real_kodak.json SG_REF=ColorCheckerSG_After_Nov2014.txt CHAR_WORK=scratch EV=0EV python3 -I light.py Noritsu Gold fit
-  ... light.py Noritsu Portra160,Ektar '[-0.09,0.056,0.058,0,-0.67,-0.21,0]'      a given light (zeros: the even one); ~50 s for one stock's fit
+  ... light.py Noritsu Portra160,Ektar '[-0.09,0.056,0.058,0,-0.67,-0.21,0]'      a given light (zeros: the even one); ~50 s for one stock's fit (ITERS, 2: Gauss-Newton steps)
 The light: v, u, v^2 (EV), veil at the middle and per v (% scene linear), the card's EV, its veil."""
 import sys, os, json, subprocess, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); os.environ['SIM_LIGHT'] = '0'   # the field is put on here
 import dark as D
 from concurrent.futures import ThreadPoolExecutor
 from de00 import de00
-F=D.F; sc=sys.argv[1]; EV=os.environ.get('EV','0EV'); inv={v:k for k,v in D.STOCKS.items()}; ids=[inv[s] for s in sys.argv[2].split(',')]
+F=D.F; sc=sys.argv[1]; EV=os.environ.get('EV','0EV'); inv={v:k for k,v in D.CHARTS.items()}; ids=[inv[s] for s in sys.argv[2].split(',')]
 sm=F.small.astype(np.float32); H,Wd=sm.shape[:2]; P=np.array(F.PTS[:len(F._ref)])/F.DS; K=np.array(F.PTS[len(F._ref):])/F.DS; n=len(P)
 x0,y0=P.min(0); x1,y1=P.max(0); yy,xx=np.mgrid[:H,:Wd]; u=np.clip((xx-x0)/(x1-x0)*2-1,-1.3,1.3); v=np.clip((yy-y0)/(y1-y0)*2-1,-1.3,1.3)
 km=np.zeros((H,Wd),bool); a=K.min(0)-12; b=K.max(0)+12; km[int(a[1]):int(b[1]),int(a[0]):int(b[0])]=True
 def scene(x,t):
     ev=x[0]*v+x[1]*u+x[2]*v*v; fl=.01*np.maximum(x[3]+x[4]*v,0); s=sm*(2**np.where(km,x[5],ev))[...,None]+np.where(km,.01*max(x[6],0),fl)[...,None]; f=f'{F.WORK}/s_{t}.npy'; np.save(f,s.astype(np.float32)); return f
-ch={s:D.character(s,sc) for s in ids}; real={s:F.real_lab(D.STOCKS[s],sc,EV) for s in ids}
+ch={s:D.character(s,sc) for s in ids}; real={s:F.real_lab(D.CHARTS[s],sc,EV) for s in ids}
 for s in ids: F.data_dir(s)
 LIB=F.sim.openblas()
 def ren(s,k,sf,t):
@@ -46,6 +46,6 @@ def solve(x,fit,iters,k=None):
             if fit: x=x+np.clip(d[4*ns:],-1,1); print(it,x.round(3).tolist(),flush=True)
 if __name__=='__main__':
     z=np.zeros(7)
-    if sys.argv[3]=='fit': _,k,L=solve(z,False,3); rep(L,'flat'); x,k,L=solve(z,True,2,k); rep(L,'fit')
+    if sys.argv[3]=='fit': _,k,L=solve(z,False,3); rep(L,'flat'); x,k,L=solve(z,True,int(os.environ.get('ITERS',2)),k); rep(L,'fit')
     else: _,_,L=solve(np.array(json.loads(sys.argv[3])),False,3); E=rep(L,'given'); 
     np.save(f'{F.WORK}/L_{sc}.npy',np.array([[L[s],real[s]] for s in ids]))

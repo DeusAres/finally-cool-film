@@ -10,20 +10,25 @@ import fit_cp as F
 from de00 import de00
 STOCKS = {'kodak_gold_200': 'Gold', 'kodak_ultramax_400': 'Ultramax', 'kodak_portra_160': 'Portra160', 'kodak_portra_400': 'Portra400',
           'kodak_portra_800': 'Portra800', 'kodak_ektar_100': 'Ektar'}
+FUJIS = {'fujifilm_c200': 'C200', 'fujifilm_xtra_400': 'Superia400', 'fujifilm_pro_400h': 'Pro400H'}   # the other session (its own light)
+CHARTS = {**STOCKS, **FUJIS}
 STEP = 0.06   # finite-difference step of the keys (the render is 8-bit)
 def character(stock, scan):
     js = f"import('{ROOT}/web/lib/films.js').then((m) => console.log(JSON.stringify(m.filmCharacter('{stock}', '{scan.lower()}'))))"
     return json.loads(subprocess.run(['node', '-e', js], capture_output=True, text=True, check=True).stdout)
-def frame(stock, scan, ev, over):
-    """(ours, real) Lab of the patches, ours with the keys that match the real greys (L* 15-92: neither end clips)."""
-    ch, real = character(stock, scan), F.real_lab(STOCKS[stock], scan, ev)
-    grey = F.NEUT & (real[:, 0] > 15) & (real[:, 0] < 92)
+def keyed(stock, scan, ev, ch, tag, over={}):
+    """render(k): the frame's Lab with character `ch` and the operator's keys k (density, C, M, Y); over: scanner model overrides."""
     base = F.params
-    def render(k):
+    def render(k, ch=ch, sub=''):
         def params(*a):
             p = base(*a); fr = p['scanner']['frontier']; fr['density'] = float(k[0]); fr['cmy'] = [float(v) for v in k[1:]]; fr['model'].update(over)
             return p
-        return F.render(stock, scan, F.EVS[ev], ch, f'dark_{stock}_{scan}_{ev}', params)
+        return F.render(stock, scan, F.EVS[ev], ch, f'{tag}_{stock}_{scan}_{ev}{sub}', params)
+    return render
+def frame(stock, scan, ev, over, ch=None):
+    """(ours, real) Lab of the patches, ours with the keys that match the real greys (L* 15-92: neither end clips); ch: films.js's."""
+    real = F.real_lab(CHARTS[stock], scan, ev); render = keyed(stock, scan, ev, ch or character(stock, scan), 'dark', over)
+    grey = F.NEUT & (real[:, 0] > 15) & (real[:, 0] < 92)
     k = np.zeros(4); lab = render(k)
     for _ in range(3):
         J = np.stack([(render(k + h) - lab)[grey].ravel() / STEP for h in np.eye(4) * STEP], 1)

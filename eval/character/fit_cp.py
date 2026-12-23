@@ -1,7 +1,7 @@
 """Fit a stock's FilmCharacter (engine params.rs) on the Color Precision chart frames: the mean over the frames (Frontier and
 Noritsu, -1 / 0 / +1 EV) of render(S) - render(Ref) against the same for the real scans. See eval/V4.md "Stock character".
 Ref: Gold 200, or another stock with its own character (REF_ID REF_NAME REF_CHAR.json): the Fuji charts were shot in another
-session (its light and wall), so X-Tra and Pro 400H are fitted against C200 of the same session.
+session (its wall; its light: sim.py LIGHTS), so X-Tra and Pro 400H were fitted against C200 of the same session (now fit_abs.py).
   CP_REAL=real_all.json SG_REF=ColorCheckerSG_After_Nov2014.txt python3 -I fit_cp.py STOCK_ID CP_NAME [REF_ID REF_NAME REF_CHAR.json]
 CP_REAL: eval/frontier_cp/measure_real.py over the CP Charts frames of Ref and the stock (both scanners, -1 / 0 / +1 EV; the Fuji
 ones with SET=Fuji), frames named NAME-EV-SCANNER.
@@ -18,9 +18,13 @@ WORK = os.path.abspath(os.environ.get('CHAR_WORK', 'work')); os.makedirs(WORK, e
 EVS = {'minus1EV': -1.0, '0EV': 0.0, 'plus1EV': 1.0}
 SCANS = ['Frontier', 'Noritsu']
 DS = 2   # the chart rendered at half size (same 36 mm frame: the film's spatial effects keep their size in um)
-img, cen, kd, _ = sim.scene()
-small = cv2.resize(img, (img.shape[1] // DS, img.shape[0] // DS), interpolation=cv2.INTER_AREA)
-np.save(WORK + '/scene.npy', small.astype(np.float32))
+def chart(session):
+    """The chart under a session's light (sim.py LIGHTS), at half size: saved for sf-eval; (image, SG centres, card centres)."""
+    img, cen, kd, _ = sim.scene(session)
+    small = cv2.resize(img, (img.shape[1] // DS, img.shape[0] // DS), interpolation=cv2.INTER_AREA).astype(np.float32)
+    np.save(f'{WORK}/scene_{session}.npy', small); return small, cen, kd
+small, cen, kd = [chart(s) for s in sim.LIGHTS][0]   # the centres are the same in every session
+session = lambda stock: 'Fuji' if stock.startswith('fujifilm') else 'Charts'   # the Fujis' charts were shot in another one
 NAMES = sim.NAMES
 REAL = json.load(open(os.environ.get('CP_REAL', 'real_all.json')))['frames']
 from sgref import REF
@@ -50,7 +54,7 @@ def params(stock, scan, char):
 def render(stock, scan, ev, char, tag, params=params):
     pj = f'{WORK}/p_{tag}.json'; out = f'{WORK}/r_{tag}.png'
     json.dump(params(stock, scan, char), open(pj, 'w'))
-    cmd = [f'{ROOT}/engine/target/release/sf-eval', 'image', '--params', pj, '--in', WORK + '/scene.npy', '--out', out,
+    cmd = [f'{ROOT}/engine/target/release/sf-eval', 'image', '--params', pj, '--in', f'{WORK}/scene_{session(stock)}.npy', '--out', out,
            '--output-space', 'bt2020', '--data', data_dir(stock), '--under', '0', '--gains', ','.join([str(2 ** ev)] * 3)]
     r = subprocess.run(cmd, env=dict(os.environ, LD_LIBRARY_PATH=sim.openblas()), capture_output=True, text=True)
     if r.returncode: sys.exit(r.stderr)

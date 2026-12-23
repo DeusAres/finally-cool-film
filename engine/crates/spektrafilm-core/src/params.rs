@@ -826,6 +826,8 @@ pub struct FilmRenderingParams {
 
 /// EV about mid grey (along the stock's own grey ramp) of the [`FilmCharacter`] tint knots.
 pub const CHARACTER_TINT_EV: [f64; 5] = [-3.0, -1.5, 0.0, 1.5, 3.0];
+/// EV about mid grey below which [`FilmCharacter::toe`] acts: the end of the scanners' neutralised range (`setup_neutral_ev`).
+pub const CHARACTER_TOE_EV: f64 = -1.5;
 
 /// A stock's character relative to the reference stock (Gold 200), measured on real lab scans of the same scenes on both
 /// stocks. The film-type setup puts every stock's grey ramp on G's axis (it takes out what the datasheet curves and the mask
@@ -835,7 +837,10 @@ pub const CHARACTER_TINT_EV: [f64; 5] = [-3.0, -1.5, 0.0, 1.5, 3.0];
 ///    `shadow_contrast` below mid grey (`D' < d_ref`, the print's darker half): a stock steeper in its lower mids.
 /// 2. `matrix`: interimage, `D'_c += sum_j matrix[c][j] (D'_j - mean(D'))`: a grey (equal channels) is untouched.
 /// 3. `tint_r` / `tint_b`: density added to R / B at [`CHARACTER_TINT_EV`] (linear between, held beyond), the position read
-///    on G (`(D'_G - d_ref) / d_per_ev`): + = denser R (cyan) / B (yellow) in the positive's terms: less red / less blue.
+///    on G (`(D'_G - d_ref) / d_per_ev`), in the negative's terms: + = a denser R / B layer, a redder / bluer print.
+/// 4. `toe`: extra slope of the R / B layer below [`CHARACTER_TOE_EV`], each on its own density and before the rest, as a layer's own
+///    curve: + = the thin end of the negative falls faster there (green / yellow shadows). A tint read on G colours a dark blue or
+///    red as the grey of its level; this leaves a layer the colour does expose alone.
 /// All zero = the setup alone (the reference stock, pixel-identical to before).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -845,6 +850,7 @@ pub struct FilmCharacter {
     pub matrix: [[f64; 3]; 3],
     pub tint_r: [f64; 5],
     pub tint_b: [f64; 5],
+    pub toe: [f64; 2],
 }
 
 impl FilmCharacter {
