@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.10**: **Noritsu: gialli e bianchi come quelli veri.**
+  - **Gialli vivi**: uscivano aranciati su tutte le pellicole; ora sono color limone come sullo scanner vero. Errore sulle tavole di sei Kodak
+    da 6,1 a 3,5. Arancio, verdi pieni, pelle e grigi non cambiano.
+  - **Bianchi e nuvole**: erano più crema del vero; ora sono più puliti, con ancora un po' di calore.
+  - Il Frontier e Nessuno non cambiano.
 - **v6.9**: **Scegliere la pellicola è come prendere un rullino.**
   - **Nuovo selettore**: ogni pellicola è un rullino 35 mm disegnato, con il suo colore, l'ISO e il codice DX. Quello scelto srotola la
     pellicola, con scritto com'è e quanto è forte la sua grana. Colore e bianco e nero separati. Phoenix e Sun-kissed portano la scritta "stima".

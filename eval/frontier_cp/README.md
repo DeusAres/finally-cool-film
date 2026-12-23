@@ -252,3 +252,15 @@ and keep their light. dE00 on the dark patches Frontier 6.38 -> 5.10, Noritsu 7.
 the renders). A simpler version (violets not left out) fitted on Gold, Portra 400, Ultramax and tested on Portra 160 / 800, Ektar, and the other way
 round: 6.81 -> 5.69 / 5.96 -> 5.37 and 7.45 -> 5.90 / 6.68 -> 5.67, with near-equal parameters. Why the machines do it is not known. The light gain starts at a relative chroma of 0.4 (DEEP_CHROMA):
 lower, it took a dark grey's grain for a colour (Noritsu grain +10 %, now +3 %).
+
+## Vivid yellows, whites on the Noritsu (6.10)
+dark.py's frames again, all patches: what the six Kodaks share is the machine's error, 3.9 of the Noritsu's 4.4 mean dE00.
+- **Vivid yellows** (H4 I3 K9 L7 L8 L9 M7 M8) 6-9 deg too orange in Lab (10-16 on the opponent axes, in linear light) on every stock; the ambers next to them and the greens right.
+  Refitting the 18 per-hue values in the engine cannot do it (the knots are 60 deg wide: 4.46 -> 4.15 on three stocks, the yellows as before). One
+  narrow rotation of 16 deg at opponent hue 87, vivid colours only: fitted on three stocks and tested on the other three, both ways and at -1 / 0 / +1 EV, the yellows
+  5.3-6.8 -> 2.5-3.5; greys untouched. In the engine at 0 EV hues 80-120 6.1 -> 3.5, all colours 4.38 -> 4.02.
+- **Whites** b* +2..+9 too warm: the Frontier's `highlight_neutral` 0.6 holds for the Noritsu too (chosen on Gold, Portra 400, Ultramax at 0 EV,
+  tested on the rest and at -1 / +1): greys over L* 80 dE00 2.6 / 3.8 / 2.9 / 2.5 / 5.9 -> 1.7 / 2.8 / 1.8 / 2.1 / 3.7, colours as before.
+- **Tried and left.** The same narrow rotation at 300 deg (violets +14): 0.1 better one way, worse the other. At 330 it would fold hues with the
+  magenta knot. A chroma gain per saturation (pale 0.88, vivid 1.02): worse greys. All of it on the Frontier: +0.1..-0.4, worse at -1 EV.
+- Still open: the Noritsu's darkest greys b* -3 (real +4, ours ~0), pale cyans (C5) 10 deg too cyan.

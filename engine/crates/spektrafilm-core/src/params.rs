@@ -384,6 +384,9 @@ pub struct FrontierModelParams {
     pub hue_lightness: [f64; 6],
     /// Saturation gain per hue on top of `saturation`. All 1 = off.
     pub hue_saturation: [f64; 6],
+    /// Rotation of the vivid yellows towards green, degrees (frontier.rs `vivid_yellow`): narrower than a `hue_shift` knot, ambers and
+    /// greens stay. 0 = off.
+    pub yellow_hue_shift: f64,
     /// How the machine prints dark colours.
     pub deep_colour: DeepColour,
     /// Film-type balance of this stock (Fuji "film master" setup): fixed C, M, Y
@@ -427,6 +430,7 @@ impl Default for FrontierModelParams {
             hue_shift: [0.0; 6],
             hue_lightness: [1.0; 6],
             hue_saturation: [1.0; 6],
+            yellow_hue_shift: 0.0,
             deep_colour: DeepColour::default(),
             balance_cmy: [0.0, 0.0, 0.02],
             auto: FrontierAutoParams::default(),

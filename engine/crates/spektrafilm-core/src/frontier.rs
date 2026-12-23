@@ -522,6 +522,7 @@ impl FrontierBase {
             hue_shift: m.hue_shift,
             hue_light: m.hue_lightness.map(|g| g.max(0.0)),
             hue_sat: m.hue_saturation.map(|g| g.max(0.0)),
+            yellow_shift: m.yellow_hue_shift,
             deep: m.deep_colour,
             whites: (keys.whites as f64).clamp(-1.0, 1.0),
             whites_x0: Gradation::solve(m.gradation_a, sh, m).knee_x() - WHITES_REACH,
@@ -829,6 +830,8 @@ pub struct Stage {
     hue_light: [f64; 6],
     /// Saturation gain per hue (see `FrontierModelParams::hue_saturation`).
     hue_sat: [f64; 6],
+    /// Rotation of the vivid yellows, degrees (see `FrontierModelParams::yellow_hue_shift`).
+    yellow_shift: f64,
     /// Dark colours (see `FrontierModelParams::deep_colour`).
     deep: DeepColour,
     /// Encoded slope of the gradation at mid grey (the film's mid-tone density -> level slope).
@@ -1029,7 +1032,8 @@ impl Stage {
             self.sat
         } * (1.0 + self.sat_warm * ww)
             * if self.hue_sat == [1.0; 6] { 1.0 } else { opp_hue(&lin).map_or(1.0, |h| knots(h, &self.hue_sat)) };
-        let lin = deep_colour(lin.map(|v| (l + sat * (v - l)).clamp(0.0, 1.0)), &self.deep);
+        let lin = vivid_yellow(lin.map(|v| (l + sat * (v - l)).clamp(0.0, 1.0)), self.yellow_shift);
+        let lin = deep_colour(lin, &self.deep);
         // Working space = sRGB primaries, whatever the output: only this last matrix
         // (and the sRGB transfer) knows the output space.
         let o = |r: &[f64; 3]| (r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2]).clamp(0.0, 1.0);
@@ -1059,6 +1063,24 @@ fn knots(h: f64, g: &[f64; 6]) -> f64 {
         sg += w * gi;
     }
     if sw > 0.0 { sg / sw } else { 0.0 }
+}
+
+/// The band of `yellow_hue_shift`: opponent hue of its centre and half width, degrees (the chart's yellows, 76-103; its ambers at 45-62 and greens
+/// from 120 were right), and its relative chroma ramp (under it greys keep the stock's tint, and their grain). Fitted on six Kodaks' charts
+/// (eval/frontier_cp/README.md, "Vivid yellows, whites").
+const YELLOW_BAND: (f64, f64) = (87.4, 30.0);
+const YELLOW_CHROMA: (f64, f64) = (0.3, 0.7);
+
+/// Vivid yellows turned `deg` degrees towards green.
+fn vivid_yellow(lin: [f64; 3], deg: f64) -> [f64; 3] {
+    if deg == 0.0 {
+        return lin;
+    }
+    let Some(h) = opp_hue(&lin) else { return lin };
+    let band = smooth(0.0, 1.0, 1.0 - (h - YELLOW_BAND.0).abs() / YELLOW_BAND.1);
+    let l = LUMA[0] * lin[0] + LUMA[1] * lin[1] + LUMA[2] * lin[2];
+    let c = smooth(YELLOW_CHROMA.0, YELLOW_CHROMA.1, rel_chroma(&lin, l));
+    rotate_hue(&lin, l, deg * band * c).map(|v| v.clamp(0.0, 1.0))
 }
 
 /// Relative chroma ramp of `DeepColour::lightness`. Over the grain's own chroma in a dark grey (with `HUE_LIGHT_CHROMA` the Noritsu's grain came out 10 %
@@ -1878,6 +1900,16 @@ mod tests {
         for px in ends.data.chunks(3) {
             assert!((px[0] - px[2]).abs() < 0.08, "ramp ends far from neutral: {px:?}");
         }
+    }
+
+    #[test]
+    fn vivid_yellow_turns_only_yellows_and_never_folds_the_hues() {
+        let at = |h: f64| super::rotate_hue(&[0.5, 0.2, 0.2], 0.0, h - 30.0).map(|v| v + 0.35);   // relative chroma ~0.7, opponent hue h
+        let turn = |h: f64| super::opp_hue(&super::vivid_yellow(at(h), 16.0)).unwrap() - super::opp_hue(&at(h)).unwrap();
+        assert!(turn(87.4) > 10.0 && turn(50.0).abs() < 1e-9 && turn(125.0).abs() < 1e-9, "{} {}", turn(87.4), turn(50.0));
+        let hues: Vec<f64> = (50..130).map(|h| h as f64 + turn(h as f64)).collect();
+        assert!(hues.windows(2).all(|w| w[1] > w[0]), "hue order kept: no reversed gradient");
+        assert_eq!(super::vivid_yellow([0.3, 0.29, 0.26], 16.0), [0.3, 0.29, 0.26], "a warm grey stays");
     }
 
     #[test]

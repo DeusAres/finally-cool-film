@@ -118,25 +118,29 @@ export const V4_TOE_SLOPE = [1.0, 0.75];
 // on the other three it gains as much (eval/frontier_cp/README.md, "Dark colours").
 // What the two machines share in the engine's scanner model, neither refits it (both inherit v3's Gold look, v3.16-3.18, tuned by
 // eye on 3 samples with a Gold 200 reviewer): the scanner sensors' widths (narrower B), the film-type setup's toe and its
-// neutralised range (1.5 EV: the cast out of the deep shadows; V4_TOE_SLOPE above).
-const LAB_SHARED = { sensor_fwhm_nm: [40, 50, 40], setup_toe_slope: V4_TOE_SLOPE, setup_neutral_ev: 1.5 };
-// The Frontier keeps three more of v3's ops (v3.18): cool_neutral_warm 1.0 (grey-blue cast of dark / mid low-chroma tones, e.g.
-// rock, warmed; no yellowing of the lights), highlight_neutral 0.6 from linear luma 0.38 (cream / yellow-green out of pale whites
-// and light tones), balance Y 0.02 / M 0.005 (a step of warmth in mids and lights); saturation_warm off (v3.19's sunset tuning
+// neutralised range (1.5 EV: the cast out of the deep shadows; V4_TOE_SLOPE above). highlight_neutral 0.6 from linear luma 0.38 (cream / yellow-green
+// out of pale whites and light tones; v3.18's, the Noritsu too since 6.10: its whites were b* +2..+9 warmer than the real machine's on six Kodaks at -1 / 0 /
+// +1 EV, their dE00 2.6-5.9 -> 1.7-3.7; 1.0 measured a little better but leaves no cream at all; eval/frontier_cp/README.md, "Vivid yellows, whites").
+const LAB_SHARED = { sensor_fwhm_nm: [40, 50, 40], setup_toe_slope: V4_TOE_SLOPE, setup_neutral_ev: 1.5, highlight_neutral: 0.6 };
+// The Frontier keeps two more of v3's ops (v3.18): cool_neutral_warm 1.0 (grey-blue cast of dark / mid low-chroma tones, e.g.
+// rock, warmed; no yellowing of the lights), balance Y 0.02 / M 0.005 (a step of warmth in mids and lights); saturation_warm off (v3.19's sunset tuning
 // turned yellow-orange fur pink).
-export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, highlight_neutral: 0.6, balance_cmy: [0, 0.005, 0.02], saturation_warm: 0, gradation_a: 11.15, black_point: 0.023, white_point: 0.97, white_top: 1.0, white_top_from: 0.92, shoulder_start: 0.95, shoulder_sharpness: 0,
+export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, balance_cmy: [0, 0.005, 0.02], saturation_warm: 0, gradation_a: 11.15, black_point: 0.023, white_point: 0.97, white_top: 1.0, white_top_from: 0.92, shoulder_start: 0.95, shoulder_sharpness: 0,
   saturation: 0.92, saturation_blue: 0.05, blue_hue_shift: 18, green_hue_shift: 20, sensor_peak_nm: [650, 555, 450], warm_hue_shift: 6,
   hue_lightness: [0.91, 0.93, 0.57, 0.80, 0.95, 0.93], hue_saturation: [0.86, 1.08, 0.94, 1.07, 0.77, 0.76], hue_shift: [2.4, 1.3, 6.0, 4.1, -2.9, 15.3],
   deep_colour: { luma: [0.03, 0.085], saturation: 0.68, lightness: 0.7, blue_shift: 12 } };
 // v4 Noritsu (Scanner tab): the Frontier's scanner model with a Noritsu's tone, colour and AutoSetup, fitted as V4_FRONTIER on the
-// same Color Precision Gold 200 frames scanned on their Noritsu (eval/frontier_cp). It overrides every v3 Gold-look op (none of
-// them is the Noritsu's). Tone: a 9.26, black 0.025, white 1.0 (opener whites than the Frontier's 0.97), grey L* rms 1.25.
+// same Color Precision Gold 200 frames scanned on their Noritsu (eval/frontier_cp). It overrides the v3 Gold-look ops not in LAB_SHARED (they
+// are not the Noritsu's). Tone: a 9.26, black 0.025, white 1.0 (opener whites than the Frontier's 0.97), grey L* rms 1.25.
 // Colour: per-hue lightness / saturation / rotation (6 knots, proto_all.py then the engine): dE00 6.4-6.7 -> 4.3-4.5 over
 // -1..+2 EV, chroma 1.06 of the real. The magenta rotation (31 deg) is the machine's: on the same negatives the real Noritsu
 // renders magentas / purples / violets 8-24 deg redder than the real Frontier (9 patches, every EV); here it takes dE00 4.75-4.93
 // -> 4.31-4.49 at the 4 EVs, helps 7 patches (B4 9.6 -> 2.4, H3 11.0 -> 4.7), worsens none by more than 0.2. Balance: the Noritsu's greys are warm in the shadows / mids, neutral in the lights (mid b*
 // +13 on the chart frame, +7 outdoors, against the Frontier's +4.5 / +2): C M Y +0.02 / +0.05 / +0.075 over the Frontier's
 // balance, the mean of the chart-frame fit (0.03 / 0.068 / 0.103) and the outdoor frame's about half of it.
+// yellow_hue_shift (6.10): the real Noritsu prints vivid yellows lemon, ours were 6-9 deg (Lab) too orange on every Kodak; the ambers beside
+// them right, so not a hue_shift knot. Yellow patches' dE00 at -1 / 0 / +1 EV 5.7 / 6.0 / 6.3 -> 2.9 / 2.5 / 3.0, the same on stocks and exposures
+// left out of the fit; the Frontier's yellows need none (eval/frontier_cp/README.md, "Vivid yellows, whites").
 // 4.16, skin: with each frame's light-grey cast removed, the Noritsu's skin is still +4..+5 deg yellow at every EV, the chain's
 // error the Frontier corrects with warm_hue_shift 6 (WARM_VIVID keeps the ambers): the same here. Skin hue at 0 EV +7.6 -> +2.7
 // deg, chromatic dE00 -3 / -1 / 0 / +1 / +2 7.31 / 4.48 / 4.42 / 4.49 / 4.58 -> 7.26 / 4.30 / 4.25 / 4.24 / 4.43, +3 / +4 4.71 /
@@ -144,8 +148,9 @@ export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, highlight_ne
 // The sensor peaks are v3's (v3.16: farther R), not refitted.
 export const V4_NORITSU = { ...LAB_SHARED, sensor_peak_nm: [650, 540, 450], gradation_a: 9.26, black_point: 0.025, white_point: 1.0, shoulder_start: 0.95, shoulder_sharpness: 0,
   saturation: 1.0, saturation_blue: 0, blue_hue_shift: 0, green_hue_shift: 0, saturation_warm: 0, warm_hue_shift: 6,
-  cool_neutral_warm: 0, highlight_neutral: 0, balance_cmy: [0.02, 0.055, 0.095],
+  cool_neutral_warm: 0, balance_cmy: [0.02, 0.055, 0.095],
   hue_shift: [2, -4.8, 3.1, 1.8, 1.6, 30.8], hue_lightness: [1.16, 0.99, 0.69, 0.86, 0.91, 0.94], hue_saturation: [0.84, 0.94, 0.96, 0.91, 0.62, 0.87],
+  yellow_hue_shift: 16,
   deep_colour: { luma: [0.03, 0.15], saturation: 0.95, lightness: 0.5, blue_shift: 11 } };
 // Noritsu AutoSetup: highlight-anchored, as the real machine (it barely lifts a dark frame, compensates exposure in full): the
 // highlight guard with margin -0.08, target_offset 0.10 (rms 4.2 L* on scenes rebuilt from its 20 real Gold frames; the rest is
