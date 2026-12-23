@@ -3,11 +3,16 @@ import { APP } from './android.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** localStorage that never throws (private mode, quota, disabled): reads give null, writes are dropped. `set(k, null)` removes. */
+/** localStorage that never throws (private mode, quota, disabled): reads give null, writes are dropped (`set` says whether it was kept).
+ * `set(k, null)` removes. */
 export const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+  set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; } catch { return false; } },
 };
+
+/** The control under `t` (an event's target) takes the keys as text: no shortcut there. Not the invisible switch every button carries on
+ * top (ui2.js tapTicks): a click leaves the focus on it, and it silenced every shortcut (6.13). */
+export const isTyping = (t) => !!t.closest?.('input:not([type=range], .u2hx), textarea, select, [contenteditable]');
 
 /** Long side of the 36 mm film frame, µm: every JS spatial effect (dust, clarity, lens) is defined on it, never in px,
  * and the engine's film_format_mm (grain, halation) is it too. */

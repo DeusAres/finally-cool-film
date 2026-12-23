@@ -7,9 +7,12 @@
 // `keepAbove()`: null, or px: the fit keeps the whole image above the panel with that much free under it instead (the crop is
 // edited: its bottom handles must lie neither under the panel nor under the chips over it; 4.86, user: "devono essere sempre
 // disponibili le prese").
+// `still()`: one finger does not move the image now (it holds the original, UI 2).
 const MIN_ZOOM = 0.05, MAX_ZOOM = 6;
+export const TOUCH_SLOP_PX = 8;   // a finger that moves less is still: a tap or a hold, not a pan (a choice, as iOS's ~10 pt)
+const TAP_CLICK_MS = 700;         // the mouse events a browser makes up after a tap come within this (a choice: ~300 ms in Chromium)
 
-export function initViewport({ stage, view, layers, label, margins, active, onChange, cover = () => 0, keepAbove = () => null }) {
+export function initViewport({ stage, view, layers, label, margins, active, onChange, cover = () => 0, keepAbove = () => null, still = () => false }) {
   let zoom = 1, panX = 0, panY = 0, fitted = true;
 
   function applyTransform() {
@@ -46,14 +49,15 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
 
   stage.addEventListener('wheel', (e) => { if (!active()) return; e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
 
-  let dragging = false, lastX = 0, lastY = 0, pinchDist = 0, pinchZoom = 1, lastTap = 0;
+  let dragging = false, panning = false, lastTouch = -Infinity, lastX = 0, lastY = 0, pinchDist = 0, pinchZoom = 1, lastTap = 0;
   const dist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
   stage.addEventListener('touchstart', (e) => {
+    lastTouch = performance.now();
     if (!active()) return;
     // one finger on an overlay (the crop box) is the overlay's; a second finger anywhere starts the pinch (a pinch with a
     // finger on the crop box kept a stale pinchDist and zoomed oddly)
     if (e.touches.length === 1 && !e.target.closest('.overlay')) {
-      dragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+      dragging = true; panning = false; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
       // Double tap: toggle fit ↔ 100% at the tapped point.
       const now = performance.now();
       if (now - lastTap < 300) { fitted ? setZoom(1 / devicePixelRatio, lastX, lastY) : fitToScreen(); lastTap = 0; }
@@ -67,6 +71,8 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
     if (e.touches.length === 1 && dragging) {
       e.preventDefault();
       const t = e.touches[0];
+      if (still() || (!panning && Math.hypot(t.clientX - lastX, t.clientY - lastY) < TOUCH_SLOP_PX)) return;
+      if (!panning) { panning = true; lastX = t.clientX; lastY = t.clientY; }   // from here: no jump by the slop
       panX += t.clientX - lastX; panY += t.clientY - lastY; lastX = t.clientX; lastY = t.clientY; fitted = false;
       applyTransform();
     } else if (e.touches.length === 2) {
@@ -83,7 +89,10 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
     applyTransform();
   });
   window.addEventListener('mouseup', () => { dragging = false; });
-  stage.addEventListener('dblclick', (e) => { if (active()) fitted ? setZoom(1 / devicePixelRatio, e.clientX, e.clientY) : fitToScreen(); });
+  stage.addEventListener('dblclick', (e) => {
+    if (!active() || performance.now() - lastTouch < TAP_CLICK_MS) return;   // a double tap is touchstart's: the browser's own dblclick after it undid it
+    fitted ? setZoom(1 / devicePixelRatio, e.clientX, e.clientY) : fitToScreen();
+  });
   // The stage also changes size when the slider panel is resized.
   new ResizeObserver(() => { if (fitted) fitToScreen(); }).observe(stage);
 
