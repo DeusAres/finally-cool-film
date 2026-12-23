@@ -14,6 +14,15 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 
 ## App (v4.0)
 
+- **v6.6**: **Grana rifatta: ogni pellicola ha i suoi cristalli, e la grana è l'immagine.**
+  - **Quantità e dimensione per pellicola**, dalla chimica: cristalli di alogenuro d'argento più grandi = grana più forte, nuvolette di
+    colorante (o argento, nel bianco e nero) = quanto è fine. Dalla più fine: Ektar 100, Portra 160, T-Max 100, Portra 400, C200, X-Tra,
+    Ultramax, Pro 400H, Portra 800, Gold, Sun-kissed, Phoenix; nel bianco e nero T-Max 400, Tri-X, FP4, HP5, Delta 3200. Tarate su
+    scansioni vere delle stesse tavole su Frontier e Noritsu: scarto medio entro il 10 % circa (15 pellicole; Phoenix e Sun-kissed sono stime).
+  - **Bianco e nero con la grana dell'argento**: cresce fino alle luci, non si concentra nelle ombre come nel colore.
+  - **Bordi non più troppo netti**: la luce si diffonde nell'emulsione a grandezza vera (era dimezzata) e lo scanner sfoca immagine e grana
+    insieme. Il Frontier è più morbido, il Noritsu più nitido e con la grana più in vista, come le macchine vere.
+  - Il cursore Grana al valore di partenza è la grana vera della pellicola.
 - **v6.5**: **Otto pellicole nuove, e ogni scanner legge le pellicole a modo suo.**
   - **Bianco e nero**: Tri-X 400, T-Max 100, T-Max 400, HP5 Plus, FP4 Plus, Delta 3200. Curve, sensibilità ai colori e grana vengono
     dalle schede Kodak e Ilford e da scansioni vere fatte su Frontier e Noritsu. Grigio puro su tutti gli scanner.

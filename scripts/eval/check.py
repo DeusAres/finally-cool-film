@@ -49,10 +49,10 @@ TOL = {'band': 1.0, 'L': 1.0, 'edges': 0.05, 'tex': 0.03, 'chart': 0.15}
 # (engine, wasm, app.js, the look's modules, the harness itself) runs the full set. Two Chromiums at once save only ~20 %
 # (4 preview cases: 72 s at --jobs 1, 58 s at 2, 53 s at 4: SwiftShader is CPU bound), so --jobs stays 1.
 DEPLOY = 'origin/claude/spektrafilm-mobile-web-har40e'
-# Files that can move a render: the served app (web/: the engine counts only once rebuilt into web/pkg), the check's own cases,
-# baseline and harness, and the case photos. Engine sources, tests, docs, other scripts and unused samples cannot (user 2026-11-11:
-# a test-only engine change and a deleted sample ran the full ~14 min set).
+# Files that can move a render: the served app (web/, with the engine built into web/pkg: ENGINE), the check's own cases, baseline and
+# harness, and the case photos. Docs, other scripts and unused samples cannot.
 AUTO_RENDER = re.compile(r'^(web/|eval/check/|scripts/eval/(check\.py|render\.cjs)$)')
+ENGINE = re.compile(r'^engine/(Cargo\.(toml|lock)|crates/(?!spektrafilm-eval/).*\.(rs|wgsl|toml))$')
 AUTO_UI = re.compile(r'^(README\.md|VERSION|CLAUDE\.md|eval/.*\.md|scripts/mascot/.*|web/index\.html|'
                      r'web/lib/(ui2|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android)\.js)$')
 AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
@@ -65,8 +65,8 @@ AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 AREAS = {
     'geometry': (re.compile(r'^(web/lib/(tilt|cropui|filmframe)\.js|scripts/eval/areas/geometry\.mjs)$'),
                  'Raddrizza, Ritaglia, quarter turns, frame margins: invariants (node, < 1 s)'),
-    'grain': (re.compile(r'^(web/pkg/.*|web/lib/look\.js|scripts/eval/areas/grain\.py|eval/check/grain_baseline\.json)$'),
-              'a flat wedge, Nessuno and Frontier: grain strength, colour, clump size, fine share (~1 min)'),
+    'grain': (re.compile(r'^(web/pkg/.*|web/lib/(look|films)\.js|eval/grain/ours\.(py|cjs)|scripts/eval/areas/grain\.py|eval/check/grain_baseline\.json)$'),
+              'a wedge with edges, Gold and Tri-X on the scanners: grain strength, colour, size, sharpness (~30 s)'),
     'sliders': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|lens|lens-gpu|hypertone|invert|output|color|sliders)\.js|'
                            r'scripts/eval/areas/sliders\.cjs|eval/check/sliders_baseline\.json)$'),
                 'every slider moves the image its way and by its size (~3 min)'),
@@ -76,7 +76,11 @@ AREAS = {
 def changed_files():
     """Files changed since the deploy branch (committed or not)."""
     git = lambda *a: subprocess.run(['git', '-C', ROOT, *a], capture_output=True, text=True, check=True).stdout.split()
-    return sorted(set(git('diff', '--name-only', f'{DEPLOY}...HEAD') + git('diff', '--name-only', 'HEAD')))
+    files = set(git('diff', '--name-only', f'{DEPLOY}...HEAD') + git('diff', '--name-only', 'HEAD'))
+    # web/pkg is built, not in git: the engine sources it is built from stand for it (until 6.6 an engine change alone ran no check)
+    if any(ENGINE.match(f) for f in files):
+        files.add('web/pkg/')
+    return sorted(files)
 
 
 def auto_areas(changed):
