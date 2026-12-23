@@ -999,6 +999,7 @@ body[data-backdrop="white"] #stage { background: #f4f4f4; }
 .u2ib svg { width: 22px; height: 22px; }
 .u2ib:disabled { color: #5d554d; }
 .u2pri { background: var(--accent); color: #1a1307; display: flex; gap: 6px; font-weight: 600; font-size: 15px; margin-left: 6px; height: 38px; padding: 0 14px; }
+#u2share, #u2prog { scroll-margin-bottom: 12px; }   /* showJob: not flush with the screen's edge */
 /* text enlarged to 200 % (Android's setting): what no longer fits shortens or scrolls, nothing leaves the screen (Esporta, the groups, Perforata) */
 .u2head, #u2export, #u2export span, .u2nav button { min-width: 0; } #u2export { flex: 0 1 auto; } .u2ib:not(#u2export) { flex: none; }
 #u2export span, .u2nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } #frameChips { overflow-x: auto; scrollbar-width: none; }
