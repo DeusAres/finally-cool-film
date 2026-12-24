@@ -30,7 +30,7 @@ const watchFrame = async () => {
   const look = () => {
     const v = $('view'), f = $('frameLayer'), style = FRAME_STYLES[+$('frame').value];
     if (style !== 'none' && getComputedStyle(f).display !== 'none') {
-      const { mx, my } = frameMargins(style, v.width, v.height, +$('filedPct').value / 100);
+      const { mx, my } = frameMargins(style, v.width, v.height, { nero: +$('neroPct').value / 100, limato: +$('filedPct').value / 100 }[style]);
       window.__seen++;
       if (f.width !== v.width + 2 * mx || f.height !== v.height + 2 * my) window.__off.push(`${v.width}x${v.height} in ${f.width}x${f.height}`);
     }

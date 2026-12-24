@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.24**: **Cornici: seguono la pellicola e il Bordo.**
+  - Pellicole in bianco e nero: cornice nera neutra, scritte e luce di bordo bianche (erano ambra e arancioni anche su Tri-X).
+  - Intera: attorno alla pellicola c'è il colore del Bordo (prima una fascia bianco sporco sua, dentro il bianco del Bordo).
+  - Bordo nero: ha il suo Spessore, da 0,25 a 3 % (default 0,5 %, com'era).
+  - Perforata: la luce di bordo ha la grana della pellicola, niente più righe sul cielo. Limato: il taglio non finisce più tranciato dritto dove la lima va a fondo.
 - **v6.23**: **La polvere che vedi è quella che salvi.**
   - Ogni volta che una foto si riapriva (Libreria, esportazione di gruppo) la polvere veniva sorteggiata di nuovo: il file poteva averne una diversa da quella vista. Ora è
     della foto, come la grana, finché non premi Mescola; e Mescola resta con le modifiche della foto e si annulla.

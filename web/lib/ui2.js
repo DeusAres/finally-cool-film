@@ -11,7 +11,7 @@ import { tipText, bindTip, showTip } from './tips.js';
 import { download } from './encoder.js';
 import { initMascot } from './mascot.js';
 import { tiltRuler } from './ruler.js';
-import { FRAME_STYLES, FRAME_NAMES, FILED_DEFAULT } from './filmframe.js';
+import { FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
 import { onThumbDoubleTap } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
 import { TOUCH_SLOP_PX } from './viewport.js';
@@ -35,7 +35,7 @@ const GROUPS = [
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 // A slider with no tool of its own, set by a button of the tool it belongs to (sliderPane): alone it does nothing. id of the tool: its id
 const PART = { vignette: 'falloff' };
-export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct', 'holeColor', 'framePrint'];
+export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'neroPct', 'filedPct', 'holeColor', 'framePrint'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
   .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
@@ -119,6 +119,7 @@ const EASE = 'cubic-bezier(.2,.8,.2,1)';
 // (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (the tilt dial's 10 px per tick);
 // swatches; the app reads #borderPct / #borderColor (app.js). The Cornice (filmframe.js) sits next to it: #frame.
 const FILED_TICK = 0.05, FILED_BIG = 0.25, FILED_PX = 300;
+const NERO_TICK = 0.25, NERO_BIG = 0.5, NERO_PX = 110;   // the Bordo nero's (6.24): 0.25-3 %
 const BORDER_TICK = 0.25, BORDER_PX = 40, SWATCHES = ['#ffffff', '#f3ead8', '#d9d4cc', '#111111'];
 // the holes' colour (intera, perforata; 5.6): the scanner's black (filmframe.js HOLE, the default) or the Bordo's light ones
 const HOLE_SWATCHES = ['#030304', ...SWATCHES.slice(0, 3)];
@@ -706,13 +707,15 @@ export function initUI2(api) {
     bc.value = store.get('fcf_borderColor') || SWATCHES[0];
     fr.value = Math.max(0, FRAME_STYLES.indexOf(store.get('fcf_frame')));
     // Carrier limato's Spessore: the visible black, % of the long side (filmframe.js FILED_DEFAULT 0.25 %), a dial as Bordo's
-    // (FILED_TICK % a tick, a number every FILED_BIG %, FILED_PX px per 1 %: 0.1-1 % fits the panel's width); shown with limato
-    const fp = $('filedPct'), fpRow = $('filedRow');
-    fp.value = store.get('fcf_filedPct') ?? fp.value;
+    // (FILED_TICK % a tick, a number every FILED_BIG %, FILED_PX px per 1 %: 0.1-1 % fits the panel's width); shown with limato. The Bordo
+    // nero has its own (NERO_*), a value apart: the two blacks are not the same width.
+    const fp = $('filedPct'), np = $('neroPct'), fpRow = $('filedRow');
     const filedFmt = (v) => `Spessore ${+(+v).toFixed(2)}%`;
-    tiltRuler($('filedRuler'), fp, $('frameOut'), { fmt: filedFmt, tickLabel: (d) => `${+d.toFixed(2)}`, tick: FILED_TICK, big: FILED_BIG, px: FILED_PX,
-      snap: FILED_TICK / 2, home: FILED_DEFAULT * 100 });
-    fp.addEventListener('input', () => { store.set('fcf_filedPct', fp.value); syncF(); });
+    for (const [inp, dial, tick, big, px, home] of [[np, 'neroRuler', NERO_TICK, NERO_BIG, NERO_PX, NERO_DEFAULT], [fp, 'filedRuler', FILED_TICK, FILED_BIG, FILED_PX, FILED_DEFAULT]]) {
+      inp.value = store.get(`fcf_${inp.id}`) ?? inp.value;
+      tiltRuler($(dial), inp, $('frameOut'), { fmt: filedFmt, tickLabel: (d) => `${+d.toFixed(2)}`, tick, big, px, snap: tick / 2, home: home * 100 });
+      inp.addEventListener('input', () => { store.set(`fcf_${inp.id}`, inp.value); syncF(); });
+    }
     const pct = (v) => (v ? `${+v.toFixed(2)}%` : 'off');
     tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => (d ? `${d}` : 'off'), tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
     // a row of swatches and a free picker for the colour input `inp`; returns its sync (the chosen one marked)
@@ -750,8 +753,9 @@ export function initUI2(api) {
       foRow.hidden = st !== 'intera' && st !== 'perforata';
       all.hidden = st !== 'intera'; all.setAttribute('aria-pressed', String(pr.value === '1'));
       syncHoleSw();
-      fpRow.hidden = st !== 'limato';
-      $('frameOut').textContent = fpRow.hidden ? '' : filedFmt(fp.value);
+      const width = { nero: np, limato: fp }[st], home = st === 'nero' ? NERO_DEFAULT : FILED_DEFAULT;
+      fpRow.hidden = !width; $('neroRuler').hidden = width !== np; $('filedRuler').hidden = width !== fp;
+      $('frameOut').textContent = width ? filedFmt(width.value) : ''; $('frameOut').classList.toggle('on', !!width && +width.value !== home * 100);
       refreshTransformChips();
     };
     fc.querySelectorAll('[data-f]').forEach((x) => x.onclick = () => {
@@ -1199,7 +1203,7 @@ body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2d
 /* a 40 px ring in a finger's 44 px, side by side */
 .u2tr .icons { gap: 0; margin-right: -2px; } .u2tr .iconbtn { width: 44px; height: 44px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px #4a433b; } .u2tr #cropLock[aria-pressed="true"] { border-color: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
 .u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; gap: 10px; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 60px; min-width: 44px; gap: 4px; }
-.u2tr .bordo .tilthead { min-height: 26px; } .u2tr :is(#borderRuler, #filedRuler) { height: 44px; }
+.u2tr .bordo .tilthead { min-height: 26px; } .u2tr :is(#borderRuler, #neroRuler, #filedRuler) { height: 44px; }
 /* a colour: a 26 px dot in a finger's 44 px (the rest is its transparent border) */
 .u2sws { display: flex; align-items: center; margin-left: -9px; transition: opacity .15s; } .u2sws.off { opacity: .3; pointer-events: none; }
 .u2sws :is(button, .u2pick) { flex: none; width: 44px; height: 44px; border: 9px solid transparent; border-radius: 50%; padding: 0; position: relative; overflow: hidden; background-clip: padding-box !important; box-shadow: inset 0 0 0 1.5px #6b635a; }

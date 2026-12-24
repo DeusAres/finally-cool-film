@@ -8,12 +8,14 @@
 //   - the camera gate's edge, between picture and rebate, is soft (~1-2 px at 12 MP: the gate sits a hair off the
 //     emulsion), very slightly wavy, rounded at the corners, and eats a few px into the picture.
 // Styles (FRAME_STYLES):
-//   - nero: the rebate as a thin band (0.5 % of the long side, user's choice) on all sides, cut straight by the scan crop;
+//   - nero: the rebate as a thin band (0.5 % of the long side by default, user's choice; Spessore 0.25-3 %) on all sides, cut straight by
+//     the scan crop;
 //   - limato: the darkroom "filed carrier": a thinner band (0.25 % on average by default, Spessore 0.1-1 %), its outer edge the carrier opening filed
 //     by hand (straight file strokes, rough corners). No white of its own: beyond the filed edge the frame is transparent,
 //     the app's mat shows (user, 2026-11-08: "la parte nera è troppo spessa e un po' troppo irregolare, senza bordo
 //     bianco, tipo 0.25 %");
-//   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, carrier white around. The
+//   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, the app's mat around (6.24:
+//     it had the carrier's own off-white, a second, dirtier white inside the mat's). The
 //     canvas keeps the picture's aspect (5.6, user: "rispetti l'aspect ratio della foto"): the rails add more across the
 //     film than the gaps along it, so the strip runs on past the inter-frame gap into its blank neighbours (unexposed film:
 //     rebate, holes going on) until it is as long as the aspect asks; the edge print this frame's only, or on along the whole
@@ -48,9 +50,10 @@ const REBATE_GRAIN = 0.32;             // ± relative level, per pixel: grain an
 export const HOLE = [3, 3, 4];         // no film: the scanner's clipped black, a hair darker than the rebate. The default of the holes'
                                        // colour (frame options: the user picks it, 5.6, "anche il colore dei buchi dev'essere modificabile")
 const HOLE_NOISE = 0.9;                // ± levels: the scanner's own noise in a hole (was 0.3 x HOLE's 3 levels, kept absolute for any colour)
-const CARRIER = [250, 248, 244];       // carrier metal (blocked light, inverted): paper white, per the brief
-const CARRIER_UNEVEN = 1.6;            // ± levels, slow: the carrier's own sheen. Visual
 const AMBER = [255, 180, 70];          // latent-image edge print, per the brief
+// A silver film (opts.mono) has no mask and one layer: its rebate is neutral, at REBATE's level, and what light printed on it only lightens
+// (white: a grey print or fog would darken a sky). Visual
+const MONO = { rebate: [13, 13, 13], print: [240, 240, 240], fog: [255, 255, 255] };
 
 // Camera gate (all styles), per the brief: it eats 1-3 px at 12 MP into the picture, edge ramp ~1.5 px at 12 MP.
 const GATE_EAT = [1 * PX12, 3 * PX12];  // mm, min and max of the inward offset
@@ -59,7 +62,7 @@ const GATE_RAMP = 1.5 * PX12;          // mm
 const GATE_RADIUS = 0.3;               // mm, corner radius: "slightly rounded". A visual choice, unverified
 
 // nero, limato: widths as fractions of the picture's long side (user's choice: "about 0.5 %").
-const BAND = 0.005;                    // nero: black rebate band
+export const NERO_DEFAULT = 0.005;     // nero: black rebate band (Spessore's default)
 // limato: the visible black's mean width (Spessore, a fraction of the long side) is the band's inner width + the file's mean
 // reach (~0.1 %) + the gate's bite (~0.05 %): measured (seed 7, 6000 px) 0.25 % for a 0.12 % band (user, 2026-11-08).
 export const FILED_DEFAULT = 0.0025;   // Spessore's default: the 0.25 % of 2026-11-08
@@ -73,6 +76,7 @@ const FILED_SLOPE = 0.025;             // mm per mm, the most a cut leans off th
 const FILED_BITE = 0.07;               // share of cuts that are short deep bites (the file slipped). Visual
 const FILED_TAPER = 0.12;             // mm per mm: how steeply a cut runs out past its ends (~7°). Visual
 const FILED_LEAN = 0.5;               // share of the roughness a side's line may lean or bow by. Visual
+const FILED_KNEE = 0.6;                // share of the most the file reaches where its depth starts to bend. Visual
 const FILED_BURR = 0.004;              // mm, the teeth's burr along the edge. Visual
 // Corner radius of the filed opening, in band widths. The opening is the picture's box grown by the band b: a corner of radius
 // r keeps the picture's corner inside while r <= (2 + sqrt 2) b = 3.4 b, hence at most 2 b. (It was 0.25-0.7 mm, safe with the
@@ -83,7 +87,7 @@ const FILED_RAMP = 2.5 * PX12;         // mm: the carrier sits above the film, a
 // intera: 135 film (ISO 1007), mm.
 const RAIL = 5.5;                      // film edge to picture: (35 - 24) / 2
 const GAP = 2.0;                       // rebate past each end of the picture: the inter-frame gap (38 mm pitch - 36)
-const CARRIER_MM = 1.2;                // carrier white beyond the film's edges and the strip's ends (brief)
+const CARRIER_MM = 1.2;                // the mat's colour beyond the film's edges and the strip's ends (brief)
 const PERF = { along: 1.98, across: 2.79, r: 0.5, pitch: 4.75 };   // KS perforation and pitch
 const PERF_EDGE = 2.2;                 // hole centre from the film edge: within the 2.0-2.4 mm of real 35 mm; leaves a 1.9 mm band for the edge print
 const PERF_RAMP = 1 * PX12;            // mm: a punched edge, sharp (brief: "soft 1 px")
@@ -109,6 +113,7 @@ const FILM_W = 35;                     // mm, 135 film's width: the picture's sh
 const OUTER = 0.2;                     // mm: the scan's black just past the film's slit edges and the frame's ends (the reference: ~0.7 % of the short side). Visual
 const FOG = [255, 140, 50];            // light leaking onto the film's edge (the reference's orange glow): screen-like, as the print. Visual
 const FOG_PEAK = 0.75;                 // its most, at the film's edge, falling to 0 at the picture's usual edge (RAIL in). Visual: 0.35, then 0.75 (user, 5.6: "più forte", as the reference)
+const FOG_GRAIN = 0.12;                // ± relative strength, per pixel: an exposure has the emulsion's grain; without it the 8-bit coverage showed as bands on a sky. Visual
 const FOG_PATCH = 9;                   // mm: the leak's strength wanders along the film on this scale (stronger in places). Visual
 
 // ---------- noise ----------
@@ -151,16 +156,17 @@ const rampPx = (mm, u) => Math.max(MIN_RAMP_PX, mm * u);
 
 // ---------- geometry ----------
 
-/** Film-space layout: picture L x S px (long x short), u px per mm, margins ML along the film and MS across it. `filed`:
- * limato's Spessore (visible black, fraction of the long side). */
-function layout(style, W, H, filed) {
+/** Film-space layout: picture L x S px (long x short), u px per mm, margins ML along the film and MS across it. `width`:
+ * Spessore, nero's and limato's visible black (fraction of the long side). */
+function layout(style, W, H, width = style === 'nero' ? NERO_DEFAULT : FILED_DEFAULT) {
   const L = Math.max(W, H), S = Math.min(W, H), u = style === 'perforata' ? S / FILM_W : L / FRAME_MM;
-  const m = style === 'nero' ? [BAND * L, BAND * L]
-    : style === 'limato' ? [Math.ceil((filedBand(filed) + FILED_ROUGH) * L), Math.ceil((filedBand(filed) + FILED_ROUGH) * L)]   // the band's furthest reach
+  const reach = Math.ceil((filedBand(width) + FILED_ROUGH) * L + rampPx(FILED_RAMP, u) / 2);   // limato: the band's furthest, its soft edge whole
+  const m = style === 'nero' ? [width * L, width * L]
+    : style === 'limato' ? [reach, reach]
     : style === 'intera' ? interaMargins(L, S, u) : [0, 0];
   const ML = Math.round(m[0]), MS = Math.round(m[1]);
   // intera: the film beyond each end of the picture, mm (the carrier's white past it)
-  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: filedBand(filed) * L, ends: ML / u - CARRIER_MM };
+  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: filedBand(width) * L, ends: ML / u - CARRIER_MM };
 }
 /** intera's margins [along, across] (px): across, the rail and the carrier; along, at least the gap and the carrier, and as
  * much more film as makes the canvas L : S (the picture's aspect). */
@@ -170,8 +176,8 @@ function interaMargins(L, S, u) {
 }
 
 /** Integer px added on each side of a W x H picture: left = right = mx, top = bottom = my. */
-export function frameMargins(style, W, H, filed = FILED_DEFAULT) {
-  const g = layout(style, W, H, filed);
+export function frameMargins(style, W, H, width) {
+  const g = layout(style, W, H, width);
   return g.portrait ? { mx: g.MS, my: g.ML } : { mx: g.ML, my: g.MS };
 }
 
@@ -235,6 +241,8 @@ function pictureCover(F, x, y) {
  * envelope of overlapping straight facets: flat runs, sharp kinks where one cut takes over from another, the odd deep
  * bite. A fine burr of file teeth on top.
  */
+/** `d` up to `most`, bending from FILED_KNEE of it: a cut that would go deeper keeps its shape (cut off, it ran dead straight along the canvas). */
+const roll = (most, d) => { const k = FILED_KNEE * most; return d <= k ? d : k + (most - k) * (1 - Math.exp((k - d) / (most - k))); };
 function filedOpening(R, g) {
   const { u, ML, MS, L, S, FW, FH, band } = g, rough = FILED_ROUGH * L / u;
   const side = (along) => {
@@ -258,7 +266,7 @@ function filedOpening(R, g) {
     }
     for (let i = 0; i < along; i++) {
       // burr: file teeth, ~0.5 px at 12 MP
-      a[i] = -Math.min(rough, a[i] + FILED_BURR * noise1(sd, (i + 0.5) / u / 0.015)) * u;   // negative: the opening grows outwards
+      a[i] = -roll(rough, a[i] + FILED_BURR * noise1(sd, (i + 0.5) / u / 0.015)) * u;   // negative: the opening grows outwards
     }
     return a;
   };
@@ -285,21 +293,20 @@ function grainTile(sd) {
 }
 
 /**
- * The film's colours: the grain tile and the slow fields of the film-space canvas (rebate unevenness, the carrier's
- * sheen), sampled every ~0.1 mm and interpolated: they vary over mm, a per-pixel evaluation would cost most of the frame
+ * The film's colours: the grain tile and the slow field of the film-space canvas (rebate unevenness), sampled every ~0.1 mm and interpolated: they vary over mm, a per-pixel evaluation would cost most of the frame
  * for nothing.
  */
-function palette(seed, g) {
+function palette(seed, g, mono) {
   const sd = seed >>> 0, { u, FW, FH } = g;
   const step = Math.max(1, Math.round(0.1 * u)), nx = Math.ceil(FW / step) + 2, ny = Math.ceil(FH / step) + 2;
-  const reb = new Float32Array(nx * ny), car = new Float32Array(nx * ny);
+  const reb = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const xm = i * step / u, ym = j * step / u;
-    // rebate: 4 mm and 1 mm patches; carrier: 3 mm
+    // 4 mm and 1 mm patches
     reb[j * nx + i] = 1 + REBATE_UNEVEN * (0.7 * noise2(sd, xm / 4, ym / 4) + 0.3 * noise2(sd + 1, xm, ym));
-    car[j * nx + i] = CARRIER_UNEVEN * noise2(sd + 2, xm / 3, ym / 3);
   }
-  return { seed: sd, tile: grainTile(sd + 3), reb, car, nx, step };
+  return { seed: sd, tile: grainTile(sd + 3), reb, nx, step, mono,
+    ...(mono ? MONO : { rebate: REBATE, print: AMBER, fog: FOG }) };
 }
 /** The slow field `f` of palette `P` at film px (x, y). */
 function slowAt(P, f, x, y) {
@@ -312,14 +319,8 @@ const chromaAt = (P, cx, cy) => P.tile[((cy + 211) & GRAIN_MASK) * GRAIN_TILE + 
 
 /** The rebate's colour at film px (x, y) / canvas px (cx, cy) into `c` (floats, 0-255). */
 function rebateInto(P, c, x, y, cx, cy) {
-  const k = slowAt(P, P.reb, x, y) * (1 + REBATE_GRAIN * grainAt(P, cx, cy)), ch = 0.3 * REBATE_GRAIN * chromaAt(P, cx, cy);
-  c[0] = REBATE[0] * k * (1 + ch); c[1] = REBATE[1] * k; c[2] = REBATE[2] * k * (1 - ch);
-}
-/** Mix `c` towards the carrier's white by `t`. */
-function carrierMix(P, c, t, x, y, cx, cy) {
-  if (t <= 0) return;
-  const d = slowAt(P, P.car, x, y) + 0.4 * grainAt(P, cx, cy);
-  c[0] += (CARRIER[0] + d - c[0]) * t; c[1] += (CARRIER[1] + d - c[1]) * t; c[2] += (CARRIER[2] + d - c[2]) * t;
+  const k = slowAt(P, P.reb, x, y) * (1 + REBATE_GRAIN * grainAt(P, cx, cy)), ch = P.mono ? 0 : 0.3 * REBATE_GRAIN * chromaAt(P, cx, cy), R = P.rebate;
+  c[0] = R[0] * k * (1 + ch); c[1] = R[1] * k; c[2] = R[2] * k * (1 - ch);
 }
 /** The hole's colour (`hole`, the user's) with the scanner's own noise at canvas px (cx, cy), into `h`. */
 function holeInto(P, hole, h, cx, cy) {
@@ -519,8 +520,8 @@ function shadePerforata(F, x, y, cx, cy, out, o) {
   c[0] = c[1] = c[2] = c[3] = 0;
   const edge = Math.min(ym, T.Sm - ym);   // mm to the nearer slit edge
   // light fogging the edge: strongest at it, gone a rail's width in; its strength wanders along the film
-  if (edge < RAIL) over(c, FOG, FOG_PEAK * (1 - smooth(edge / RAIL)) * (0.55 + 0.45 * noise1(T.fog, xm / FOG_PATCH)));
-  if (edge < RAIL) { const t = inkAt(F, x, y, xm, ym, cx, cy); if (t) over(c, AMBER, t); }
+  if (edge < RAIL) over(c, F.P.fog, FOG_PEAK * (1 - smooth(edge / RAIL)) * (0.55 + 0.45 * noise1(T.fog, xm / FOG_PATCH)) * (1 + FOG_GRAIN * grainAt(F.P, cx, cy)));
+  if (edge < RAIL) { const t = inkAt(F, x, y, xm, ym, cx, cy); if (t) over(c, F.P.print, t); }
   // the holes (the user's colour), then past the film's edges and the frame's ends the scan's black (no film, no choice)
   const hole = edge < PERF_EDGE + PERF.across ? perfCover(xm, ym, ym < T.Sm / 2 ? PERF_EDGE : T.Sm - PERF_EDGE, T.Lm / 2, u, T.perfRamp) : 0;
   if (hole > 0) { holeInto(F.P, F.hole, F.h, cx, cy); over(c, F.h, hole); }
@@ -547,38 +548,37 @@ function shadeLimato(F, x, y, cx, cy, out, o) {
 
 function shadeIntera(F, x, y, cx, cy, out, o) {
   const c = F.c, P = F.P, xm = (x - F.ML) / F.u, ym = (y - F.MS) / F.u, f = filmCover(F, x, y, xm, ym);
-  if (f <= 0) { c[0] = c[1] = c[2] = 0; carrierMix(P, c, 1, x, y, cx, cy); put(out, o, c, 1); return; }
+  if (f <= 0) { c[0] = c[1] = c[2] = 0; put(out, o, c, 0); return; }   // past the film: the mat's
   rebateInto(P, c, x, y, cx, cy);
   if (y < F.MS || y > F.MS + F.S) {
     const band = F.strip.printBand;
     if (y > band[0] && y < band[1]) {
       const t = inkAt(F, x, y, xm, ym, cx, cy);
-      if (t) for (let k = 0; k < 3; k++) c[k] = 255 - (255 - c[k]) * (1 - t * AMBER[k] / 255);   // screen: light added
+      if (t) for (let k = 0; k < 3; k++) c[k] = 255 - (255 - c[k]) * (1 - t * P.print[k] / 255);   // screen: light added
     }
     const p = holeCover(F, xm, ym);
     if (p > 0) holeMix(F, c, p, cx, cy);
   }
-  carrierMix(P, c, 1 - f, x, y, cx, cy);
-  put(out, o, c, 1 - pictureCover(F, x, y) * f);
+  put(out, o, c, f * (1 - pictureCover(F, x, y)));
 }
 
 const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perforata: shadePerforata };
 
 /** Everything a style draws from (style, seed, W, H, the options). The same fields for every style, so every scene has one shape. */
-function buildScene(style, seed, W, H, { filed, hole, repeat }) {
-  const g = layout(style, W, H, filed), R = rng(seed), G = gate(R, g);
+function buildScene(style, seed, W, H, { width, hole, repeat, mono }) {
+  const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g);
   const opening = style === 'limato' ? filedOpening(R, g) : null;
-  const P = palette(R() * 4294967296, g);
+  const P = palette(R() * 4294967296, g, mono);
   const T = style === 'intera' ? strip(R, g, repeat) : style === 'perforata' ? sprockets(R, g) : null;
   // perforata: the picture is untouched between the rails' fog and the ends' black
   const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, RAIL * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - RAIL * g.u - 1] : G.safe;
   return { ...g, gate: G, safe, filed: opening, strip: T, P, hole, c: new Float64Array(4), h: new Float64Array(3) };
 }
 
-/** The frame's options (the user's, Cornice): Spessore of limato (fraction of the long side), the holes' colour (sRGB 0-255),
- * intera's print on along the whole strip or this frame's only. */
-export const FRAME_OPTS = { filed: FILED_DEFAULT, hole: HOLE, repeat: false };
-export const frameOptsKey = (o) => `${o.filed}|${o.hole.join(',')}|${+o.repeat}`;
+/** The frame's options (the user's, Cornice): Spessore of nero and limato (fraction of the long side; undefined: the style's default), the
+ * holes' colour (sRGB 0-255), intera's print on along the whole strip or this frame's only. And the film's: mono, a silver one. */
+export const FRAME_OPTS = { width: undefined, hole: HOLE, repeat: false, mono: false };
+export const frameOptsKey = (o) => `${o.width}|${+o.mono}|${o.hole.join(',')}|${+o.repeat}`;
 
 let cached = null;                     // the last scene: an export draws the same frame strip after strip
 function scene(style, seed, W, H, opts) {
