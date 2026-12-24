@@ -25,6 +25,7 @@
 // short "all fine"); a tap on the bubble, or its tool's button, closes it and the advice stays quiet for this photo. No DOM outside the mascot's own elements; the host (ui2.js) gives the photo's pixels and opens tools.
 
 import { W, H, PAL, IDLE, FRAMES } from './rullino.js';
+import { num } from './util.js';
 
 const WHITE_CLIP_PCT = 3, BLACK_CLIP_PCT = 3, DARK_L = 40, LIGHT_L = 78;
 const CAST_ABS = 14, CAST_SHIFT = 6, SAT_UP = 1.3, SAT_DOWN = 0.7, CHROMA_MIN = 3, CHROMA_MAX = 30;
@@ -105,7 +106,7 @@ const SHORT_OF = { labSat: 'Saturazione', vibrance: 'Vividezza', temp: 'Temperat
  * is shown; `ref`: the statistics of the same frame as this scanner gives it with every slider at its default, or null;
  * `modified(id)`: moved from its default. Advice: { key, text, tool }. */
 export function advise(s, scanner, has, ref = null, modified = () => false) {
-  const lab = scanner !== 'none', pct = (v) => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+  const lab = scanner !== 'none', pct = (v) => `${v < 10 ? num(v, 1) : Math.round(v)}%`;
   const pick = (...ids) => ids.find((id) => has(id)) || null;
   const bright = lab ? pick('labD', 'ev') : pick('nbBright', 'ev'), brightName = bright === 'labD' ? 'Densità' : bright === 'nbBright' ? 'Luminosità' : 'Esposizione';
   if (s.whitePct > WHITE_CLIP_PCT) {
@@ -141,7 +142,7 @@ export function advise(s, scanner, has, ref = null, modified = () => false) {
   }
   // the colours' strength: the slider that moved it (Temperatura too: on a near-grey frame a light's colour scales the little
   // colour there is), else the saturation of the scanner shown
-  const ratio = fit && ref.chroma > 1 ? s.chroma / ref.chroma : 1, vsRef = `x${ratio.toFixed(1)} rispetto alla scansione senza ritocchi`;
+  const ratio = fit && ref.chroma > 1 ? s.chroma / ref.chroma : 1, vsRef = `x${num(ratio, 1)} rispetto alla scansione senza ritocchi`;
   const satTool = () => ['labSat', 'vibrance', 'temp'].find(mod) || pick('labSat', 'vibrance');
   const name = (t, verb) => (t === 'temp' ? 'riporta Temperatura luce verso 0' : `${verb} ${SHORT_OF[t] || 'la saturazione'}`);
   if (ratio > SAT_UP || s.chroma > CHROMA_MAX) {

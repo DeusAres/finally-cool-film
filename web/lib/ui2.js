@@ -1,11 +1,11 @@
-// UI 2 (the default since 4.25; the classic UI: its menu, or ?ui1): one big slider at a time, the tools of a group in a strip, four groups
-// (Base, Scanner, Trasforma, Effetti), undo / redo and Esporta in the header, the export options in a sheet.
+// UI 2 (the default since 4.25; the classic UI: its menu, or ?ui1): on the phone the photo, its film and scanner on one line (filmbands.js), one
+// slider at a time and a strip of them all; undo / redo and Esporta in the header, the export options in a sheet. How it looks: skin.js.
 // Desktop (DESK, util.js: the CSS's query; user, 2026-11-11: "più friendly nella disposizione"): a right-hand column
 // with the histogram on top, the groups as tabs and every tool of the group listed at once (Lightroom-style).
 // The strip and one-slider-at-a-time stay for phones and portrait tablets.
 // Built over the app's own controls: the classic panes stay in the page (hidden) and remain the one source of truth: UI 2
 // sets their values and dispatches their events, reads their labels and their formatted outputs. Prototype: user, 2026-11-03.
-import { store, DESK, isTyping } from './util.js';
+import { store, DESK, isTyping, num } from './util.js';
 import { initPill, exportSays, exportedSays, PILL_CSS } from './pill.js';
 import { tipText, bindTip, showTip } from './tips.js';
 import { download } from './encoder.js';
@@ -14,20 +14,24 @@ import { tiltRuler } from './ruler.js';
 import { MAT_RATIOS } from './mat.js';
 import { autoDid } from './scanauto.js';
 import { FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
-import { onThumbDoubleTap } from './sliders.js';
+import { onThumbDoubleTap, FORMAT } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
 import { TOUCH_SLOP_PX } from './viewport.js';
 import { allDone, dropDone } from './catalog.js';
 import { zipWriter } from './zip.js';
-import { FILMS, FILM_DEFAULT, GRAIN_STEPS, filmCard } from './films.js';
+import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
+import { MOTION, swap, enter, morph, reduced, MOTION_CSS } from './motion.js';
+import { filmPicker, bandList, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
+import { scaleHTML } from './scale.js';
+import { SKIN_CSS, TONES, toneChosen, chooseTone, setTone } from './skin.js';
 
 const $ = (id) => document.getElementById(id);
 
 // Groups and their tools (input ids, in order). A tool whose row is in a hidden block (the scanner's own rows) is left out.
 const GROUPS = [
   // Base: the camera and the film (stage boundaries, CLAUDE.md); the scanner's keys (density, colour) are the Scanner's.
-  // Pellicola (stock, 5.0: lib/films.js) first, the film everything else here acts on.
-  { id: 'base', name: 'Base', icon: 'base', tools: ['stock', 'ev', 'temp', 'vibrance', 'grain', 'halation'] },
+  // The film everything else here acts on (stock, 5.0) has a place of its own: the picker (filmbands.js).
+  { id: 'base', name: 'Base', icon: 'base', tools: ['ev', 'temp', 'vibrance', 'grain', 'halation'] },
   { id: 'scanner', name: 'Scanner', icon: 'look', tools: ['scan', 'labD', 'nbBright', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'htLo', 'htHi', 'hypersharp', 'mshift', 'yshift'] },
   { id: 'transform', name: 'Trasforma', icon: 'crop', tools: [] },
   { id: 'effects', name: 'Effetti', icon: 'fx', tools: ['texture', 'clarity', 'sharp', 'ca', 'vignette', 'dust'] },
@@ -41,7 +45,7 @@ const GROUPS = [
 const PART = { vignette: 'falloff' };
 export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint', 'frameNo'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
-  .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
+  .filter((id) => id !== 'scan' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
  * "copia tutto quello che salverebbe un preset"): { film, scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn.
  * The stock always: a snapshot without one is Gold 200's (app.js UI2_SNAPSHOT), so is a preset saved before the stocks (5.0),
@@ -94,6 +98,8 @@ const I = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   minus: '<path d="M6 12h12"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>', down: '<path d="M6 9l6 6 6-6"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   histo: '<path d="M3 20V14l3-3 3 4 4-10 4 8 4-2v9z"/>',
   log: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
@@ -105,7 +111,7 @@ const I = {
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
   ig: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/>',
 };
-const ICON = { stock: 'film', scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
+const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
   labGrad: 'curve', labHi: 'hi', labLo: 'lo', labSat: 'sat', labBright: 'ev', htLo: 'lo', htHi: 'hi', hypersharp: 'sharp',
   halation: 'glow', texture: 'weave', clarity: 'gem', sharp: 'sharp', ca: 'fringe', vignette: 'corners', dust: 'dust' };
 // Vignettatura's button: how its corners darken (falloff), three places of a slider that did nothing with no vignette on (6.21). A value in
@@ -113,12 +119,6 @@ const ICON = { stock: 'film', scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'd
 const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
-// Motion: a group / tool change slides the content the way the selection moved (FLOW +1, user: from a tab on the left to one
-// on the right the content goes left -> right, "si vede che si sposta"; -1 would be the carousel convention), by a share of
-// the panel's width (groups SLIDE_W, a tool's title + slider TOOL_W) with a blur (BLUR_PX, half for a tool), eased out;
-// "Riduci movimento" keeps only the fade. Choices.
-const FLOW = 1, SLIDE_W = 0.35, TOOL_W = 0.25, BLUR_PX = 6, SLIDE_MS = 260, TOOL_MS = 200;
-const EASE = 'cubic-bezier(.2,.8,.2,1)';
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
 // (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (the tilt dial's 10 px per tick);
 // swatches; the app reads #borderPct / #borderColor (app.js). The Cornice (filmframe.js) sits next to it: #frame.
@@ -132,26 +132,6 @@ const HOLE_SWATCHES = ['#030304', ...SWATCHES.slice(0, 3)];
 // (the full ones were cut there); filmframe.js FRAME_NAMES are the full ones, for a screen reader
 const FRAME_SHORT = { none: 'Nessuna', nero: 'Nero', limato: 'Limato', intera: 'Intera', perforata: 'Perforata' };
 
-// Pellicola: the stocks as 35 mm cartridges on a shelf (the mascot's family), the chosen one with its film pulled out and what it is
-// like written on it. On the phone the shelf scrolls sideways, with a jump to each group beside it; on the desktop it is a grid under the film.
-const FILM_GROUPS = [['color', 'Colore', 'tint'], ['bw', 'Bianco e nero', 'halfdisc']];
-const GRAIN_NAMES = ['finissima', 'fine', 'media', 'marcata', 'grossa'];   // by films.js filmCard's step
-/** The camera-readable DX squares for `iso`, true = bare metal: the ground contact, then the speed (third stops from ISO 25: the full
- * stops in binary, the third in the last two). The real code, drawn on the label. */
-function dxCode(iso) {
-  const n = Math.round(3 * Math.log2(iso / 25)), stop = Math.floor(n / 3);
-  return [true, !!(stop & 1), !!(stop & 2), !!(stop & 4), ...[[true, false], [false, true], [true, true]][n % 3]];
-}
-function filmRoll({ id }) {
-  const c = filmCard(id), grain = GRAIN_NAMES[c.step - 1], est = c.estimate ? ' Resa stimata.' : '';
-  return `<button role="radio" class="u2film" data-film="${id}" style="--label:${c.label};--base:${c.base}"
-    aria-label="${esc(`${c.name}, ISO ${c.iso}. ${c.line}. Grana ${grain}.${est}`)}">
-    <span class="u2can"><small>ISO</small><b>${c.iso}</b><span class="u2dx">${dxCode(c.iso).map((m) => `<i${m ? ' class="m"' : ''}></i>`).join('')}</span></span>
-    <span class="u2strip"><span class="u2info"><span class="u2edge">${esc(c.edge)}</span><span class="u2line">${c.line}</span>
-      <span class="u2gr">Grana ${grain}<span class="u2dots">${Array.from({ length: GRAIN_STEPS }, (_, i) => `<i${i < c.step ? ' class="m"' : ''}></i>`).join('')}</span>${c.estimate ? '<em>stima</em>' : ''}</span></span></span>
-    <span class="u2fn">${esc(c.under)}</span></button>`;
-}
-
 /** A phone on its side: the panel is a column beside the photo, as on the desktop, with the phone's own tools in it (one at a time).
  * Under the photo it covered four fifths of it. Short windows only: DESK starts at 500 px of height. */
 const SIDE = matchMedia('(orientation: landscape) and (max-height: 499px)');
@@ -164,7 +144,7 @@ const haptic = () => navigator.vibrate?.(5);
 const TICK = '<input type="checkbox" switch class="u2hx" tabindex="-1" aria-hidden="true">';
 /** Horizontal strips: a native switch takes a sideways drag as its own (it slides the switch), so the strip would not
  * scroll (the user's iPhone, 4.26). Their buttons get no switch and no tick. */
-const SCROLLERS = '.u2tools, .u2films, #cropFormats, #gridFormats';
+const SCROLLERS = '.u2tools, .u2bands, .u2plist, #cropFormats, #gridFormats';
 /** Give every button under `root` its invisible switch (the tap lands on it, bubbles to the button's handler). */
 function tapTicks(root) {
   const btns = [...(root.querySelectorAll ? root.querySelectorAll('button') : []), ...(root.tagName === 'BUTTON' ? [root] : [])];
@@ -188,21 +168,27 @@ export function initUI2(api) {
     document.documentElement.style.height = document.body.style.height = `${innerWidth < innerHeight ? screen.height : screen.width}px`;
   };
   fitScreen(); addEventListener('resize', fitScreen);
-  document.head.insertAdjacentHTML('beforeend', `<style>${CSS}${PILL_CSS}</style>`);
-  const controls = $('controls'), reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  document.head.insertAdjacentHTML('beforeend', `<style>${MOTION_CSS}${CSS}${PILL_CSS}${BANDS_CSS}${SKIN_CSS}</style>`);
+  const controls = $('controls');
   let open = null;  // the sheet on screen (sheet, close)
   let job = null;   // the export running, or just done and still to be saved (see the export sheet)
   // header: open / menu, undo, redo, Esporta
   const ib = (id, icon, label, extra = '') => `<button class="u2ib" id="${id}" aria-label="${label}" title="${label}"${extra}>${svg(icon)}</button>`;
-  document.querySelector('header').insertAdjacentHTML('beforeend', `<div class="u2head">
-    ${ib('u2open', 'open', 'Apri foto')}${ib('u2menu', 'more', 'Altro', ' aria-haspopup="dialog"')}
+  document.querySelector('header').insertAdjacentHTML('beforeend', `<div class="u2rec" id="u2rec">${LOOK_BAR}</div><div class="u2head">
+    ${ib('u2open', 'open', 'Apri foto')}<span id="u2count"></span>${ib('u2menu', 'more', 'Altro', ' aria-haspopup="dialog"')}
     <button class="u2ib" id="u2light"></button>
     ${ib('u2movie', 'movie', 'Modalità Movie: tutto a destra, spazio libero a sinistra')}
     ${ib('u2undo', 'undo', 'Annulla')}${ib('u2redo', 'redo', 'Ripeti')}
-    <button class="u2ib u2pri" id="u2export" aria-label="Esporta" aria-haspopup="dialog">${svg('share')}<span>Esporta</span></button></div>`);
+    <button class="u2ib u2pri" id="u2export" aria-label="Esporta" aria-haspopup="dialog">${svg('share')}<span>Esporta</span></button></div><div class="u2pkbar"></div>`);
   $('u2open').onclick = () => $('pick').click();
+  // the panel: the film and scanner on the photo, the tool in hand, every tool in a strip (phone) or the groups as tabs (desktop); fine
+  // adjustment's own two buttons; the picker, in place of them all
   controls.insertAdjacentHTML('beforebegin', `<div id="u2">
+    <div class="u2lb"><button class="u2look" id="u2look" aria-haspopup="true"><i></i><span></span>${svg('down')}</button>${ib('u2pre', 'preset', 'Preset')}</div>
     <div class="u2slot" id="u2slot"></div>
+    <div class="u2dock"><div class="u2tools" role="toolbar" aria-label="Strumenti"></div><button id="u2all">${svg('menu')}<span>Tutti</span></button></div>
+    <div class="u2finebar"><button class="u2sec" id="u2finehist">${svg('histo')}<span>Istogramma</span></button></div>
+    <div id="u2pk"></div>
     <nav class="u2nav" aria-label="Strumenti">${GROUPS.map((g) => `<button data-g="${g.id}">${svg(g.icon)}<span>${g.name}</span></button>`).join('')}</nav></div>`);
   const slot = $('u2slot');
   // the status line (render times, messages) stays in the page, unseen, as the app's own (the checks read it); its messages are the
@@ -214,24 +200,19 @@ export function initUI2(api) {
     if (DESK.matches) u2.prepend($('histo')); else $('stage').append($('histo'));
     document.body.classList.toggle('u2desk', DESK.matches);
     document.body.classList.toggle('u2side', SIDE.matches);
-    coverSync();
+    (DESK.matches ? $('u2pk') : document.querySelector('header')).prepend(document.querySelector('.u2pkbar'));   // the picker's tabs: in its card, or in the header's place
   };
-  // phone: the panel lies over the photo's bottom, see-through (user 2026-11-14: "semi opaca, si vede la foto dietro, non
-  // troppo trasparente né troppo scura"). --u2h, its height, lifts what sits on the stage's bottom edge and tells the fit
-  // (viewport.js cover) how much of the stage it covers; 0 on the desktop (the panel is a column there).
-  const coverSync = () => document.body.style.setProperty('--u2h', DESK.matches || SIDE.matches ? '0px' : `${u2.offsetHeight}px`);
-  new ResizeObserver(coverSync).observe(u2);
   place();
-  for (const q of [DESK, SIDE]) q.addEventListener('change', () => { place(); draw(false); });
+  for (const q of [DESK, SIDE]) q.addEventListener('change', () => { closePicker(); fine(false); place(); draw(false); });
   // before the first photo there is nothing to edit: the panel, undo and Esporta stay away and the stage is the welcome (#empty:
   // the shelf of films and Scegli foto). The app shows #tools with the photo (app.js showPreview).
   const tools = $('tools'), empty = $('empty');
   const syncEmpty = () => {
     const on = tools.hidden, was = document.body.classList.contains('u2empty');
-    document.body.classList.toggle('u2empty', on);
+    document.body.classList.toggle('u2empty', on); syncTone();
     if (!was || on) return;
-    coverSync(); $('fit').click();   // the photo was fitted to a stage without the panel
-    if (!DESK.matches && !SIDE.matches && !reduce.matches) u2.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: SLIDE_MS, easing: EASE });
+    $('fit').click();   // the photo was fitted to a stage without the panel
+    if (!DESK.matches && !SIDE.matches) enter(u2, { from: 'bottom' });
   };
   new MutationObserver(syncEmpty).observe(tools, { attributes: true, attributeFilter: ['hidden'] });
   const syncExport = () => { $('u2export').disabled = $('export').disabled && !job?.running; };
@@ -241,26 +222,24 @@ export function initUI2(api) {
   const movie = (on) => { document.body.classList.toggle('u2movie', on); $('u2movie').setAttribute('aria-pressed', on); store.set('fcf_movie', on ? '1' : '0'); };
   movie(store.get('fcf_movie') === '1');
   $('u2movie').onclick = () => movie(!document.body.classList.contains('u2movie'));
-  // The backdrop behind the photo (user 2026-12-08): a tap cycles nero (the app's own dark) -> grigio -> bianco; only the
-  // backdrop, the panels stay dark. The button shows the current one (moon, half disc, sun). Remembered (a convenience).
-  const BACKDROPS = [['dark', 'moon', 'Sfondo nero'], ['grey', 'halfdisc', 'Sfondo grigio'], ['white', 'sun', 'Sfondo bianco']];
-  const backdrop = (k) => {
-    const [id, icon, name] = BACKDROPS[k];
-    document.body.dataset.backdrop = id; store.set('fcf_backdrop', id);
+  // The ground the opened photo is judged on (user 2026-12-08): a tap cycles dark -> grey -> light, the panels with it (skin.js). The button shows
+  // the current one (moon, half disc, sun). The welcome is always light: there is no photo to judge.
+  function syncTone() { setTone(tools.hidden ? 'white' : toneChosen()); }
+  const syncLight = () => {
+    const [, icon, name] = TONES.find(([id]) => id === toneChosen());
     Object.assign($('u2light'), { innerHTML: svg(icon), title: `${name} (tocca per cambiare)` });
-    $('u2light').setAttribute('aria-label', `${name} dietro la foto: tocca per cambiare`);
+    $('u2light').setAttribute('aria-label', `${name}: tocca per cambiare`);
   };
-  // 4.74's two-way switch kept its light (grey) choice in fcf_light
-  const was = store.get('fcf_backdrop') || (store.get('fcf_light') === '1' ? 'grey' : 'dark');
-  backdrop(Math.max(0, BACKDROPS.findIndex(([id]) => id === was)));
-  $('u2light').onclick = () => backdrop((BACKDROPS.findIndex(([id]) => id === document.body.dataset.backdrop) + 1) % BACKDROPS.length);
+  syncTone(); syncLight();
+  $('u2light').onclick = () => { const k = TONES.findIndex(([id]) => id === toneChosen()); chooseTone(TONES[(k + 1) % TONES.length][0]); syncTone(); syncLight(); };
 
   // --- over the photo: the histogram (phone: a tap puts it away, its icon brings it back), A/B, Adatta with the zoom beside it
   $('stage').insertAdjacentHTML('beforeend', `<button class="overlay u2float" id="u2hist" aria-label="Mostra l'istogramma">${svg('histo')}</button>`);
-  const histogram = (on) => { document.body.classList.toggle('u2nohist', !on); store.set('fcf_histo', on ? null : '0'); };
+  const histogram = (on) => { document.body.classList.toggle('u2nohist', !on); store.set('fcf_histo', on ? null : '0'); $('u2finehist').setAttribute('aria-pressed', String(on)); };
   histogram(store.get('fcf_histo') !== '0');
   $('histo').onclick = () => { if (!DESK.matches) { histogram(false); haptic(); } };
   $('u2hist').onclick = () => { histogram(true); haptic(); };
+  $('u2finehist').onclick = () => { histogram(document.body.classList.contains('u2nohist')); haptic(); };
   $('fit').append($('zoomLabel'));
   const cmp = $('compare'), hold = (on) => cmp.dispatchEvent(new PointerEvent(on ? 'pointerdown' : 'pointerup'));   // A/B's own press (app.js)
   cmp.title = 'Originale: tieni premuto (tasto O)';
@@ -287,16 +266,11 @@ export function initUI2(api) {
   const letGo = () => { endHold(); hold(false); };
   addEventListener('blur', letGo); document.addEventListener('visibilitychange', letGo);
 
-  // --- while a slider moves the panel steps aside: only its own row stays, on the photo it changes (phone upright, and only if the
-  // photo runs on under the panel). DRAG_MS: a tap on the track does not make the panel blink (a choice).
-  const DRAG_MS = 140;
-  let dragTimer = 0;
-  const dragOn = () => {
-    if (dragTimer || DESK.matches || SIDE.matches || $('view').getBoundingClientRect().bottom < u2.getBoundingClientRect().top + 24) return;
-    dragTimer = setTimeout(() => document.body.classList.add('u2drag'), DRAG_MS);
-  };
-  const dragOff = () => { clearTimeout(dragTimer); dragTimer = 0; document.body.classList.remove('u2drag'); };
-  for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) addEventListener(ev, dragOff, { capture: true });
+  // what lies over the photo keeps to the photo: its edges as insets of the stage, a zoomed one's the stage's own (app.js: after every move)
+  function placed() {
+    const v = $('view').getBoundingClientRect(), s = $('stage').getBoundingClientRect(), px = (n) => `${Math.max(0, Math.round(n))}px`;
+    for (const [k, n] of [['--pt', v.top - s.top], ['--pr', s.right - v.right], ['--pb', s.bottom - v.bottom]]) $('stage').style.setProperty(k, px(n));
+  }
 
   // --- undo / redo: a snapshot after every finished edit (slider release, a tap)
   let hist = [api.snapshot()], at = 0;
@@ -358,6 +332,7 @@ export function initUI2(api) {
   const typing = (e) => isTyping(e.target) || open || tools.hidden || document.body.classList.contains('lblib');
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && open) { close(); return; }
+    if (e.key === 'Escape' && picking()) { closePicker(); return; }
     if (typing(e)) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); go(e.shiftKey ? 1 : -1); }
     else if (e.key.toLowerCase() === 'o' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) hold(true);
@@ -366,19 +341,56 @@ export function initUI2(api) {
 
   // --- tools
   const rowOf = (id) => $(id)?.closest('.row');
-  const scanName = () => $(SCANS.find((b) => $(b)?.getAttribute('aria-checked') === 'true') || SCANS[0])?.textContent.trim() ?? '';
-  const filmName = () => $('stock')?.selectedOptions[0]?.textContent ?? '';
-  const visible = (id) => { if (id === 'scan') return !!$(SCANS[0]); if (id === 'stock') return !!$('stock'); const r = rowOf(id); return r && !r.hidden && !r.closest('#labRows[hidden],#neutralRows[hidden],#frontierRows[hidden]'); };
+  const visible = (id) => { if (id === 'scan') return !!$(SCANS[0]); if (id === 'stock') return true; const r = rowOf(id); return r && !r.hidden && !r.closest('#labRows[hidden],#neutralRows[hidden],#frontierRows[hidden]'); };
   const labelOf = (id) => (id === 'dust' ? SHORT.dust : rowOf(id).querySelector('label').textContent.trim());   // the classic pane calls it Quantità, under a title Polvere
   const valueOf = (id) => $(id).nextElementSibling?.textContent ?? '';
-  const modified = (id) => id !== 'scan' && id !== 'stock' && (Math.abs(+$(id).value - api.baseOf(id)) > 1e-9 || (id in PART && modified(PART[id])));
+  const modified = (id) => id !== 'scan' && (Math.abs(+$(id).value - api.baseOf(id)) > 1e-9 || (id in PART && modified(PART[id])));
   const edgeAt = () => Math.round(+$('falloff').value * (EDGES.length - 1));
   let group = 'base', sel = { base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
 
   function toolsOf(g) { return GROUPS.find((x) => x.id === g).tools.filter(visible); }
-  function chips(ids, cur) {
-    return `<div class="u2tools">${ids.map(([id, name, icon, val, mod]) => `<button class="u2t${id === cur ? ' on' : ''}${mod ? ' mod' : ''}" data-t="${id}" aria-pressed="${id === cur}">
-      ${svg(icon)}<span>${name}</span><span class="v">${val}</span></button>`).join('')}</div>`;
+  // the phone's strip: every slider and Trasforma's five, in the order a photo is worked on; the scanner itself is the picker's
+  const TR_NAMES = { grid: 'Griglia', tilt: 'Raddrizza', crop: 'Ritaglia', border: 'Bordo', frame: 'Cornice' }, TR_ICON = { grid: 'grid', tilt: 'level', crop: 'crop', border: 'photo', frame: 'frame' };
+  const trValue = { grid: () => $('gridOut').textContent, tilt: () => $('tiltOut').textContent, crop: () => $('cropOut').textContent, border: () => matName(), frame: () => FRAME_SHORT[FRAME_STYLES[+$('frame').value]] };
+  const trModified = { grid: () => $('gridOut').textContent !== 'Terzi', tilt: () => +$('tilt').value !== 0, crop: () => $('cropOut').textContent !== 'Libero', border: () => matName() !== 'off', frame: () => +$('frame').value > 0 };
+  const inHand = () => [...toolsOf('base'), ...Object.keys(TR_NAMES), ...toolsOf('scanner').filter((id) => id !== 'scan'), ...toolsOf('effects')];
+  const groupOf = (t) => (t in TR_NAMES ? 'transform' : GROUPS.find((g) => g.tools.includes(t)).id);
+  const isMod = (t) => (t in TR_NAMES ? trModified[t]() : modified(t));
+  const says = (t) => (t in TR_NAMES ? trValue[t]() : valueOf(t));
+  const dock = u2.querySelector('.u2dock .u2tools');
+  /** The strip and the film's line as things are now; the tool in hand in sight. */
+  function syncDock() {
+    const { label } = filmCard($('stock').value);
+    $('u2look').querySelector('i').style.setProperty('--label', label);
+    $('u2look').querySelector('span').textContent = `${filmOf($('stock').value).short} · ${scannerNow() === 'none' ? 'senza scanner' : SCANNER_NAME[scannerNow()]}`;
+    $('u2look').setAttribute('aria-label', `Pellicola e scanner: ${$('u2look').querySelector('span').textContent}. Tocca per cambiare`);
+    syncLookBar($('u2rec'), $('stock').value, SCANNER_NAME[scannerNow()]);
+    if (DESK.matches) return;
+    const ids = inHand();
+    if ([...dock.children].map((b) => b.dataset.t).join() !== ids.join()) {
+      dock.innerHTML = ids.map((t) => `<button class="u2t" data-t="${t}">${svg(ICON[t] || TR_ICON[t] || 'base')}<span>${TR_NAMES[t] || SHORT[t] || labelOf(t)}</span><span class="v"></span></button>`).join('');
+      for (const b of dock.children) b.onclick = () => pickTool(b.dataset.t);
+    }
+    for (const b of dock.children) {
+      const t = b.dataset.t, on = t === sel[group], mod = isMod(t);
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('mod', mod); b.querySelector('.v').textContent = mod ? says(t) : '';
+    }
+  }
+  const showChip = (smooth) => dock.querySelector('.u2t.on')?.scrollIntoView({ behavior: smooth && !reduced() ? 'smooth' : 'auto', block: 'nearest', inline: 'center' });
+  /** Another tool in hand (phone). */
+  function pickTool(t) {
+    const g = groupOf(t), ids = inHand(), dir = Math.sign(ids.indexOf(t) - ids.indexOf(sel[group]));
+    if (g === group && sel[g] === t) return;
+    if (group === 'transform') parkAll();
+    if (g !== group) api.openTab(g === 'transform' ? 'transform' : 'film');
+    group = g; sel[g] = t; haptic(); syncCrop(); draw(true, dir); showChip(true);
+  }
+  /** Fine adjustment: the tool in hand with its value large and its scale the panel's width, in the same room (skin.js .u2fine). */
+  function fine(on) {
+    if (document.body.classList.contains('u2fine') === on) return;
+    document.body.classList.toggle('u2fine', on);
+    enter(slot, { from: on ? 'bottom' : 'top', by: 14 });
+    if (!on) showChip(false);
   }
   /** What the scanner's Auto did to this photo. */
   function scanSaid() {
@@ -393,25 +405,21 @@ export function initUI2(api) {
       <div class="u2seg" role="radiogroup" aria-label="Scanner">${SCANS.filter($).map((b) => `<button role="radio" aria-checked="${on(b)}" data-scan="${b}" class="${on(b) ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div>
       <div class="u2sayrow">${cur === 'scanNone' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`}<p class="u2say">${api.scanAuto.applied() && cur !== 'scanNone' ? scanSaid() : tipText(cur) || ''}</p></div></div>`;
     }
-    // Pellicola: the chosen one is marked by wireFilms (the classic select stays the one source of truth)
-    if (id === 'stock') return `<div class="u2tool" data-id="stock"><div class="u2top"><span class="u2name">Pellicola</span></div><div class="u2shelf">
-      <div class="u2jump">${FILM_GROUPS.map(([k, name, icon]) => `<button data-kind="${k}" aria-label="Vai a ${name}">${svg(icon)}<span>${k === 'bw' ? 'B/N' : name}</span></button>`).join('')}</div>
-      <div class="u2films" role="radiogroup" aria-label="Pellicola">${FILM_GROUPS.map(([k, name]) => `<div class="u2fset" data-kind="${k}"><span class="u2fcap">${name}</span>${
-    FILMS.filter((f) => filmCard(f.id).kind === k).map(filmRoll).join('')}</div>`).join('')}</div></div></div>`;
     const el = $(id), name = labelOf(id);
     // the tool's own button, between the steps
     const own = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : id === 'vignette' ? '<button class="u2auto"><span></span></button>'
       : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
-    // one row, name | slider | value (see .u2row); under it, on the phone, always in the same places: what it does under the name, one
-    // step back / on under the track's ends (the tool's own button between them), Azzera under the value
-    return `<div class="u2tool u2row" data-id="${id}"><span class="u2name">${name}</span>
-      <div class="u2track"><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
-      <span class="u2val">${valueOf(id)}</span>
+    // name, value and Azzera on a line, the scale under it between one step back and one on (skin.js .u2row); the desktop's: name | slider | value
+    return `<div class="u2tool u2row" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
+      <div class="u2track"><span class="u2ticks" aria-hidden="true">${scaleHTML(el, api.baseOf(id), (v) => api.format(id, v))}</span><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
+      <span class="u2val" role="button" tabindex="0" title="Regolazione fine">${valueOf(id)}</span>
       <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span>Cosa fa</span></button>
         <button class="u2step" data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button>
         <button class="u2reset" aria-label="Azzera ${name}" title="Azzera"${modified(id) ? '' : ' disabled'}>${svg('reset')}<span>Azzera</span></button></div></div>`;
   }
+  const SCAN_KIND = { scanNone: 'none', scanFrontier: 'frontier', scanNoritsu: 'noritsu' };
   const SCANNER_NAME = { none: 'Nessuno', frontier: 'Frontier', noritsu: 'Noritsu' };
+  const scannerNow = () => SCAN_KIND[SCANS.find((b) => $(b)?.getAttribute('aria-checked') === 'true')] || 'none';
   /** The photo has preset `p`'s look now. */
   function wears(p) {
     const now = lookOf(api.snapshot()), look = lookOf(p);
@@ -423,7 +431,7 @@ export function initUI2(api) {
       <button class="u2psave">${svg('save')}<span>Salva</span></button></div>
       <div class="u2plist">${list.length ? list.map((p, i) => {
     const film = filmCard(p.film), on = wears(p);
-    return `<div class="u2pitem${on ? ' on' : ''}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><i style="--label:${film.label}"></i><span><b>${esc(p.name)}</b><small>${esc(film.name)}${p.scanner ? ` · ${SCANNER_NAME[p.scanner] ?? ''}` : ''}</small></span>${on ? svg('check') : ''}</button>
+    return `<div class="u2pitem${on ? ' on' : ''}" style="--label:${film.label}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><span><b>${esc(p.name)}</b><small>${esc(film.name)}${p.scanner ? ` · ${SCANNER_NAME[p.scanner] ?? ''}` : ''}</small></span>${on ? svg('check') : ''}</button>
         <button class="u2pdel" data-i="${i}" aria-label="Elimina ${esc(p.name)}">${svg('trash')}</button></div>`;
   }).join('')
         : '<div class="u2pempty">Un preset è un look da riusare: pellicola, scanner, effetti, bordo e cornice. Regola la foto, dai un nome e salva.</div>'}</div></div>`;
@@ -432,19 +440,10 @@ export function initUI2(api) {
     if (g === 'presets') return presetsPane();
     if (g === 'transform') {
       if (DESK.matches) return `<div class="u2list">${Object.keys(TR).map((t) => `<div class="u2tool u2tr" data-tr="${t}"></div>`).join('')}</div>`;
-      const t = sel.transform;
-      const strip = chips([['grid', 'Griglia', 'grid', $('gridOut').textContent, $('gridOut').textContent !== 'Terzi'],
-        ['tilt', 'Raddrizza', 'level', $('tiltOut').textContent, +$('tilt').value !== 0],
-        ['crop', 'Ritaglia', 'crop', $('cropOut').textContent, $('cropOut').textContent !== 'Libero'],
-        ['border', 'Bordo', 'photo', matName(), matName() !== 'off'],
-        ['frame', 'Cornice', 'frame', +$('frame').value ? FRAME_SHORT[FRAME_STYLES[+$('frame').value]] : '', +$('frame').value > 0]], t);
-      return `<div class="u2tool u2tr" data-tr="${t}"></div>${strip}`;
+      return `<div class="u2tool u2tr" data-tr="${sel.transform}"></div>`;
     }
     const ids = toolsOf(g);
-    if (DESK.matches) return `<div class="u2list">${ids.map(sliderPane).join('')}</div>`;
-    if (!ids.includes(sel[g])) sel[g] = ids[0];
-    return sliderPane(sel[g]) +
-      chips(ids.map((id) => [id, SHORT[id] || labelOf(id), ICON[id] || 'base', id === 'scan' ? scanName() : id === 'stock' ? filmName() : modified(id) ? valueOf(id) : '', modified(id)]), sel[g]);
+    return DESK.matches ? `<div class="u2list">${ids.map(sliderPane).join('')}</div>` : sliderPane(sel[g]);
   }
 
   // the transform blocks of the classic pane (ruler, crop formats) move into UI 2 and back on demand: their listeners stay
@@ -458,12 +457,12 @@ export function initUI2(api) {
   // (user: the border and the frame belong around the cropped photo, not the whole one)
   // and the grid over the photo all the time Trasforma is open (user 2026-12-08)
   const CROP_EDIT = ['grid', 'tilt', 'crop'];
-  // u2trans first: on the phone the A/B chip, the mascot and the histogram leave the whole photo its room above the panel, and the fit
-  // (cropEditing's) measures what is left
-  const editsCrop = () => group === 'transform' && CROP_EDIT.includes(sel.transform);
+  // u2trans: on the phone the A/B chip, the mascot and the histogram leave the crop box's handles alone; with the picker up it is the photo again
+  const transforming = () => group === 'transform' && !picking();
+  const editsCrop = () => transforming() && CROP_EDIT.includes(sel.transform);
   const syncCrop = () => {
-    document.body.classList.toggle('u2trans', group === 'transform');
-    api.cropGrid(group === 'transform'); api.cropEditing(editsCrop());
+    document.body.classList.toggle('u2trans', transforming());
+    api.cropGrid(transforming()); api.cropEditing(editsCrop());
   };
 
   // Preset: save the current Scanner + Effetti tools under the typed name; a tap on a name applies it (one undo step),
@@ -475,7 +474,7 @@ export function initUI2(api) {
       const nm = name.value.trim() || freeName('Preset'), again = loadPresets().some((p) => p.name === nm);
       const kept = savePreset({ name: nm, ...lookOf(snap) });
       haptic();
-      if (kept) { name.value = ''; draw(false); }   // else the name typed stays
+      if (kept) { name.value = ''; redrawPresets(); }   // else the name typed stays
       pill.note(kept ? `Preset «${nm}» ${again ? 'aggiornato' : 'salvato'}` : 'Preset non salvato: il browser non conserva i dati di questo sito');
     };
     pg.querySelector('.u2psave').onclick = save;
@@ -488,22 +487,16 @@ export function initUI2(api) {
       const look = lookOf(p), snap = api.snapshot();
       await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, v: { ...snap.v, ...look.v } });
       commit();
-      if (group === 'presets') draw(false);   // the one worn is marked
+      redrawPresets();   // the one worn is marked
     });
     pg.querySelectorAll('.u2pdel').forEach((b) => b.onclick = () => { const i = +b.dataset.i, p = loadPresets()[i]; if (!p) return;
-      deletePreset(p.name); haptic(); draw(false);
-      pill.note(`Eliminato «${p.name}»`, { action: 'Annulla', run: () => { putBack(p, i); draw(false); } });
+      deletePreset(p.name); haptic(); redrawPresets();
+      pill.note(`Eliminato «${p.name}»`, { action: 'Annulla', run: () => { putBack(p, i); redrawPresets(); } });
     });
   }
+  const redrawPresets = () => { if (picking()) picker.sync(); draw(false); };
   function wire(g, pg) {
     if (g === 'presets') { wirePresets(pg); return; }
-    const q = (sel) => pg.querySelector(sel);
-    pg.querySelectorAll('.u2t').forEach((b) => b.onclick = () => {
-      const t = b.dataset.t;
-      if (sel[g] === t) return;
-      const ids = [...pg.querySelectorAll('.u2t')].map((x) => x.dataset.t), dir = Math.sign(ids.indexOf(t) - ids.indexOf(sel[g]));
-      sel[g] = t; haptic(); swapTool(pg, g, dir);
-    });
     if (g === 'transform' && DESK.matches) {
       // all four blocks at once; the one last touched decides (Ritaglia: the crop is edited)
       pg.querySelectorAll('.u2tr').forEach((h) => {
@@ -514,92 +507,20 @@ export function initUI2(api) {
       return;
     }
     if (g === 'transform') {
-      const host = q('.u2tr');
+      const host = pg.querySelector('.u2tr');
       parkAll();   // all back first, then the selected one in
       host.append(trBlocks[sel.transform] || trBlocks.tilt);
       syncCrop();
       return;
     }
-    if (DESK.matches) pg.querySelectorAll('.u2tool[data-id]').forEach((t) => wireOne(t, t.dataset.id, null));
-    else wireTool(g, pg);
+    if (DESK.matches) pg.querySelectorAll('.u2tool[data-id]').forEach((t) => wireOne(t, t.dataset.id));
+    else wireOne(pg.querySelector('.u2tool'), sel[g]);
   }
-  // `old` out and `nu` in, sliding `dir` (+1: the selection moved right) by `w` of the panel's width
-  function slide(old, nu, dir, w, blur, ms) {
-    const dx = reduce.matches ? 0 : FLOW * dir * w * slot.clientWidth, b = reduce.matches ? 0 : blur;
-    const opt = { duration: reduce.matches ? 120 : ms, easing: EASE, fill: 'forwards' };
-    // `old` leaves from where it is: a tap mid-slide takes the one still coming in out from its current offset, blur
-    // and opacity, without a jump back to the start (at rest these are none / none / 1, as before)
-    const { transform, filter, opacity } = getComputedStyle(old);
-    old.animate([{ transform, filter, opacity }, { transform: `translateX(${dx}px)`, filter: `blur(${b}px)`, opacity: 0 }], opt);
-    return nu.animate([{ transform: `translateX(${-dx}px)`, filter: `blur(${b}px)`, opacity: 0 }, { transform: 'none', filter: 'none', opacity: 1 }], opt);
-  }
-  // within a group: the title and slider slide, the strip keeps its place and scroll
-  function swapTool(pg, g, dir) {
-    pg.querySelectorAll('.u2t').forEach((b) => { const on = b.dataset.t === sel[g]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    pg.querySelector(`.u2t[data-t="${sel[g]}"]`)?.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
-    pg.querySelectorAll('.u2tool.u2out').forEach((n) => n.remove());   // a tap mid-slide: see draw
-    const old = pg.querySelector('.u2tool'), tmp = document.createElement('div');
-    tmp.innerHTML = g === 'transform' ? '<div class="u2tool u2tr"></div>' : sliderPane(sel[g]);
-    const nu = tmp.firstElementChild;
-    old.after(nu); old.classList.add('u2out');
-    if (g === 'transform') { parkAll(); nu.append(trBlocks[sel.transform] || trBlocks.tilt); syncCrop(); }
-    else wireTool(g, pg);
-    slide(old, nu, dir, TOOL_W, BLUR_PX / 2, TOOL_MS).onfinish = () => old.remove();
-  }
-  function wireTool(g, pg) {
-    wireOne(pg.querySelector('.u2tool:not(.u2out)'), sel[g], pg.querySelector(`.u2t[data-t="${sel[g]}"]`));
-  }
-  // Pellicola's shelf. A choice goes to the select, and the app applies it (its profile may need a fetch) and commits the undo step itself
-  // (app.js setFilm); the marks change in place, so the film slides out of its cartridge.
-  function wireFilms(t, chip) {
-    const films = t.querySelector('.u2films'), rolls = [...films.querySelectorAll('.u2film')], sel = $('stock');
-    const jumps = [...t.querySelectorAll('.u2jump button')], setOf = (k) => films.querySelector(`.u2fset[data-kind="${k}"]`);
-    const behavior = () => (reduce.matches ? 'auto' : 'smooth');
-    let on = null;
-    const mark = () => {
-      const was = on;
-      on = rolls.find((b) => b.dataset.film === sel.value);
-      for (const b of rolls) { b.setAttribute('aria-checked', String(b === on)); b.tabIndex = b === on ? 0 : -1; }
-      if (chip) chip.querySelector('.v').textContent = filmName();
-      return was;
-    };
-    // the chosen roll to the middle, where it will be once `was` has taken its film back and `on` pulled its own out
-    const center = (was, anim = true) => {
-      const open = was ? was.offsetWidth - on.offsetWidth : 0, before = was && rolls.indexOf(was) < rolls.indexOf(on);
-      films.scrollTo({ left: on.offsetLeft - (before ? open : 0) - (films.clientWidth - on.offsetWidth - open) / 2, behavior: anim ? behavior() : 'auto' });
-    };
-    films.ontransitionend = (e) => { if (e.target.closest('.u2film') === on) center(null); };   // a tap while the films still moved: put right
-    const choose = (b) => {
-      if (b === on) return;
-      sel.value = b.dataset.film; sel.dispatchEvent(new Event('change')); haptic();
-      if (!tools.hidden) pill.developing();
-      center(mark());
-    };
-    rolls.forEach((b) => b.onclick = () => choose(b));
-    // a radio group's keys: the arrows choose the next one round, Home / End the ends; not the Libreria's too (its arrows change photo)
-    films.onkeydown = (e) => {
-      const i = rolls.indexOf(on), n = rolls.length;
-      const to = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
-      if (to === undefined) return;
-      e.preventDefault(); e.stopPropagation();
-      choose(rolls[to]); on.focus({ preventScroll: true });
-    };
-    // the group under the shelf's middle is the lit jump
-    const syncJump = () => {
-      const bw = films.scrollLeft + films.clientWidth / 2 >= setOf('bw').offsetLeft;
-      jumps.forEach((b) => b.classList.toggle('on', (b.dataset.kind === 'bw') === bw));
-    };
-    films.onscroll = syncJump;
-    jumps.forEach((b) => b.onclick = () => { films.scrollTo({ left: b.dataset.kind === 'bw' ? setOf('bw').offsetLeft : 0, behavior: behavior() }); haptic(); });
-    mark(); center(null, false); syncJump();
-  }
-  // one tool's pane `t` (its title, value, reset, slider; or the scanner's segments); `chip`: its strip button, if any
-  function wireOne(t, id, chip) {
-    if (!t) return;
+  // one tool's pane `t` (its title, value, reset, slider; or the scanner's segments)
+  function wireOne(t, id) {
     const q = (s) => t.querySelector(s);
     const sa = t.querySelector('.u2sauto'); if (sa) sa.onclick = () => { haptic(); pill.developing(); api.scanAuto.toggle(); };
     t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { if (b.classList.contains('on')) return; $(b.dataset.scan).click(); haptic(); pill.developing(); });   // the app applies it and commits the undo step (app.js), as for a stock
-    if (id === 'stock') { wireFilms(t, chip); return; }
     const r = q('.u2range');
     if (!r) return;
     const el = $(id), min = +el.min, max = +el.max, base = api.baseOf(id);
@@ -627,12 +548,12 @@ export function initUI2(api) {
       q('.u2reset').disabled = !modified(id);
       t.classList.toggle('mod', modified(id));
       sync();
+      const chip = dock.querySelector(`.u2t[data-t="${id}"]`);
       if (chip) { chip.classList.toggle('mod', modified(id)); chip.querySelector('.v').textContent = modified(id) ? valueOf(id) : ''; }
     };
     r.addEventListener('pointerdown', () => { r.dataset.held = '1'; });
-    r.addEventListener('input', () => { if (r.dataset.held) dragOn(); });
     r.addEventListener('touchcancel', () => { if (r.dataset.held) r.onchange(); });   // the system took the finger (a call, a gesture): no change event comes
-    r.onchange = () => { delete r.dataset.held; dragOff(); el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
+    r.onchange = () => { delete r.dataset.held; el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
     // (once: a double click on the thumb is also a thumb double tap)
     const reset = () => { if (!modified(id)) return; flush(); if (id in PART) $(PART[id]).value = api.baseOf(PART[id]); r.value = base; r.oninput(); commit(); haptic(); };
     // one step of the slider's own: the precision a finger on the track does not have
@@ -644,6 +565,9 @@ export function initUI2(api) {
     const tip = tipText(id);
     bindTip(q('.u2name'), tip); q('.u2ask').onclick = () => showTip(q('.u2name'), tip);
     q('.u2reset').onclick = reset;
+    q('.u2val').onclick = () => { if (!DESK.matches) { fine(!document.body.classList.contains('u2fine')); haptic(); } };
+    q('.u2val').onkeydown = (e) => { if (press(e)) { e.preventDefault(); q('.u2val').click(); } };
+    q('.u2fback').onclick = () => { fine(false); haptic(); };
     // a double click on the slider or its name resets it (desktop editors' convention); a double tap on the thumb or the
     // name too, as in the classic UI (app.js: onThumbDoubleTap and the label's dblclick)
     r.ondblclick = reset; q('.u2name').ondblclick = reset;
@@ -656,9 +580,11 @@ export function initUI2(api) {
     if (id === 'dust') a.onclick = () => { flush(); $('reseed').click(); r.value = el.value; r.oninput(); haptic(); commit(); };
   }
 
-  // draw the current group; `dir` -1 / +1 slides that way, 0 fades
-  let busy = null;
-  function draw(anim = true, dir = 0, ms = SLIDE_MS) {
+  // draw the tool in hand (phone) or the group (desktop); `dir` -1 / +1: the choice moved that way, 0: a cross-fade
+  function draw(anim = true, dir = 0) {
+    if (!DESK.matches && !inHand().includes(sel[group])) { if (group === 'transform') parkAll(); group = 'base'; sel.base = 'ev'; }   // the scanner's own went with it
+    if (group === 'transform' || DESK.matches) fine(false);
+    syncDock(); if (picking()) picker.sync();
     const html = body(group), typed = slot.querySelector('.u2pname')?.value;
     if (!anim) {
       const y = slot.lastElementChild?.scrollTop || 0;   // the live page is the last (a leaving one may precede it)
@@ -666,20 +592,53 @@ export function initUI2(api) {
       if (typed && group === 'presets') slot.querySelector('.u2pname').value = typed;   // Auto or an undo landing while a name is typed
       wire(group, slot.firstElementChild); syncNav(); return;
     }
-    // a tap while a slide runs: the page still leaving goes now, and the one still coming in is the one to slide out.
-    // Before, `old` was the first child, i.e. the leaving page, and the incoming one stayed for good: fast taps stacked
-    // pages. The Trasforma blocks are never in a leaving page (leaving Trasforma parks them first).
+    // a tap while one is still leaving: that one goes now, and the one still coming in leaves from where it is. The Trasforma blocks are never
+    // in a leaving page (leaving Trasforma parks them first).
     slot.querySelectorAll('.u2out').forEach((n) => n.remove());
     const old = slot.firstElementChild, nu = document.createElement('div');
     nu.className = 'u2page'; nu.innerHTML = html;
     slot.append(nu); wire(group, nu); syncNav();
     if (!old) return;
     old.classList.add('u2out');
-    const an = slide(old, nu, dir, SLIDE_W, BLUR_PX, ms);
-    clearTimeout(busy);
-    an.onfinish = () => { old.remove(); nu.style.filter = ''; };
-    busy = setTimeout(() => old.isConnected && old.remove(), ms + 60);
+    swap(old, nu, dir).then((gone) => { if (gone) old.remove(); });
   }
+
+  // --- the picker (filmbands.js): the film, the scanner, the presets. Phone: in the panel's place, the photo above it as it develops, its tabs
+  // in the header's; desktop: a card under the header's button
+  const picking = () => document.body.classList.contains('u2picking');
+  const picker = filmPicker(document.querySelector('.u2pkbar'), $('u2pk'), {
+    value: () => $('stock').value, choose: chooseFilm, done: () => closePicker(),
+    scanner: (host) => { host.innerHTML = sliderPane('scan'); wireOne(host.firstElementChild, 'scan'); },
+    presets: (host) => { const typed = host.querySelector('.u2pname')?.value ?? '', y = host.querySelector('.u2plist')?.scrollTop ?? 0; host.innerHTML = presetsPane(); wirePresets(host); host.querySelector('.u2pname').value = typed; host.querySelector('.u2plist').scrollTop = y; },
+  });
+  /** A choice goes to the select, and the app applies it (its profile may need a fetch) and commits the undo step itself (app.js setFilm). */
+  function chooseFilm(id) {
+    $('stock').value = id; $('stock').dispatchEvent(new Event('change')); haptic();
+    if (!tools.hidden) pill.developing();
+    syncDock();
+  }
+  /** `change` the layout; the photo goes from the place it had to the one it gets, its frame, mat and dust with it. */
+  function glide(change) {
+    const layers = [...$('wrap').children].filter((e) => e.getClientRects().length), was = layers.map((e) => e.getBoundingClientRect());
+    change(); $('fit').click();
+    layers.forEach((e, i) => { if (e.getClientRects().length) morph(was[i], e, { dur: MOTION.standard }); });
+  }
+  function openPicker(tab) {
+    if (tools.hidden && !DESK.matches) return;
+    if (picking()) { picker.show(tab); return; }
+    fine(false);
+    glide(() => { document.body.classList.add('u2picking'); syncCrop(); });
+    picker.show(tab); enter($('u2pk'), { from: DESK.matches ? 'top' : 'bottom', by: 40 }); haptic();
+  }
+  function closePicker() {
+    if (!picking()) return;
+    glide(() => { document.body.classList.remove('u2picking'); syncCrop(); });
+    if (!DESK.matches) enter(slot, { from: 'bottom', by: 40 });
+    syncDock(); showChip(false); haptic();
+  }
+  $('u2look').onclick = () => openPicker(); $('u2pre').onclick = () => openPicker('presets');
+  for (const b of $('u2rec').children) b.onclick = () => (picking() ? closePicker() : openPicker());
+  addEventListener('pointerdown', (e) => { if (DESK.matches && picking() && !e.target.closest('#u2pk, #u2rec')) closePicker(); }, { capture: true });
   function syncNav() { document.querySelectorAll('.u2nav button').forEach((b) => { const on = b.dataset.g === group; b.classList.toggle('on', on); b.setAttribute('aria-current', on); }); }
   document.querySelectorAll('.u2nav button').forEach((b) => b.onclick = () => {
     const g = b.dataset.g;
@@ -698,21 +657,11 @@ export function initUI2(api) {
   for (const id of ['tilt']) $(id)?.addEventListener('change', commit);
   // Trasforma: every button (a tap or a key), a dial or the crop box let go, also by the system. The frame around the picture is part of
   // the edit state since 4.66 (MAT_IDS); the Griglia, a viewing aid, is not: nothing to commit then
-  for (const el of [...Object.values(trBlocks), $('cropBox')]) for (const ev of ['click', 'pointerup', 'pointercancel']) el.addEventListener(ev, () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
+  for (const el of [...Object.values(trBlocks), $('cropBox')]) for (const ev of ['click', 'pointerup', 'pointercancel']) el.addEventListener(ev, () => setTimeout(() => { commit(); syncDock(); }, 30));
   // and what has no release: the dials' arrows and wheel, the system's colour picker
   for (const id of ['tilt', ...MAT_IDS]) $(id).addEventListener('input', commitSoon);
   /** The Bordo chip: the format where one is chosen, else its width. */
   const matName = () => { const r = $('matRatio'); return r.value !== '0' ? r.selectedOptions[0].textContent : $('borderOut').textContent; };
-  function refreshTransformChips() {
-    if (group !== 'transform') return;
-    const v = (t) => slot.lastElementChild?.querySelector(`.u2t[data-t="${t}"] .v`);
-    if (v('grid')) v('grid').textContent = $('gridOut').textContent;
-    if (v('tilt')) v('tilt').textContent = $('tiltOut').textContent;
-    if (v('crop')) v('crop').textContent = $('cropOut').textContent;
-    if (v('border')) v('border').textContent = matName();
-    if (v('frame')) v('frame').textContent = +$('frame').value ? FRAME_SHORT[FRAME_STYLES[+$('frame').value]] : '';
-  }
-
   // --- Bordo and Cornice (Trasforma): the dial, the swatches, the frame's styles; remembered across photos
   {
     const bp = $('borderPct'), bc = $('borderColor'), fr = $('frame'), legacy = store.get('fcf_border');
@@ -723,13 +672,13 @@ export function initUI2(api) {
     // (FILED_TICK % a tick, a number every FILED_BIG %, FILED_PX px per 1 %: 0.1-1 % fits the panel's width); shown with limato. The Bordo
     // nero has its own (NERO_*), a value apart: the two blacks are not the same width.
     const fp = $('filedPct'), np = $('neroPct'), fpRow = $('filedRow');
-    const filedFmt = (v) => `Spessore ${+(+v).toFixed(2)}%`;
+    const filedFmt = (v) => `Spessore ${num(+(+v).toFixed(2))}%`;
     for (const [inp, dial, tick, big, px, home] of [[np, 'neroRuler', NERO_TICK, NERO_BIG, NERO_PX, NERO_DEFAULT], [fp, 'filedRuler', FILED_TICK, FILED_BIG, FILED_PX, FILED_DEFAULT]]) {
       inp.value = store.get(`fcf_${inp.id}`) ?? inp.value;
-      tiltRuler($(dial), inp, $('frameOut'), { fmt: filedFmt, tickLabel: (d) => `${+d.toFixed(2)}`, tick, big, px, snap: tick / 2, home: home * 100 });
+      tiltRuler($(dial), inp, $('frameOut'), { fmt: filedFmt, tickLabel: (d) => num(+d.toFixed(2)), tick, big, px, snap: tick / 2, home: home * 100 });
       inp.addEventListener('input', () => { store.set(`fcf_${inp.id}`, inp.value); syncF(); });
     }
-    const pct = (v) => (v ? `${+v.toFixed(2)}%` : 'off');
+    const pct = (v) => (v ? `${num(+v.toFixed(2))}%` : 'off');
     tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => (d ? `${d}` : 'off'), tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
     // a row of swatches and a free picker for the colour input `inp`; returns its sync (the chosen one marked)
     const swatchRow = (sw, inp, list, hex = null) => {
@@ -747,7 +696,7 @@ export function initUI2(api) {
     const sw = $('borderSwatches'), syncBorderSw = swatchRow(sw, bc, SWATCHES, $('borderHex')), ra = $('matRatio');
     ra.innerHTML = MAT_RATIOS.map(([v, name]) => `<option value="${v}">${name}</option>`).join('');
     ra.value = store.get('fcf_matRatio') ?? '0'; if (!ra.value) ra.value = '0';
-    const syncB = () => { sw.classList.toggle('off', !+bp.value && ra.value === '0'); ra.classList.toggle('on', ra.value !== '0'); syncBorderSw(); refreshTransformChips(); };
+    const syncB = () => { sw.classList.toggle('off', !+bp.value && ra.value === '0'); ra.classList.toggle('on', ra.value !== '0'); syncBorderSw(); syncDock(); };
     // any change of these (a tap here, a preset or an undo, app.js ui2Restore) is remembered for the next photo and shown
     bc.addEventListener('input', () => { store.set('fcf_borderColor', bc.value); syncB(); });
     bp.addEventListener('input', () => { store.set('fcf_borderPct', bp.value); syncB(); });
@@ -775,7 +724,7 @@ export function initUI2(api) {
       const width = { nero: np, limato: fp }[st], home = st === 'nero' ? NERO_DEFAULT : FILED_DEFAULT;
       fpRow.hidden = !width; $('neroRuler').hidden = width !== np; $('filedRuler').hidden = width !== fp;
       $('frameOut').textContent = width ? filedFmt(width.value) : ''; $('frameOut').classList.toggle('on', !!width && +width.value !== home * 100);
-      refreshTransformChips();
+      syncDock();
     };
     fc.querySelectorAll('[data-f]').forEach((x) => x.onclick = () => {
       if (+fr.value === +x.dataset.f) return;
@@ -785,6 +734,34 @@ export function initUI2(api) {
     fr.addEventListener('input', () => { store.set('fcf_frame', FRAME_STYLES[+fr.value]); syncF(); });
     syncB(); syncF();
   }
+
+  function resetAll() {
+    flush();
+    const was = hist[at];
+    $('resetAll').click(); commit(); draw(false); close();
+    if (hist[at] === was) pill.note('Non c’è niente da azzerare');
+    else resetNote = pill.note('Modifiche azzerate', { action: 'Annulla', run: () => go(-1) });
+  }
+  // --- every control on one sheet, with what it says now; a tap takes it in hand
+  $('u2all').onclick = () => {
+    const cell = (t, name, value, mod = false) => `<button class="u2cell${mod ? ' mod' : ''}" data-go="${t}"><small>${name}</small><b>${esc(value)}</b></button>`;
+    const cells = (ids) => ids.map((t) => cell(t, TR_NAMES[t] || SHORT[t] || labelOf(t), says(t), isMod(t))).join('');
+    const part = (name, html, extra = '') => `<h3>${name}${extra}</h3><div class="u2cells">${html}</div>`;
+    const worn = loadPresets().find(wears), sauto = scannerNow() === 'none' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`;
+    sheet('Tutti i comandi', `${part('Base', cell('stock', 'Pellicola', filmOf($('stock').value).short) + cell('presets', 'Preset', worn?.name ?? 'nessuno') + cells(toolsOf('base')))}
+      ${part('Trasforma', cells(Object.keys(TR_NAMES)) + cell('rotL', 'Ruota 90°', 'a sinistra') + cell('rotR', 'Ruota 90°', 'a destra'))}
+      ${part('Scanner', cell('stock', 'Scanner', SCANNER_NAME[scannerNow()]) + cells(toolsOf('scanner').filter((id) => id !== 'scan')), sauto)}
+      ${part('Effetti', cells(toolsOf('effects')))}
+      <button class="u2sec" id="u2allreset">${svg('reset')}Azzera tutte</button>`, (s) => {
+      s.classList.add('u2allsheet');
+      s.querySelector('#u2allreset').onclick = resetAll;
+      const a = s.querySelector('.u2sauto'); if (a) a.onclick = () => { close(); pill.developing(); api.scanAuto.toggle(); };
+      s.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
+        const t = b.dataset.go; close();
+        if (t === 'stock') openPicker(); else if (t === 'presets') openPicker('presets'); else if (t === 'rotL' || t === 'rotR') $(t).click(); else pickTool(t);
+      });
+    });
+  };
 
   // --- menu (reset all, the log, classic UI, a waiting update, credits)
   const go2 = (id, icon, title, sub, pri = false) => `<button class="u2go${pri ? ' u2gopri' : ''}" id="${id}">${svg(icon)}<span><b>${title}</b><i>${sub}</i></span></button>`;
@@ -797,13 +774,7 @@ export function initUI2(api) {
       <p class="u2credits">finally cool film ${esc($('ver').textContent.replace(/ · aggiorna.*/, ''))}<br>${document.querySelector('.credits')?.innerHTML || ''}</p>`, (s) => {
       const on = (id, fn) => { const b = s.querySelector('#' + id); if (b) b.onclick = fn; };
       on('u2update', () => $('ver').click());
-      on('u2resetall', () => {
-        flush();
-        const was = hist[at];
-        $('resetAll').click(); commit(); draw(false); close();
-        if (hist[at] === was) pill.note('Non c’è niente da azzerare');
-        else resetNote = pill.note('Modifiche azzerate', { action: 'Annulla', run: () => go(-1) });
-      });
+      on('u2resetall', resetAll);
       on('u2log', () => { close(); const { action } = st.dataset; st.dataset.action = ''; st.click(); st.dataset.action = action ?? ''; });   // the log even when the line itself offers a reload
       on('u2classic', () => { store.set('fcf_ui2', '0'); location.replace(location.pathname + location.search.replace(/[?&]ui2\b/, '')); });
     });
@@ -1013,7 +984,7 @@ export function initUI2(api) {
   }
 
   // the tick switches: on every button UI 2 shows, now and whenever it adds some (pages, sheets)
-  tapTicks(document.querySelector('.u2head')); tapTicks($('u2'));
+  tapTicks(document.querySelector('header')); tapTicks(u2);
   new MutationObserver((ms) => {
     for (const m of ms) {
       if (m.target.tagName === 'BUTTON') tapTicks(m.target);   // a button whose content was rewritten (the crop formats)
@@ -1022,19 +993,23 @@ export function initUI2(api) {
   })
     .observe(document.body, { childList: true, subtree: true });
   draw(false);
-  // the welcome's shelf: the same films as Base > Pellicola, chosen before the photo; the stocks' profiles need the engine, so it
-  // waits for it (the status line leaves "Caricamento motore")
+  // the welcome's films: the same bands, chosen before the photo; the stocks' profiles need the engine, so they wait for it (the status line
+  // leaves "Caricamento motore")
   {
     const shelf = $('helloFilm'), booting = () => { shelf.inert = /^(Caricamento|Errore avvio)/.test(st.textContent); };
-    shelf.innerHTML = sliderPane('stock'); wireFilms(shelf, null);
+    shelf.classList.add('u2bands');
+    const bands = bandList(shelf, { value: () => $('stock').value, choose: chooseFilm });
+    new ResizeObserver(() => bands.mark(true)).observe(shelf);   // the chosen one in sight as the welcome takes its size
     new MutationObserver(booting).observe(st, { childList: true }); booting();
     syncEmpty(); syncExport();
   }
   // a new photo: the history starts again from its state
   // --- the mascot (mascot.js): advice on the rendered frame, a tap on it opens the tool
   function openTool(id) {
+    if (id === 'stock' || (id === 'scan' && !DESK.matches)) { openPicker(); return; }
     const g = GROUPS.find((x) => x.tools.includes(id))?.id;
     if (!g || !visible(id)) return;
+    if (!DESK.matches) { closePicker(); pickTool(id); return; }
     if (g !== group) {
       const dir = Math.sign(GROUPS.findIndex((x) => x.id === g) - GROUPS.findIndex((x) => x.id === group));
       if (group === 'transform') parkAll();
@@ -1042,16 +1017,13 @@ export function initUI2(api) {
     } else if (sel[g] !== id) {
       sel[g] = id; draw(false);
     }
-    if (DESK.matches) {
-      const t = slot.lastElementChild?.querySelector(`.u2tool[data-id="${id}"]`);
-      t?.scrollIntoView({ block: 'nearest', behavior: reduce.matches ? 'auto' : 'smooth' });
-      t?.animate([{ background: '#3a3127' }, { background: 'transparent' }], { duration: 1200, easing: 'ease-out' });
-    }
+    const t = slot.lastElementChild?.querySelector(`.u2tool[data-id="${id}"]`);
+    t?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+    t?.animate([{ background: 'var(--seg)' }, { background: 'transparent' }], { duration: 1200, easing: 'ease-out' });
     haptic();
   }
-  const SCAN_KIND = { scanNone: 'none', scanFrontier: 'frontier', scanNoritsu: 'noritsu' };
   const mascot = initMascot($('stage'), {
-    scanner: () => SCAN_KIND[SCANS.find((b) => $(b)?.getAttribute('aria-checked') === 'true')] || 'none',
+    scanner: scannerNow,
     has: visible, openTool, name: (id) => SHORT[id] || labelOf(id), modified,
     renderDefault: api.renderDefault,
   });
@@ -1074,9 +1046,10 @@ export function initUI2(api) {
       pill.note('Tieni il dito sulla foto: vedi l’originale', { action: 'Ok' });
     },
     // an edit made outside UI 2's own controls (the 90° turns, app.js): the strip follows, undo / redo gets it
-    edited() { commit(); refreshTransformChips(); },
+    edited() { commit(); syncDock(); },
     // a control the app changed itself (Auto's exposure, a stock whose profile could not be fetched)
     redraw() { draw(false); },
+    placed,
   };
 }
 
@@ -1093,10 +1066,6 @@ body.u2empty #u2open, body.u2empty #u2undo, body.u2empty #u2redo, body.u2empty #
 /* the keyboard's focus, the same everywhere */
 body.ui2 :is(button, [role=button], a, label):focus-visible, .u2range:focus-visible, .u2sl input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
 .u2sheet:focus { outline: none; }
-/* the backdrops: neutral (no tint to bias the photo's colours); grigio the sRGB middle (#808080), bianco a touch under pure
-   white so a white film border still shows its edge (a choice); nero: none, the page's own --bg */
-body[data-backdrop="grey"] #stage { background: #808080; }
-body[data-backdrop="white"] #stage { background: #f4f4f4; }
 .u2ib { height: 44px; min-width: 44px; border: 0; background: none; color: var(--fg); border-radius: 10px; display: grid; place-items: center; padding: 0 8px; }
 .u2ib svg { width: 22px; height: 22px; }
 .u2ib:disabled { color: #5d554d; }
@@ -1109,11 +1078,6 @@ body[data-backdrop="white"] #stage { background: #f4f4f4; }
 .u2pri:disabled { background: #2a2622; color: #857c72; } .u2pri::after { content: ""; position: absolute; inset: -4px 0; }
 body.ui2 #histo { left: auto; right: 8px; }
 #u2 { flex: none; background: var(--card); border-top: 1px solid var(--line); }
-/* phone: over the photo (negative margin: the stage runs on under it), --card at 80 % (72 % until 6.12: over a white sky the amber
-   values were 3.4:1 and the grey names 2.1:1; now 4.5:1 and, in --soft, 5.8:1, and the photo still shows through) */
-body.ui2:not(.u2desk) #u2 { position: relative; z-index: 7; margin-top: calc(-1 * var(--u2h, 0px)); background: rgb(23 21 19 / .8); --muted: var(--soft); }
-body.ui2:not(.u2desk) #tools { bottom: calc(10px + var(--u2h, 0px)); right: 10px; }
-body.ui2:not(.u2desk) #u2mascot { bottom: var(--u2h, 0px); }
 /* the mascot peeks from behind the panel (20 px of its 48 below the edge, its eyes above) and stands up when it has something to say
    or is asked; the padding keeps a finger's reach on the part in sight */
 body.ui2:not(.u2desk) #u2mascot canvas { box-sizing: content-box; padding-top: 18px; transition: transform .2s, clip-path .2s; }
@@ -1133,26 +1097,19 @@ body.ui2:not(.u2desk) #histo { top: 10px; right: 10px; width: 100px; height: 44p
 body.u2nohist:not(.u2desk):not(.u2empty) #u2hist { display: grid; } body.u2nohist:not(.u2desk) #histo { display: none !important; }
 /* Trasforma: the whole photo stands above the panel, in all the room there is (a portrait had a third of the width between the chips and the histogram) */
 body.u2trans:not(.u2desk) :is(#compare, #histo, #u2hist, #u2mascot) { display: none !important; }
-/* a slider on the move: its row alone, the photo in full */
-body.ui2:not(.u2desk) #u2 { transition: background .15s, border-color .15s; } #u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: opacity .15s; }
-body.u2drag #u2 { background: transparent !important; border-color: transparent; } body.u2drag #u2 :is(.u2tools, .u2nav, .u2acts > *) { opacity: 0; }
-body.u2drag .u2row::before { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { body.ui2:not(.u2desk) :is(#u2, #u2mascot canvas), #u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { body.ui2:not(.u2desk) #u2mascot canvas { transition: none; } }
 /* the welcome (index.html #empty) */
 body.ui2.u2empty:not(.lbon) #u2 { display: none; }
 body.ui2 #empty { justify-content: safe center; gap: 14px; overflow-y: auto; padding: 16px 0 calc(20px + env(safe-area-inset-bottom)); touch-action: pan-y; }
 body.ui2 #empty > p, body.ui2 #empty > h2 { padding: 0 20px; box-sizing: content-box; }
 body.ui2 #empty .btn { position: relative; min-height: 52px; min-width: 200px; display: grid; place-items: center; cursor: pointer; }
 #empty #helloFilm { width: 100%; max-width: 560px; margin: 4px 0; transition: opacity .2s; } #helloFilm[inert] { opacity: .45; }
-body.u2desk #empty #helloFilm { max-width: 1360px; }
 /* Riprendi (resume.js): the last photo, in place of the words */
 :is(#helloResume, #helloDone):not([hidden]) { display: flex; align-items: center; gap: 4px; width: min(calc(100% - 40px), 380px); } :is(#helloResume, #helloDone) .u2go { margin: 0; padding: 8px 14px 8px 8px; min-width: 0; flex: 1; }
 #helloResume img { width: 52px; height: 52px; border-radius: 9px; object-fit: cover; flex: none; } #helloResume span { min-width: 0; } #helloResume i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.u2desk #helloMany { display: none !important; } #empty:has(#helloResume:not([hidden])) > p:not(.fine) { display: none; }
 /* photos in the Libreria's index, none open yet: the column has the films already, the strip the photos */
-body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbon) #empty .lbhint { display: none; } /* desktop: every film in sight */
-#helloFilm .u2films { justify-content: safe center; }
-#helloFilm .u2tool { height: 104px; padding: 0; } #helloFilm .u2top { display: none; }
+body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbon) #empty .lbhint { display: none; }
 @media (max-height: 560px) { #empty > img, body.u2side #empty p:not(.fine) { display: none; } body.ui2 #empty { gap: 8px; padding-top: 4px; } body.u2side #empty h2 { font-size: 19px; } }
 .u2slot { position: relative; overflow: hidden; height: 210px; }
 .u2page { position: absolute; inset: 0; padding-top: 10px; display: flex; flex-direction: column; }
@@ -1181,7 +1138,7 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
    place whatever the tool. The name also resets on a double tap. */
 .u2row { display: grid; grid-template-columns: 92px 44px minmax(0, 1fr) 44px auto; grid-template-areas: "name track track track val" "ask back auto on rst";
   grid-template-rows: 54px 48px; column-gap: 8px; align-items: center; isolation: isolate; }
-.u2row::before { content: ""; position: absolute; z-index: -1; inset: 0 6px 58px; border-radius: 14px; background: rgb(23 21 19 / .86); opacity: 0; transition: opacity .15s; pointer-events: none; }
+.u2row::before { content: ""; position: absolute; z-index: -1; pointer-events: none; }
 /* 92 px at 14 px: the longest word of a name, "Temperatura", measured 86.5 px (Chromium's system-ui; ~6 % spare for SF);
    two-word names wrap (Temperatura / luce, Hyper Tone / ombre), a third line would end in … */
 .u2row .u2name { grid-area: name; font-size: 14px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -1214,8 +1171,7 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 .u2plist { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid #262320; }
 .u2pitem { display: flex; align-items: center; border-bottom: 1px solid #262320; }
 .u2papply { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: var(--fg); min-height: 52px; padding: 4px 2px; font: 15px -apple-system, system-ui, sans-serif; display: flex; align-items: center; gap: 12px; }
-/* a preset by its film: a small cartridge of its colour, the film and the scanner under the name; the one the photo wears is ticked */
-.u2papply > i { flex: none; width: 16px; height: 26px; border-radius: 3px; background: linear-gradient(90deg, rgb(0 0 0 / .4), transparent 30%, transparent 75%, rgb(0 0 0 / .4)), linear-gradient(#d6d1ca, #8d8780) top / 100% 3px no-repeat, linear-gradient(#a7a199, #6d6760) bottom / 100% 3px no-repeat, var(--label); }
+/* a preset: its name, under it the film and the scanner; the one the photo wears is ticked */
 .u2papply > span { flex: 1; min-width: 0; } .u2papply b, .u2papply small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .u2papply b { font-weight: 500; } .u2papply small { font-size: 12.5px; color: var(--muted); }
 .u2papply > svg { flex: none; width: 20px; height: 20px; color: var(--accent); } .u2pitem.on b { color: var(--accent); }
 .u2papply:active { color: var(--accent); }
@@ -1236,51 +1192,6 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2seg { display: flex; margin: 6px 0 0; background: #0f0e0d; border-radius: 11px; padding: 3px; }
 .u2seg button { flex: 1; border: 0; background: none; color: var(--muted); padding: 0 2px; min-height: 44px; border-radius: 9px; font: 500 14px -apple-system, system-ui, sans-serif; }
 .u2seg button.on { background: #40372d; color: #fff; }
-/* Pellicola: a shelf of cartridges (filmRoll). --can: a cartridge's width, --rollh its height, --film how much film the chosen one shows
-   (its longest line on one row, and a neighbour still in sight on both sides). Phone: the shelf takes the title's place too (the tool's 110 px: the strip's chip
-   names it), the group jumps at its left, two finger-sized buttons */
-.u2shelf { display: flex; --can: 44px; --rollh: 80px; --film: 180px; }
-.u2jump { flex: none; display: flex; flex-direction: column; gap: 4px; padding-left: 10px; }
-.u2jump button { width: 46px; height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0;
-  border: 0; border-radius: 11px; background: none; color: var(--soft); font: 10.5px -apple-system, system-ui, sans-serif; }
-.u2jump svg { width: 18px; height: 18px; } .u2jump button.on { background: #2a2520; color: var(--fg); }
-.u2films { position: relative; flex: 1; min-width: 0; display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
-  padding: 0 14px; -webkit-mask: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); }
-.u2films::-webkit-scrollbar { display: none; }
-.u2fset { display: flex; flex: none; } .u2fset + .u2fset { margin-left: 8px; border-left: 1px solid #3a342e; padding-left: 8px; }
-.u2fcap { display: none; }
-.u2film { flex: none; display: grid; grid-template: var(--rollh) auto / var(--can) auto; align-items: center; padding: 0 5px; border: 0; background: none;
-  color: var(--soft); outline: none; }
-/* (the names, --soft as the desktop list's: --muted is too dim where a bright photo shows through the panel) */
-/* the cartridge: the label between two metal caps, the spool's knob above; the shading makes it round */
-.u2can { position: relative; height: calc(var(--rollh) - 9px); margin-top: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  border-radius: 4px; color: #1a1307; font: 700 16px/1 -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.03em; box-shadow: 0 2px 6px rgb(0 0 0 / .4);
-  background: linear-gradient(90deg, rgb(0 0 0 / .42), transparent 24%, rgb(255 255 255 / .3) 36%, transparent 54%, transparent 78%, rgb(0 0 0 / .42)),
-    linear-gradient(#d6d1ca, #8d8780) top / 100% 6px no-repeat, linear-gradient(#a7a199, #6d6760) bottom / 100% 6px no-repeat, var(--label); }
-.u2can::before { content: ""; position: absolute; top: -6px; width: 14px; height: 6px; border-radius: 2px 2px 0 0; background: linear-gradient(90deg, #5d5851, #cfcac3 40%, #5d5851); }
-.u2can small { font-size: 8.5px; font-weight: 600; letter-spacing: .06em; margin-bottom: 1px; }
-.u2dx, .u2dots { display: flex; }
-.u2dx { margin-top: calc(var(--rollh) * .08); gap: 1px; padding: 1px; background: #1a1307; } .u2dx i { width: 4px; height: 6px; } .u2dx i.m { background: #d6d1ca; }
-/* the film: a tongue out of the cartridge, --film of it on the chosen one; its holes are cut through (the photo shows in them) */
-.u2strip { width: 9px; height: calc(var(--rollh) - 16px); margin-top: 7px; overflow: hidden; border-radius: 0 3px 3px 0; background: linear-gradient(90deg, rgb(0 0 0 / .5), transparent 8px), var(--base);
-  transition: width .26s cubic-bezier(.2,.8,.2,1);
-  --holes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath fill-rule='evenodd' d='M0 0h9v9H0zM3 3h4a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z'/%3E%3C/svg%3E");
-  -webkit-mask: var(--holes) top left / 9px 9px repeat-x, var(--holes) bottom left / 9px 9px repeat-x, linear-gradient(#000 0 0) center / 100% calc(100% - 18px) no-repeat; }
-.u2film[aria-checked="true"] .u2strip { width: var(--film); }
-.u2info { display: flex; flex-direction: column; justify-content: center; gap: 1px; width: var(--film); height: 100%; padding: 0 8px 0 12px; box-sizing: border-box; text-align: left; white-space: nowrap;
-  color: #1a1307; font: 12px/1.2 -apple-system, system-ui, sans-serif; opacity: 0; transition: opacity .2s; }
-.u2film[aria-checked="true"] .u2info { opacity: 1; }
-.u2edge { font: 600 10px/1.2 ui-monospace, Menlo, monospace; letter-spacing: -.02em; text-transform: uppercase; }
-.u2gr { display: flex; align-items: center; font-size: 11px; }
-/* the grain's steps, each dot larger than the last */
-.u2dots { align-items: center; gap: 2.5px; margin: 0 6px; } .u2dots i { width: 3px; height: 3px; border-radius: 50%; border: 1px solid #1a1307; box-sizing: border-box; } .u2dots i.m { background: #1a1307; }
-.u2dots i:nth-child(2) { width: 4px; height: 4px; } .u2dots i:nth-child(3) { width: 5px; height: 5px; } .u2dots i:nth-child(4) { width: 6px; height: 6px; } .u2dots i:nth-child(5) { width: 7px; height: 7px; }
-.u2gr em { margin-left: auto; font-style: normal; font-size: 10px; border: 1px solid; border-radius: 3px; padding: 0 3px; }
-.u2fn { grid-column: 1; justify-self: center; margin-top: 2px; white-space: nowrap; font: 11.5px/1.2 -apple-system, system-ui, sans-serif; }
-.u2film[aria-checked="true"] .u2fn { color: var(--accent); }
-.u2film:focus-visible .u2can { outline: 2px solid var(--accent); outline-offset: 2px; }
-body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2desk) .u2tool:is([data-id="stock"], [data-id="scan"]) .u2top { display: none; }   /* the strip's chip names them */
-@media (prefers-reduced-motion: reduce) { .u2strip, .u2info { transition: none; } }
 .u2tr { padding-top: 0; overflow: hidden; } .u2tr > div { margin: 0; padding: 0; }
 .u2tr .tilthead { min-height: 44px; } .u2tr .tilthead label { color: var(--fg); font-weight: 600; } .u2tr .tilthead output:is(#tiltOut, #cropOut, #frameOut) { font-family: -apple-system, system-ui, sans-serif; }
 /* a 40 px ring in a finger's 44 px, side by side */
@@ -1358,15 +1269,6 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 .u2list .u2track input { height: 30px; cursor: pointer; }
 .u2list .u2track input::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; }
 .u2list .u2seg { margin: 8px 0 10px; } .u2list .u2say { margin: 0 2px 10px; }
-/* desktop: every stock in sight, six to a row; the chosen one's film lies across the top (its strip, out of its button).
-   Cartridges and names follow the column's width (25vw, 320 px at least): there Pro 400H, Phoenix and Sun-kissed just fit side by side */
-.u2list .u2shelf { --rollh: 62px; --film: 100%; --can: clamp(39px, 3vw, 44px); } .u2list .u2jump { display: none; }
-.u2list .u2films { display: block; padding: 64px 0 6px; margin-top: 4px; overflow: visible; -webkit-mask: none; }
-.u2list .u2fset { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 2px; margin: 0; padding: 0; border: 0; }
-.u2list .u2fcap { display: block; grid-column: 1 / -1; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
-.u2list .u2film { justify-content: center; padding: 1px 0 4px; border-radius: 10px; cursor: pointer; } .u2list .u2can small { display: none; }
-.u2list .u2can { font-size: 15px; } .u2list .u2fn { font-size: clamp(10px, .75vw, 11.5px); } .u2list .u2film[aria-checked="true"] { background: #2a2520; }
-.u2list .u2film[aria-checked="true"] .u2strip { position: absolute; left: 0; top: 0; height: 62px; margin: 0; border-radius: 3px; transition: none; }
 .u2nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; color: var(--muted); font: 11px -apple-system, system-ui, sans-serif; padding: 5px 0; }
 .u2nav button svg { width: 23px; height: 23px; }
 .u2nav button.on { color: var(--accent); font-weight: 600; }

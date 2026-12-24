@@ -10,6 +10,11 @@ export const store = {
   set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; } catch { return false; } },
 };
 
+/** `v` as Italian writes it: a decimal comma, a true minus. `digits`: that many decimals (none given: as many as it has). */
+export const num = (v, digits) => (digits === undefined ? String(v) : v.toFixed(digits)).replace('.', ',').replace('-', '−');
+/** The same with its sign: +0,4 · 0 · −1,5. */
+export const signed = (v, digits) => (v > 0 ? '+' : '') + num(v, digits);
+
 /** `name` as it is, or numbered (foto_2.jpg) when `names` (a Set, which gets it) has it already: files saved together. */
 export function uniqueName(names, name) {
   let nm = name, k = 1;

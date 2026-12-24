@@ -1,0 +1,113 @@
+// The film, the scanner and the presets, chosen as an industrial label is read: a band of the stock's own colour with its name on it (user,
+// 2026-12-24: "la scelta delle pellicole etichette mi piace tanto"). One picker for the phone (in the panel, the photo developed above it), the
+// desktop (a card under the header's button) and the roll; and the same bands alone on the welcome (bandList).
+import { FILMS, filmCard } from './films.js';
+import { enter, reduced } from './motion.js';
+
+const GRAIN_NAMES = ['finissima', 'fine', 'media', 'marcata', 'grossa'];   // by films.js filmCard's step
+const TABS = [['color', 'Colore'], ['bw', 'Bianco e nero'], ['presets', 'Preset']];
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+/** The name on a stock's band: with its speed, where the short one does not say it (C200, Pro 400H do). */
+export const bandName = (id) => { const { under, iso } = filmCard(id); return under.includes(iso) ? under : `${under} ${iso}`; };
+function band({ id }) {
+  const c = filmCard(id), grain = `grana ${GRAIN_NAMES[c.step - 1]}`;
+  return `<button role="radio" class="u2band" data-film="${id}" style="--label:${c.label}" aria-label="${c.name}, ISO ${c.iso}. ${c.line}. G${grain.slice(1)}.${c.estimate ? ' Resa stimata.' : ''}">
+    <b>${bandName(id)}</b><span>${c.line}<small>${grain}${c.estimate ? ' · resa stimata' : ''}</small></span>${CHECK}</button>`;
+}
+
+/** The bands of `kind` ('color' | 'bw'; none: every stock) in `box`. `value()`: the stock chosen; `choose(id)`: another one is. Returns
+ * { mark(centre) }: the chosen one marked again and, if asked, brought to the middle at once. */
+export function bandList(box, { kind = null, value, choose }) {
+  box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Pellicola');
+  box.innerHTML = FILMS.filter((f) => !kind || filmCard(f.id).kind === kind).map(band).join('');
+  const bands = [...box.children], on = () => bands.find((b) => b.dataset.film === value());
+  const centre = (behavior) => { const b = on(); if (b) box.scrollTo({ top: b.offsetTop - (box.clientHeight - b.offsetHeight) / 2, behavior }); };
+  const mark = (move) => {
+    const b = on();
+    for (const x of bands) { x.setAttribute('aria-checked', String(x === b)); x.tabIndex = x === (b ?? bands[0]) ? 0 : -1; }
+    if (move) centre('auto');
+  };
+  const take = (b) => {
+    if (b === on()) return;
+    choose(b.dataset.film); mark(false);
+    enter(b.querySelector('span'), { from: 'right', by: 16 });
+    centre(reduced() ? 'auto' : 'smooth');
+  };
+  for (const b of bands) b.onclick = () => take(b);
+  // a radio group's keys: the arrows choose the next one round, Home / End the ends; not the Libreria's too (its arrows change photo)
+  box.onkeydown = (e) => {
+    const i = Math.max(0, bands.indexOf(on())), n = bands.length;
+    const to = { ArrowDown: (i + 1) % n, ArrowRight: (i + 1) % n, ArrowUp: (i + n - 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); e.stopPropagation();
+    take(bands[to]); bands[to].focus({ preventScroll: true });
+  };
+  mark(true);
+  return { mark };
+}
+
+/** The film and the scanner as the header says them (desktop) and the roll: two buttons, the film's in its own colour. */
+export const LOOK_BAR = ['Pellicola', 'Scanner'].map((name) => `<button aria-haspopup="true"><span><small>${name}</small><b></b></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`).join('');
+export function syncLookBar(bar, film, scanner) {
+  const [f, s] = bar.querySelectorAll('b');
+  bar.firstElementChild.style.setProperty('--label', filmCard(film).label);
+  f.textContent = bandName(film); s.textContent = scanner;
+}
+
+/** The whole picker: its tabs and Fatto in `bar`, the bands (or the presets) and the scanner in `body`. `api`: { value, choose: as bandList's;
+ * scanner(host), presets(host): draw that part in `host`, now; done(); refit(): the photo has another room }. Returns { show(tab), sync() }. */
+export function filmPicker(bar, body, api) {
+  bar.innerHTML = `<div class="u2seg" role="tablist" aria-label="Look">${TABS.map(([id, name]) => `<button role="tab" data-tab="${id}">${name}</button>`).join('')}</div><button class="u2ib u2pri" id="u2pkdone">Fatto</button>`;
+  body.insertAdjacentHTML('beforeend', '<div class="u2pklist"></div><div class="u2pkscan"></div>');
+  const list = body.querySelector('.u2pklist'), scan = body.lastElementChild;
+  let tab = null, bands = null;
+  function show(t = filmCard(api.value()).kind) {
+    const dir = tab ? Math.sign(TABS.findIndex(([id]) => id === t) - TABS.findIndex(([id]) => id === tab)) : 0;
+    tab = t;
+    bar.querySelectorAll('[data-tab]').forEach((b) => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    const box = document.createElement('div');
+    box.className = t === 'presets' ? 'u2pkpre' : 'u2bands'; list.replaceChildren(box);
+    if (t === 'presets') { bands = null; api.presets(box); } else bands = bandList(box, { ...api, kind: t });
+    if (dir) enter(box, { from: dir > 0 ? 'right' : 'left', by: 40 });
+    api.scanner(scan);
+  }
+  bar.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'u2pkdone') api.done(); else if (b.dataset.tab !== tab) show(b.dataset.tab); };
+  /** What is chosen changed elsewhere (Annulla, a preset, the scanner's Auto). */
+  const sync = () => { if (bands) bands.mark(false); else api.presets(list.firstElementChild); api.scanner(scan); };
+  return { show, sync };
+}
+
+export const BANDS_CSS = `
+.u2bands { overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; position: relative; } .u2bands::-webkit-scrollbar { display: none; }
+/* a band: a finger high, its ink on every label 4.5:1 or more (films.js FILM_CARD) */
+.u2band { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border: 0; background: var(--label); color: #14110F; text-align: left; cursor: pointer; }
+.u2band b { flex: none; font-size: 22px; line-height: 1.1; font-weight: 750; letter-spacing: -.035em; white-space: nowrap; }
+.u2band span { flex: 1; min-width: 0; text-align: right; font-size: 13.5px; line-height: 1.25; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u2band small, .u2band svg { display: none; } .u2band svg { flex: none; width: 22px; height: 22px; } .u2band small { font-size: inherit; }
+.u2band[aria-checked="true"] { min-height: 64px; } .u2band[aria-checked="true"] b { font-size: 31px; letter-spacing: -.045em; } .u2band[aria-checked="true"] span { white-space: normal; font-size: 13px; } .u2band[aria-checked="true"] :is(small, svg) { display: block; }
+body.ui2 .u2band:focus-visible { outline: 3px solid #14110F; outline-offset: -5px; border-radius: 0; }
+@media (max-width: 374px) { .u2band[aria-checked="true"] b { font-size: 25px; } .u2band b { font-size: 21px; } .u2band span { font-size: 12.5px; } }
+/* the picker: its bar in the header's place, the photo, the bands, the scanner */
+.u2pkbar { display: none; } #u2pk { display: none; min-height: 0; flex-direction: column; } .u2pklist { flex: 1; min-height: 0; display: grid; overflow: hidden; } .u2pklist > * { min-height: 0; min-width: 0; }
+.u2pkbar { align-items: center; gap: 8px; } .u2pkbar .u2seg { flex: 1; margin: 0; padding: 2px; } .u2pkbar .u2seg button { flex: 1 1 auto; white-space: nowrap; } .u2pkbar .u2pri { flex: none; margin: 0; }
+body.u2picking:not(.u2desk) header { padding: 0 12px; } body.u2picking:not(.u2desk) header > * { display: none; } body.u2picking:not(.u2desk) header .u2pkbar { display: flex; flex: 1; }
+body.u2picking:not(.u2desk) #u2 > * { display: none; } body.u2picking #u2 > #u2pk { display: flex; } body.u2picking:not(.u2desk) #u2pk { height: calc(58dvh - 52px); } /* the photo keeps 42 % of the screen: large enough to judge it (a choice) */
+body.u2picking:not(.u2desk) #stage > :is(#u2mascot, #tools, #histo, #u2hist) { display: none !important; }
+body.u2side.u2picking #u2 { min-height: 0; } body.u2side.u2picking #u2pk { height: auto; flex: 1; }
+.u2pkscan .u2tool { height: auto; padding: 8px 12px 4px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; } .u2pkscan .u2top { display: none; }
+.u2pkscan .u2seg { margin: 0; } .u2pkscan .u2sayrow { display: contents; } .u2pkscan .u2sauto { grid-row: 1; grid-column: 2; height: 50px; border-width: 0; border-radius: var(--r); padding: 0 16px; }
+.u2pkscan .u2say { grid-column: 1 / -1; margin: 6px 2px 0; min-height: 32px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: pretty; }
+.u2pkscan .u2tool:not(:has(.u2sauto)) .u2seg { grid-column: 1 / -1; }
+/* a message while a film is tried: over the last band, not over the photo */
+body.u2picking:not(.u2desk) #u2pill { position: fixed; top: auto; bottom: 124px; }
+/* desktop: a card under the header's button, over the photos on the left, the photo in sight */
+body.u2desk #u2pk { position: fixed; z-index: 45; top: 72px; left: 16px; width: 400px; max-height: calc(100dvh - 88px); background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 12px 40px rgb(0 0 0 / .35); overflow: hidden; }
+body.u2desk #u2pk .u2pkbar { display: flex; padding: 10px 12px; } body.u2desk .u2band { min-height: 40px; } body.u2desk .u2band b { font-size: 20px; } body.u2desk .u2band[aria-checked="true"] { min-height: 60px; } body.u2desk .u2band[aria-checked="true"] b { font-size: 29px; } .u2band:hover { filter: brightness(1.05); }
+/* presets: bands too, by the film each one puts on */
+.u2pkpre { display: flex; flex-direction: column; min-height: 0; } .u2pre { padding: 0; gap: 0; } .u2pnew { padding: 10px 12px; }
+.u2pname { border: 0; border-radius: var(--r); background: var(--key); } .u2pname::placeholder { color: var(--muted); } .u2psave { background: none; color: var(--fg); border: 1.5px solid var(--fg); border-radius: var(--r); }
+.u2plist { border: 0; } .u2pitem { border: 0; box-shadow: inset 0 -1px rgb(20 17 15 / .16); background: var(--label); color: #14110F; padding-left: 16px; padding-right: 4px; }
+.u2papply, .u2papply:active, .u2pitem.on b, .u2papply small, .u2papply > svg, .u2pdel { color: #14110F; } .u2papply { min-height: 58px; font-family: inherit; } .u2papply b { font-size: 21px; font-weight: 750; letter-spacing: -.03em; line-height: 1.15; } .u2papply small { font-size: 13px; }
+.u2pempty { padding: 14px 16px; color: var(--muted); }
+`;

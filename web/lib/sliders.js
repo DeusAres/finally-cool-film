@@ -2,23 +2,23 @@
 import { lightKelvin } from './color.js';
 import { FRAME_STYLES, FRAME_NAMES } from './filmframe.js';
 import { HYPER_NAMES, GRAD_NAMES, toneName } from './look.js';
+import { num, signed } from './util.js';
 
-export const sign = (v) => (v > 0 ? '+' : '');
 const pct = (v) => `${Math.round(v * 100)}`;
-const mult = (v) => (v === 0 ? 'off' : `${v.toFixed(1)}×`);
-const mult2 = (v) => (v === 0 ? 'off' : `${v.toFixed(2)}×`);
+const mult = (v) => (v === 0 ? 'off' : `${num(v, 1)}×`);
+const mult2 = (v) => (v === 0 ? 'off' : `${num(v, 2)}×`);
 const pctOff = (v) => (v === 0 ? 'off' : pct(v));
-export const signPct = (v) => `${sign(v)}${pct(v)}`;
+const signPct = (v) => signed(Math.round(v * 100));
 /** Every slider's value as its output shows it (and the set of the app's sliders: its keys). `light`: the photo's own (raw.js), for Temperatura. */
 export const FORMAT = {
-  ev: (v) => `${sign(v)}${v.toFixed(1)}`,
-  mshift: (v) => `${sign(v)}${v}`, yshift: (v) => `${sign(v)}${v}`, vibrance: (v) => (v === 0 ? 'off' : `${v}`), temp: (v, light) => `${lightKelvin(v, light)} K`,
+  ev: (v) => signed(v, 1),
+  mshift: (v) => signed(v), yshift: (v) => signed(v), vibrance: (v) => (v === 0 ? 'off' : `${v}`), temp: (v, light) => `${lightKelvin(v, light)} K`,
   grain: mult2, halation: mult,
   ca: pctOff, vignette: pctOff,
   falloff: pct,
   texture: signPct, clarity: signPct, sharp: signPct, dust: pctOff, frame: (v) => FRAME_NAMES[FRAME_STYLES[v]], htHi: (v) => HYPER_NAMES[v], htLo: (v) => HYPER_NAMES[v], hypersharp: pctOff,
-  labD: (v) => `${sign(v)}${v}`, labGrad: (v) => GRAD_NAMES[v + 3], labHi: toneName, labLo: toneName,
-  labSat: (v) => `${sign(v)}${v}`, labBright: (v) => `${sign(v)}${v}`, nbBright: (v) => `${sign(v)}${v}`,
+  labD: (v) => signed(v), labGrad: (v) => GRAD_NAMES[v + 3], labHi: toneName, labLo: toneName,
+  labSat: (v) => signed(v), labBright: (v) => signed(v), nbBright: (v) => signed(v),
 };
 
 // Double tap on a slider's thumb (or its label): back to 0 / off, whatever its default (like Azzera impostazioni for one slider).

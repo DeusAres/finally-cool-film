@@ -792,21 +792,12 @@ for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) compare.addEven
 compare.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- zoom & pan (lib/viewport.js) ----------
-const u2Cover = () => parseFloat(getComputedStyle(document.body).getPropertyValue('--u2h')) || 0;   // UI 2's panel over the stage (ui2.js)
-/** Px above UI 2's panel taken by the chips and the mascot floating over the stage's bottom (0: none shown). */
-function floatersRoom() {
-  const top = stage.getBoundingClientRect().bottom - u2Cover();
-  return Math.max(0, ...[$('tools'), $('u2mascot')].filter((e) => e?.getClientRects().length).map((e) => top - e.getBoundingClientRect().top));
-}
 const CROP_GAP = 16;
 const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
-  margins: () => frameM, active: () => !!photo, onChange: () => { cropUI.place(); scheduleLoupe(); },
-  cover: u2Cover, still: () => showingBefore,   // a finger holding the original (ui2.js) does not drag it away
-  // Trasforma: the box's handles, and the edge Bordo and Cornice are about, above UI 2's panel and, on the phone (the panel over
-  // the stage), above what floats on the stage's bottom over it (Adatta)
-  // CROP_GAP: a handle sits on the box's corner, half of its 44 px reach stays off the panel (a choice)
-  keepAbove: () => (!cropUI.open() ? (matRatio() && u2Cover() > 0 ? 0 : null) :   // a sheet of a chosen format is seen whole (6.28: half of a 9:16 lay under the panel)
-     u2Cover() > 0 ? Math.max(CROP_GAP, floatersRoom()) : 0) });
+  margins: () => frameM, active: () => !!photo, onChange: () => { cropUI.place(); scheduleLoupe(); ui2?.placed(); },
+  still: () => showingBefore,   // a finger holding the original (ui2.js) does not drag it away
+  // Ritaglia: a handle sits on the box's corner; half of its 44 px reach stays off the phone's panel (a choice)
+  keepFree: () => (cropUI.open() && !DESK.matches ? CROP_GAP : 0) });
 const fitToScreen = viewport.fit;
 $('fit').addEventListener('click', fitToScreen);
 
@@ -1653,14 +1644,12 @@ if (UI2) {
     baseOf: sliderBase, renderDefault,
     snapshot: UI2_SNAPSHOT, restore: ui2Restore,
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
-    cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepAbove changes with it
+    cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on),
+    format: (id, v) => FORMAT[id](v, photo?.preview.raw?.light),
     landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
-  // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted photo follows it in Trasforma (next frame:
-  // ui2.js updates --u2h from its own observer)
-  new ResizeObserver(() => requestAnimationFrame(() => { if (cropUI.open() && viewport.isFitted()) fitToScreen(); })).observe($('u2'));
   lib = initLibrary({
     load: loadPhoto, adopt: adoptPhoto, current: () => photo, defaults: quietDefaults,
     snapshot: () => ui2.settling() ?? UI2_SNAPSHOT(), restore: ui2Restore, edited: () => ui2.edited(),

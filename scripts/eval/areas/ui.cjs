@@ -16,7 +16,8 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
 const shortReach = (reach) => [...document.querySelectorAll('header button, #u2 button, #u2 .u2pick, #stage .chip, #stage button, #stage label.btn, #u2mascot canvas, #histo, .u2modal button')].filter((e) => {
   const modal = document.querySelector('.u2modal'), r = e.getBoundingClientRect(), d = reach / 2 - 1;
   const clip = parseFloat(getComputedStyle(e).clipPath.split(' ')[2]) || 0, x = r.left + r.width / 2, y = r.top + (r.height - clip) / 2;   // the mascot's hidden part
-  const strip = (e.closest('.u2films, .u2tools, #cropFormats, #gridFormats') ?? document.body).getBoundingClientRect();
+  const strip = (e.closest('.u2bands, .u2tools, #cropFormats, #gridFormats') ?? document.body).getBoundingClientRect();
+  if (e.closest('.u2bands') && (y - d < strip.top || y + d > strip.bottom)) return false;
   if (!r.width || e.disabled || getComputedStyle(e).visibility === 'hidden' || (modal && !modal.contains(e)) || x - d < strip.left || x + d > strip.right) return false;
   return [[-d, 0], [d, 0], [0, -d], [0, d]].some(([dx, dy]) => { const h = document.elementFromPoint(x + dx, y + dy); return !h || !e.contains(h); });
 }).map((e) => `${e.id || e.getAttribute('aria-label') || e.textContent.trim()} ${Math.round(e.offsetWidth)}x${Math.round(e.offsetHeight)}`);
@@ -53,8 +54,9 @@ const watchFrame = async () => {
       pill: () => p.evaluate(() => { const e = document.getElementById('u2pill'); return e.hidden ? '' : e.querySelector('span').textContent; }),
       quiet: async () => { for (let n = 0, t = Date.now(); n < 2;) { if (Date.now() - t > 60000) throw new Error('never quiet: ' + await p.evaluate(() => document.getElementById('status').textContent)); await p.waitForTimeout(200); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } },
       touch: (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) }),
-      group: async (g) => { await p.click(`.u2nav [data-g=${g}]`); await p.waitForTimeout(330); },
-      tool: async (t) => { await p.click(`.u2t[data-t=${t}]`); await p.waitForTimeout(260); },
+      // the desktop's groups are tabs; the phone has one strip: a group's first tool, or the picker for the presets
+      group: async (g) => { if (!view.hasTouch) await p.click(`.u2nav [data-g=${g}]`); else if (g === 'presets') await p.click('#u2pre'); else await p.click(`.u2t[data-t=${{ base: 'ev', scanner: 'labD', transform: 'grid', effects: 'texture' }[g]}]`); await p.waitForTimeout(330); },
+      tool: async (t) => { await p.click(`.u2t[data-t=${t}]`); await p.waitForTimeout(330); },
     };
   };
   const drag = async (u, from, by, steps = 5) => { await u.touch('touchStart', from); for (let i = 1; i <= steps; i++) await u.touch('touchMove', [from[0] + by[0] * i / steps, from[1] + by[1] * i / steps]); };
@@ -76,25 +78,23 @@ const watchFrame = async () => {
   // every tool: reach, whole words, the same thing in the same place; and looking at the tools renders nothing
   await u.group('base'); await u.quiet();   // out of Trasforma: the output frame again
   const places = {}, n0 = await p.evaluate(() => document.getElementById('status').textContent);
-  for (const g of ['base', 'scanner', 'effects']) {
-    await u.group(g);
-    for (const t of await p.$$eval('.u2t', (e) => e.map((x) => x.dataset.t))) {
-      await u.tool(t);
-      const short = await p.evaluate(shortReach, REACH), cut = await p.evaluate(cutText);
-      ok(`${t}: finger reach`, !short.length, short.join(', ')); ok(`${t}: text cut`, !cut.length, cut.join(', '));
-      if (await u.vis('.u2range')) for (const s of ['.u2range', '.u2ask', '[data-step="-1"]', '[data-step="1"]', '.u2reset']) {
-        const { l, t: top } = await u.box(`#u2 ${s}`), at = `${Math.round(l)},${Math.round(top)}`;
-        places[s] ??= at; ok(`${t}: ${s} out of its place`, places[s] === at, `${at}, not ${places[s]}`);
-      }
+  for (const t of await p.$$eval('.u2t', (e) => e.map((x) => x.dataset.t).filter((t) => !['grid', 'tilt', 'crop', 'border', 'frame'].includes(t)))) {   // Trasforma's five: below
+    await u.tool(t);
+    const short = await p.evaluate(shortReach, REACH), cut = await p.evaluate(cutText);
+    ok(`${t}: finger reach`, !short.length, short.join(', ')); ok(`${t}: text cut`, !cut.length, cut.join(', '));
+    if (await u.vis('.u2range')) for (const s of ['.u2range', '.u2ask', '[data-step="-1"]', '[data-step="1"]', '.u2reset']) {
+      const { l, t: top } = await u.box(`#u2 ${s}`), at = `${Math.round(l)},${Math.round(top)}`;
+      places[s] ??= at; ok(`${t}: ${s} out of its place`, places[s] === at, `${at}, not ${places[s]}`);
     }
   }
+}
   ok('going through the tools renders nothing', await p.evaluate(() => document.getElementById('status').textContent) === n0);
-  // a slider: the panel steps aside; steps are one undo; Azzera
+  // a slider: the photo in full while it moves; steps are one undo; Azzera
   await u.group('base'); await u.tool('ev');
   const ev0 = await u.val('ev'), track = await u.box('.u2range'), thumb = track.l + 14 + (ev0 + 3) / 6 * (track.w - 28), y = track.t + track.h / 2;
   await p.mouse.move(thumb, y); await p.mouse.down(); await p.mouse.move(thumb + 15, y, { steps: 3 }); await p.waitForTimeout(250); await p.mouse.move(thumb + 25, y, { steps: 3 });
-  ok('dragging, the panel steps aside', await p.evaluate(() => document.body.classList.contains('u2drag')));
-  await p.mouse.up(); await p.waitForTimeout(100); ok('and comes back', !(await p.evaluate(() => document.body.classList.contains('u2drag'))));
+  { const v = await u.box('#view'), q = await u.box('#u2'); ok('dragging, the whole photo is in sight', v.t >= 0 && v.b <= q.t && v.h > 200, JSON.stringify([v, q])); }
+  await p.mouse.up(); await p.waitForTimeout(100);
   const ev1 = await u.val('ev'); ok('the slider moved', ev1 > ev0);
   for (let i = 0; i < 3; i++) await p.click('[data-step="1"]');
   ok('three steps', same(await u.val('ev'), ev1 + 0.3), await u.val('ev'));

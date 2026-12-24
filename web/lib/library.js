@@ -19,6 +19,7 @@
 // abbassare la luminosità inconsapevolmente"), no Raddrizza, crop or quarter turn: the photo's own. On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
 // with the look is made in the background for the patched photos in view (one at a time, Libreria only).
 import { DESK, store, isTyping, sleep, uniqueName } from './util.js';
+import { PENCIL } from './skin.js';
 import { APP, pickFolder, folders, listFolder, fileOf } from './android.js';
 import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
@@ -40,7 +41,7 @@ const RATERS = 4;           // ratings read at once (a few KB to 1 MB from each 
 // thumbnails made at once, each in its own worker (thumb-worker.js): half the cores, 2 to 4 (a choice: a raw without a preview
 // is a reduced decode, ~0.5-0.9 s and ~100 MB a worker; the UI keeps its own core)
 const DECODERS = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1));
-const STRIP_H = 96;         // filmstrip height, px (the photo keeps the rest)
+const STRIP_H = 96;         // Movie's filmstrip height, px (the photo keeps the rest)
 // Sviluppo's grid areas (index.html / ui2.js CSS): the strip goes under the photo, in the photo's column
 const keyOf = (f) => `${f.name}|${f.size}|${f.lastModified}`;
 const cmpName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.key.localeCompare(b.key);
@@ -638,42 +639,46 @@ export async function thumbFromImage(img) {
 }
 
 const CSS = `
-/* Sviluppo with the strip: a row under the photo, in its column (ui2.js's grid; Movie keeps its empty left column) */
-body.u2desk.lbstrip { grid-template-rows: auto minmax(0, 1fr) ${STRIP_H}px; grid-template-areas: "head head" "stage u2" "strip u2"; }
-body.u2desk.u2movie.lbstrip { grid-template-areas: "head head head" ". stage u2" ". strip u2"; }
+/* Sviluppo with the other photos: a contact sheet on the photo's left (user 2026-12-24, the Provino); in Movie, whose left stays empty, a row
+   under the photo */
+body.u2desk.lbstrip:not(.u2movie) { grid-template-columns: clamp(232px, 24vw, 420px) minmax(0, 1fr) clamp(320px, 25vw, 380px); grid-template-areas: "head head head" "strip stage u2"; }
+body.u2desk.u2movie.lbstrip { grid-template-rows: auto minmax(0, 1fr) ${STRIP_H}px; grid-template-areas: "head head head" ". stage u2" ". strip u2"; }
 #lbstrip { display: none; }
-body.u2desk.lbstrip #lbstrip:not([hidden]) { grid-area: strip; display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; padding: 8px 10px;
-  border-top: 1px solid var(--line); background: var(--bg); align-items: center; scrollbar-width: thin; }
-#lbstrip .lbc { flex: none; width: 104px; height: 78px; padding: 5px; }
-#lbstrip .lbc.ed::after { content: ""; position: absolute; right: 6px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+body.u2desk.lbstrip #lbstrip:not([hidden]) { grid-area: strip; background: var(--film); scrollbar-width: thin; scrollbar-color: #565C61 transparent; }
+body.u2desk.lbstrip:not(.u2movie) #lbstrip:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px 8px; align-content: start; overflow-y: auto; padding: 10px; margin: 0 0 16px 16px; counter-reset: photo; }
+body.u2desk.lbstrip.u2movie #lbstrip:not([hidden]) { display: flex; gap: 6px; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; }
+#lbstrip .lbc { background: none; border: 0; border-radius: 0; padding: 0; } #lbstrip .lbc:hover { filter: brightness(1.12); } .u2movie #lbstrip .lbc { flex: none; width: 104px; height: 78px; }
+body:not(.u2movie) #lbstrip .lbc { aspect-ratio: auto; counter-increment: photo; } body:not(.u2movie) #lbstrip .lbpic { height: auto; aspect-ratio: 3 / 4; background: #050606; }
+body:not(.u2movie) #lbstrip .lbc::before { content: counter(photo); position: absolute; left: 2px; bottom: 0; font: 500 12px/20px ui-monospace, "JetBrains Mono", Menlo, monospace; color: #F0F2F1; } body:not(.u2movie) #lbstrip .lbc { padding-bottom: 20px; }
+#lbstrip .lbc.ed::after { content: ""; position: absolute; right: 4px; bottom: 7px; width: 7px; height: 7px; border-radius: 50%; background: #FF9C8E; } .u2movie #lbstrip .lbc.ed::after { bottom: auto; top: 6px; }
 /* Libreria: over the photo's area and the column (the editor stays laid out under it: no refit, no resize) */
 #lbview, #lbcol { display: none; }
-body.u2desk.lblib #lbview:not([hidden]) { grid-row: 2 / -1; grid-column: 1 / 2; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--bg); z-index: 20; }
+body.u2desk.lblib #lbview:not([hidden]) { grid-row: 2 / -1; grid-column: 1 / -2; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--bg); z-index: 20; }
 body.u2desk.u2movie.lblib #lbview:not([hidden]) { grid-column: 2 / 3; }
 body.u2desk.lblib #lbcol:not([hidden]) { grid-row: 2 / -1; grid-column: -2 / -1; display: block; overflow-y: auto; background: var(--card); border-left: 1px solid var(--line);
   padding: 14px 16px 20px; z-index: 20; scrollbar-width: thin; }
 .lbseg { display: none; }
-body.u2desk.lbon .lbseg:not([hidden]) { display: flex; margin: 0 auto 0 14px; background: #0f0e0d; border-radius: 10px; padding: 3px; }
-.lbseg button { border: 0; background: none; color: var(--muted); padding: 5px 14px; border-radius: 8px; font: 500 13px -apple-system, system-ui, sans-serif; }
-.lbseg button.on { background: #2f2923; color: var(--fg); }
+body.u2desk.lbon .lbseg:not([hidden]) { display: flex; margin: 0 0 0 16px; background: var(--seg); border-radius: var(--r); padding: 3px; }
+.lbseg button { border: 0; background: none; color: var(--fg); padding: 0 14px; height: 38px; border-radius: 4px; font-size: 14px; }
+.lbseg button.on { background: var(--segon); font-weight: 600; }
 body.u2desk.lbon header h1 { flex: none; }
 /* Libreria: the header's undo / redo and Esporta act on the photo in Sviluppo, which the grid hides (the column exports) */
 body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2export { display: none; }
 .lbbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .lbbar b { color: var(--fg); font-weight: 500; } .lbsp { flex: 1; }
-.lbchip { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px; padding: 4px 11px; font: 13px -apple-system, system-ui, sans-serif; }
-.lbchip.on { border-color: var(--accent); color: var(--accent); } .lbchip:hover { color: var(--fg); }
-.lbsize input { width: 90px; vertical-align: middle; accent-color: #fff; }
+.lbchip { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: var(--r); padding: 5px 11px; font-size: 13.5px; }
+.lbchip.on { border-color: var(--fg); color: var(--fg); font-weight: 600; } .lbchip:hover { color: var(--fg); }
+.lbsize input { width: 90px; vertical-align: middle; accent-color: var(--fg); }
 .lbgrid { overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ts, 170px), 1fr)); gap: 10px; align-content: start; scrollbar-width: thin; }
 .lbempty { color: var(--muted); padding: 30px; }
-.lbc { position: relative; aspect-ratio: 1; border-radius: 6px; padding: 10px 10px 24px; border: 1px solid transparent; background: #141210; user-select: none; -webkit-user-select: none;
+.lbc { position: relative; aspect-ratio: 1; border-radius: 6px; padding: 10px 10px 24px; border: 1px solid transparent; background: var(--seg); user-select: none; -webkit-user-select: none;
   content-visibility: auto; contain-intrinsic-size: auto 170px; cursor: default; }
-.lbc:hover { background: #1d1a17; } .lbc.off .lbpic { opacity: .45; }
-.lbrelink { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 6px; color: var(--fg); } .lbc.sel { background: #3a2c16; border-color: var(--accent); } .lbc.cur { outline: 2px solid var(--fg); outline-offset: -2px; }
-#lbstrip .lbc { padding: 5px; }
+.lbc:hover { background: var(--line); } .lbc.off .lbpic { opacity: .45; }
+.lbrelink { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 6px; color: var(--fg); } .lbc.sel { background: var(--segon); border-color: var(--fg); } .lbc.cur { outline: 2px solid var(--fg); outline-offset: -2px; }
+#lbstrip .lbc.cur { outline: 0; } #lbstrip .lbc.cur .lbpic { overflow: visible; } #lbstrip .lbc.cur .lbpic::after { content: ""; position: absolute; inset: -5px; background: ${PENCIL} center / 100% 100% no-repeat; }
 .lbpic { width: 100%; height: 100%; display: grid; place-items: center; position: relative; overflow: hidden; }
 .lbpic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
-.lbc.look .lbpic img { box-shadow: 0 0 0 2px #fff; }
+.lbc.look .lbpic img { box-shadow: 0 0 0 2px var(--fg); }
 .lbn { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 11px; color: var(--muted); padding: 4px; word-break: break-all; }
 .lbpic img:not([hidden]) + .lbn { display: none; }
 #lbstrip .lbn { font-size: 9px; }
@@ -684,16 +689,16 @@ body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2expor
 .lbc.ed .lbtag span:first-child::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 5px; }
 #lbcol h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); } #lbcol h3:first-child { margin-top: 0; }
 .lbscope { margin: 0; }
-.lbpre { display: flex; flex-direction: column; border-top: 1px solid #262320; }
-.lbpre button { text-align: left; border: 0; border-bottom: 1px solid #262320; background: none; color: var(--fg); padding: 9px 4px; font: 14px -apple-system, system-ui, sans-serif; }
+.lbpre { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.lbpre button { text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--fg); padding: 9px 4px; font-size: 14px; }
 .lbpre button:hover:not(:disabled) { color: var(--accent); } .lbpre button:disabled { opacity: .4; }
 .lbnote { font-size: 12px; color: var(--muted); margin: 6px 0 0; line-height: 1.35; }
 .lbtwo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.lbbtn { display: block; width: 100%; padding: 9px; border-radius: 10px; border: 1px solid #3a342e; background: #24211d; color: var(--fg); font: 500 14px -apple-system, system-ui, sans-serif; }
-.lbbtn:hover:not(:disabled) { background: #2d2924; } .lbbtn:disabled { opacity: .4; }
-.lbpri { background: var(--accent); border-color: var(--accent); color: #1a1307; font-weight: 600; } .lbpri:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.lbbtn { display: block; width: 100%; padding: 9px; border-radius: var(--r); border: 1px solid var(--line); background: var(--key); color: var(--fg); font-weight: 500; font-size: 14px; }
+.lbbtn:hover:not(:disabled) { background: var(--seg); } .lbbtn:disabled { opacity: .4; }
+.lbpri, .lbpri:hover:not(:disabled) { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600; }
 .lbprog { margin-top: 10px; } .lbexst { font-size: 12px; color: var(--muted); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lbtoast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #2a2622; color: var(--fg); padding: 8px 14px; border-radius: 10px; font-size: 13px;
+.lbtoast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--film); color: #F0F2F1; padding: 10px 14px; border-radius: var(--r); font-size: 14px;
   opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
 .lbtoast.on { opacity: 1; }
 `;

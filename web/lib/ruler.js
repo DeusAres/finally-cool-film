@@ -8,25 +8,27 @@
 // The same dial serves the Bordo (4.35, user: "righello con tacche" in Trasforma, with a preview) and the Carrier limato's
 // Spessore (4.55): their own units through `opts`; `home` is the value a double tap returns to and a drag snaps to (Spessore:
 // its default, not 0, which is out of its range).
+import { num, signed } from './util.js';
+
 const PX_PER_DEG = 10, BIG = 5, SNAP = 0.5;
-const fmtDeg = (v) => (v === 0 ? '0°' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}°`);
-const tickDeg = (d) => (d < 0 ? `−${-d}` : String(d));
+const fmtDeg = (v) => (v === 0 ? '0°' : `${signed(v, 1)}°`);
 
 /** `el`: the dial element (gets a canvas); `input`: the hidden range input (min, max, step); `onDrag(active)`: drag start / end.
  * Units (defaults: Raddrizza's degrees): `fmt(v)` the output, `tickLabel(d)` a big tick's number, `tick` the small ticks' spacing,
  * `big` the big (numbered) ticks' spacing, `px` px per unit, `snap` the drag's snap distance to `home` (default 0). */
-export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tickLabel = tickDeg, tick = 1, big = BIG, px = PX_PER_DEG, snap: snapTo = SNAP, home = 0 } = {}) {
+export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tickLabel = num, tick = 1, big = BIG, px = PX_PER_DEG, snap: snapTo = SNAP, home = 0 } = {}) {
   const min = +input.min, max = +input.max, step = +input.step || 0.1;
   const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   el.prepend(canvas);
-  const css = getComputedStyle(document.documentElement);
-  const color = (n, d) => css.getPropertyValue(n).trim() || d;
-  const C = { fg: color('--fg', '#efe9e1'), muted: color('--soft', '#cfc6bb'), accent: color('--accent', '#e8a33d') };
+  let C = null;   // the page's colours, read again when its tone changes (skin.js)
+  const colours = () => { const css = getComputedStyle(el), of = (n) => css.getPropertyValue(n).trim(); return { fg: of('--fg'), muted: of('--soft'), accent: of('--accent') }; };
+  addEventListener('fcf-tone', () => { C = null; draw(); });
   let value = +input.value || 0;
 
   function draw() {
     const w = el.clientWidth, h = el.clientHeight, dpr = devicePixelRatio || 1;
     if (!w || !h) return;
+    C ??= colours();
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     }
