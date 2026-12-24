@@ -3,6 +3,7 @@
 // node scripts/eval/areas/geometry.mjs   (exit 1 on a failure)
 import { FULL, cropPx, turnCrop, tiltScale, frameMap, frameImage } from '../../../web/lib/tilt.js';
 import { resizedCrop, fitCrop } from '../../../web/lib/cropui.js';
+import { scanAuto } from '../../../web/lib/scanauto.js';
 import { FRAME_STYLES, frameMargins } from '../../../web/lib/filmframe.js';
 
 let fails = 0, checks = 0;
@@ -78,6 +79,18 @@ for (const [W, H] of FRAMES) for (const s of FRAME_STYLES) {
   // perforata is laid over the picture; intera's canvas keeps the picture's ratio (within a px)
   if (s === 'perforata') ok(m.mx === 0 && m.my === 0, `frameMargins perforata ${W}x${H} over the picture ${JSON.stringify(m)}`);
   if (s === 'intera') ok(Math.abs((W + 2 * m.mx) * H / W - (H + 2 * m.my)) <= 1, `frameMargins intera ${W}x${H} keeps the ratio ${JSON.stringify(m)}`);
+}
+// the scanner's Auto (scanauto.js) on made-up photos: tones that answer the keys the way a print does
+{
+  const print = (base) => async (k) => base.map((v, i) => v + 4 * k.labD + (i < 3 ? 5 * k.htLo : 0) - (i < 2 ? 2 * k.labLo + 2 * k.labGrad : 0) + (i > 2 ? k.labGrad + k.labHi : 0));
+  const fine = await scanAuto(print([8, 30, 55, 90, 95]), { hyper: true, dim: false });
+  ok(fine.tries === 1 && Object.values(fine.keys).every((v) => v === 0), `scanAuto leaves a good photo alone ${JSON.stringify(fine)}`);
+  const back = await scanAuto(print([2, 4, 15, 90, 92]), { hyper: true, dim: false }), nor = await scanAuto(print([2, 4, 15, 90, 92]), { hyper: false, dim: false }), dusk = await scanAuto(print([2, 4, 15, 90, 92]), { hyper: true, dim: true });
+  ok(back.keys.htLo > 0 && back.to[1] > back.from[1], `scanAuto opens a backlit photo ${JSON.stringify(back.keys)}`);
+  ok(nor.keys.htLo === 0 && nor.keys.htHi === 0 && nor.to[1] > nor.from[1], `scanAuto: no Hyper Tone on the Noritsu ${JSON.stringify(nor.keys)}`);
+  ok(dusk.keys.htLo === 0 && dusk.keys.labD <= 0, `scanAuto leaves the dark of a dim scene ${JSON.stringify(dusk.keys)}`);
+  const haze = await scanAuto(print([50, 60, 65, 75, 78]), { hyper: true, dim: false });
+  ok(haze.keys.labGrad > 0 && haze.to[0] < haze.from[0], `scanAuto hardens a hazy photo ${JSON.stringify(haze.keys)}`);
 }
 console.log(`geometry: ${checks - fails}/${checks} ok`);
 process.exit(fails ? 1 : 0);

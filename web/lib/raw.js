@@ -35,7 +35,7 @@ export function rawObject(d, rot = 0) {
   const ow = swap ? d.h : d.w, oh = swap ? d.w : d.h, ofw = swap ? ch : cw, ofh = swap ? cw : ch;
   return withRotation({ sw: d.w, sh: d.h, ow, oh, ofw, ofh, rgb: d.rgb, baseline: d.exposure || 0, orientation: o, noise: d.noise || [0, 0, 0, 0],
     light: d.meta?.whiteXY || null,   // the as-shot white: the scene's light (color.js sceneLight)
-    shot: d.meta?.iso > 0 && d.meta?.exposureTime > 0 ? { iso: d.meta.iso, t: d.meta.exposureTime } : null }, rot);   // EXIF: app.js cameraEv
+    shot: d.meta?.iso > 0 && d.meta?.exposureTime > 0 ? { iso: d.meta.iso, t: d.meta.exposureTime, n: d.meta.fNumber } : null }, rot);   // EXIF: app.js cameraEv
 }
 
 /** Decode and assemble, in this thread (the worker's job; here only as the fallback and in node: eval/dng2npy.mjs). */

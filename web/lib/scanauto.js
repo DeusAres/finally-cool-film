@@ -1,0 +1,59 @@
+// The scanner's Auto (6.25): the operator's keys a photo asks for, so that its tones fall where real lab scans have them.
+// AutoSetup (engine) already sets the density and the colour as the machines do; Gradazione, the tones and Hyper Tone stayed at 0 on every
+// photo, a flat one or a backlit one alike. Here the photo is rendered small with a few keys and the least movement that brings it within
+// REAL's limits is taken; a photo already inside is left as the machine prints it.
+
+/** L* at QUANTILES of the frame in real scans: 20 Gold 200 frames of one lab's Frontier (samples/kg200), their 10th and 90th percentiles. The
+ * lower quarter's low end is the lowest of the 20 (10): a photo with its dark side is not a fault. */
+export const QUANTILES = [0.05, 0.25, 0.5, 0.95, 0.99];
+const REAL = [[3, 27], [10, 54], [44, 71], [80, 96], [88, 98]];
+// How much each counts: the mid tone least, a low-key photo is a choice of who took it (AutoSetup's density already weighed it). Choices.
+const WEIGHT = [1, 1, 0.35, 1, 0.5];
+const OUTSIDE = 10;      // L* outside a limit that costs 1
+const ENOUGH = 0.05;     // cost under which the photo is left alone (one limit missed by ~2 L*): it does not show, and costs one render. By eye
+const MOVE = 0.12;       // cost of a key at its furthest (squared): a key moves only for what shows. By eye on nine photos
+/** The keys, in the order Auto tries them (Hyper Tone first: it brings back the picture's own detail, the print's keys only move tones), and how
+ * far it takes them: short of the sliders' ends, where a print shows the hand (Densità +2 washed skies, Gradazione Soft2 went flat). Choices, by
+ * eye on nine photos. Hyper Tone is the Frontier's. */
+const KEYS = { htLo: [0, 3], htHi: [0, 3], labLo: [-3, 3], labGrad: [-1, 3], labHi: [-3, 3], labD: [-1, 1] };
+export const AUTO_KEYS = Object.keys(KEYS);
+export const AUTO_PX = 240;   // long side of the trial renders: percentiles of the frame, no detail needed
+
+/** L* (0-100) at QUANTILES of an RGBA display image. */
+export function tones(data) {
+  const lin = tones.lin ??= Float32Array.from({ length: 256 }, (_, i) => { const x = i / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  const n = data.length / 4, y = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) y[i] = 0.2126 * lin[data[j]] + 0.7152 * lin[data[j + 1]] + 0.0722 * lin[data[j + 2]];
+  y.sort();
+  return QUANTILES.map((q) => { const v = y[Math.round(q * (n - 1))]; return v > 0.008856 ? 116 * Math.cbrt(v) - 16 : 903.3 * v; });
+}
+
+/** The keys for a photo. `measure(keys)`: its tones with them (async); `hyper`: the scanner has Hyper Tone; `dim`: the light was little (a night, a
+ * sunset), its dark stays dark. Resolves { keys, from, to, tries }. */
+export async function scanAuto(measure, { hyper, dim }) {
+  const range = { ...KEYS, ...(hyper ? {} : { htLo: [0, 0], htHi: [0, 0] }), ...(dim ? { htLo: [0, 0], labD: [-1, 0] } : {}) }, seen = new Map();
+  const cost = async (k) => {
+    const id = AUTO_KEYS.map((i) => k[i]).join();
+    if (!seen.has(id)) {
+      const t = await measure(k), low = (i) => (dim && i < 3 ? 0 : REAL[i][0]);
+      const off = t.map((v, i) => WEIGHT[i] * (Math.max(low(i) - v, v - REAL[i][1], 0) / OUTSIDE) ** 2);
+      const moved = AUTO_KEYS.map((i) => MOVE * (k[i] / Math.max(-KEYS[i][0], KEYS[i][1])) ** 2);
+      seen.set(id, { t, c: [...off, ...moved].reduce((a, b) => a + b) });
+    }
+    return seen.get(id);
+  };
+  let keys = Object.fromEntries(AUTO_KEYS.map((i) => [i, 0])), best = await cost(keys);
+  const from = best.t;
+  // key by key, each as far as it still helps, again until a whole round moves none. A photo within the limits costs one render.
+  for (let moved = best.c > ENOUGH; moved;) {
+    moved = false;
+    for (const i of AUTO_KEYS) for (const d of [-1, 1]) {
+      for (let v = keys[i] + d; v >= range[i][0] && v <= range[i][1]; v += d) {
+        const k = { ...keys, [i]: v }, r = await cost(k);
+        if (r.c > best.c - 1e-3) break;
+        keys = k; best = r; moved = true;
+      }
+    }
+  }
+  return { keys, from, to: best.t, tries: seen.size };
+}

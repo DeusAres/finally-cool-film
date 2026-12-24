@@ -19,6 +19,7 @@ import { INPUT_WGSL, INPUT_WGSL_HT, WINDOW_AT, inputUniform, NR_Y_MIN } from './
 import { LUMA, lightGains, sceneLight } from './lib/color.js';
 import { igCanvas, fitInside } from './lib/igout.js';
 import { dustField, borderFields, drawDustFramed, dustIntoStrip, releaseDustStrip } from './lib/dust.js';
+import { AUTO_KEYS, AUTO_PX, scanAuto, tones } from './lib/scanauto.js';
 import { FRAME_STYLES, FRAME_OPTS, frameMargins, frameOptsKey, drawFrame, frameIntoStrip } from './lib/filmframe.js';
 import { OUTPUT_WGSL, packParams, toSpaceCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
@@ -350,6 +351,9 @@ const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
 // so its EXIF time understates the light: unverified). The frame's own statistics cannot tell this night from day (its top 2 %
 // would sit at grey; on daylight DNGs +1..+4 EV over it): the light level the EXIF gives can. JPEGs, no EXIF: Auto alone.
 const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 30;
+const DIM_EV100 = 9;   // under this much light the dark is the scene's (night, sunset 7.7), over it (10.1 and up) a fault of the light. Between nine sample shots; a choice
+/** The light the photo was shot in, EV at ISO 100, from its EXIF; Infinity without. */
+const sceneEv100 = () => { const x = photo.preview.raw?.shot; return x?.n ? Math.log2(x.n * x.n / x.t * 100 / x.iso) : Infinity; };
 /** The Esposizione the photo's shot allows the stock's film (see above), or Infinity without its EXIF. */
 function cameraEv() {
   const s = photo.preview.raw?.shot;
@@ -873,7 +877,8 @@ async function takePrefetched(file) {
   return e.p.catch(() => null);
 }
 
-async function loadPhoto(file) {
+/** `fresh`: false when settings of its own follow (Libreria, Riprendi). */
+async function loadPhoto(file, fresh = true) {
   if (!file || exporting) return;   // a drop during an export would decode on top of it (memory) and race its finally
   const my = ++loadSeq, prev = photo;
   loadingPhoto = true;   // from here: the update check must not reload under it (also during the boot wait)
@@ -933,7 +938,7 @@ async function loadPhoto(file) {
     // The exposure is the first Auto's (runAuto).
     photo.opened = UI2_SNAPSHOT(); photo.opened.v.ev = null;
     showPreview();
-    await runAuto();
+    await runAuto(fresh);
     if (my !== loadSeq) return;   // a newer pick is decoding: its load enables the buttons
     photoUsable();
     ui2?.photoLoaded(photo.opened);   // not after a failed load: the photo still shown keeps its undo
@@ -1069,7 +1074,8 @@ $('tiltLabel').addEventListener('dblclick', () => tiltDial.set(0));
 function resetTransform() { $('tilt').value = 0; tiltDial.sync(); cropUI.reset(); }
 
 
-async function runAuto() {
+/** Auto for the exposure; `fresh`: a photo just opened with no settings of its own, the scanner's Auto too. */
+async function runAuto(fresh = false) {
   // render() returns early while another render / export is in flight: wait first (the engine is shared).
   while (rendering || exporting) await sleep(20);
   const a = autoSetup();
@@ -1079,8 +1085,53 @@ async function runAuto() {
   photo.opened.v.ev ??= $('ev').value;
   log(`auto: ev ${a.ev} (meter ${a.meterEv})`);
   prepareScanner();
+  if (fresh && scanAutoOn()) { await scanKeys(); for (const id of AUTO_KEYS) photo.opened.v[id] = $(id).value; }
   await render();
 }
+
+// The scanner's Auto (6.25, lib/scanauto.js): the operator's keys the photo asks for, found on small trial renders. A switch in the Scanner
+// tab, remembered: on, every photo opened gets its own, and so does a change of scanner or stock while its keys are still Auto's.
+const scanAutoOn = () => store.get('fcf_scanAuto') === '1';
+const setKeys = (keys) => { for (const id of AUTO_KEYS) $(id).value = keys?.[id] ?? 0; syncOutputs(); };
+/** The keys on the sliders are the ones Auto gave this photo with this scanner and stock (each pair's kept: an undo goes back to them). */
+const keysAreAuto = () => { const k = photo?.scanKeys?.[`${film}:${scanner}`]; return !!k && AUTO_KEYS.every((id) => +$(id).value === k[id]); };
+/** Measure and set them (no render). */
+async function scanKeys() {
+  while (rendering || exporting) await sleep(20);
+  if (!photo || neutralScan()) return;
+  const p = photo, t0 = performance.now(), u0 = ui(), pv = p.preview, o = outFrame(pv.w, pv.h);
+  const k = gpu ? Math.min(1, AUTO_PX / Math.max(o.w, o.h)) : 1;   // the CPU path reads the preview's own pixels
+  const frame = k < 1 ? { ...pv, w: Math.round(pv.w * k), h: Math.round(pv.h * k) } : pv, r = outFrame(frame.w, frame.h), buf = new Uint8Array(r.w * r.h * 4);
+  const region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h };
+  prepareScanner();
+  status('Auto: guardo la foto…');
+  rendering = true;   // the engine is shared, as the loupe's tiles take it
+  let a;
+  try {
+    a = await scanAuto(async (keys) => {
+      const s = shot({ ...u0, ...keys });
+      syncEngine(s, { region });
+      await renderRegion(frame, 0, 0, r.w, r.h, buf, s);
+      return tones(buf);
+    }, { hyper: scanner === 'frontier', dim: sceneEv100() < DIM_EV100 });
+  } finally { rendering = false; }
+  if (photo !== p || AUTO_KEYS.some((id) => +$(id).value !== u0[id])) return;   // another photo, or a key moved by hand meanwhile: that one stays
+  (p.scanKeys ??= {})[`${film}:${scanner}`] = a.keys; setKeys(a.keys);
+  const f = (t) => t.map(Math.round).join(' ');
+  log(`scanner auto: ${JSON.stringify(a.keys)} L* ${f(a.from)} -> ${f(a.to)}, ${a.tries} renders ${Math.round(performance.now() - t0)} ms`);
+}
+/** `change` (another scanner or stock), then Auto's keys for it when the ones shown are Auto's. */
+async function withScanAuto(change) {
+  const mine = scanAutoOn() && (keysAreAuto() || AUTO_KEYS.every((id) => +$(id).value === 0));
+  await change();
+  if (mine && !neutralScan() && !loadingPhoto) { await scanKeys(); await render(); ui2?.redraw(); }
+}
+/** The switch: on, this photo's keys at once; off, they go back to 0 unless moved by hand since. */
+const toggleScanAuto = () => edit(async () => {
+  const on = !scanAutoOn(); store.set('fcf_scanAuto', on ? '1' : '0');
+  if (on) await scanKeys(); else if (keysAreAuto()) setKeys(null);
+  await render(); ui2?.redraw();
+});
 
 /** The film's exposure the scanner reads: the Esposizione slider (the lab scans the negative it gets: a denser one is not a
  * brighter print, its dark colours are cleaner). */
@@ -1133,7 +1184,7 @@ async function switchEngine(change) {
 }
 const setScanner = (s) => switchEngine(() => showScanner(s));
 for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener('click', () => {
-  if (b.dataset.scanner !== scanner) edit(() => setScanner(b.dataset.scanner));
+  if (b.dataset.scanner !== scanner) edit(() => withScanAuto(() => setScanner(b.dataset.scanner)));
 });
 showScanner(scanner);
 
@@ -1166,7 +1217,7 @@ async function setFilm(id) {
   const here = await fetchProfile(id);
   if (my !== filmSeq) return;
   if (!here) { $('stock').value = film; ui2?.redraw(); status('Pellicola non disponibile (sei offline?)'); return; }
-  await switchEngine(() => showFilm(id));
+  await withScanAuto(() => switchEngine(() => showFilm(id)));
   log(`film ${id}`);
 }
 $('stock').innerHTML = [['Colore', false], ['Bianco e nero', true]].map(([name, bw]) => `<optgroup label="${name}">${
@@ -1566,6 +1617,7 @@ if (UI2) {
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepAbove changes with it
     cropGrid: (on) => cropUI.guide(on),
     landed, exportFull, exportKey, photoName,
+    scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), keys: AUTO_KEYS },
   });
   // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted photo follows it in Trasforma (next frame:
   // ui2.js updates --u2h from its own observer)
@@ -1584,7 +1636,7 @@ if (UI2) {
     edits: () => ({ ...ui2.history(), state: UI2_SNAPSHOT() }), log,
     async open(r) {
       const ok = await quietly(async () => {   // its settings render once, with the photo
-        await loadPhoto(r.file);
+        await loadPhoto(r.file, false);
         if (photo?.file !== r.file) return false;
         await ui2Restore(r.state);
         return photo.file === r.file;

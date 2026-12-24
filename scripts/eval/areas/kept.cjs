@@ -57,6 +57,14 @@ const val = (id) => document.getElementById(id).value;
     await p.waitForFunction(() => /^\d+×\d+ /.test(document.getElementById('status').textContent) && !document.getElementById('export').disabled); await p.waitForTimeout(800); const is = await seen();
     ok('the dust and the mat are there after a reload', is === was && /^0.6,6,/.test(is), `${is}, not ${was}`); await p.context().close();
   };
+  const scanAuto = async () => {   // the scanner's Auto stays on for the next photo, says what it did, and off gives the keys back
+    const u = await open(PHONE), { p } = u, keys = () => p.evaluate(() => ['labD', 'labGrad', 'labHi', 'labLo', 'htHi', 'htLo'].map((i) => document.getElementById(i).value).join()), said = () => p.evaluate(() => document.querySelector('.u2tool[data-id=scan] .u2say').textContent);
+    const settle = async () => { await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(200); };
+    await p.setInputFiles('#pick', photo); await settle(); await p.click('.u2nav [data-g=scanner]'); await p.waitForTimeout(400); await p.click('[data-scan=scanFrontier]'); await settle();
+    await p.click('.u2sauto'); await settle(); const a = await said(); ok('the scanner\'s Auto says what it did', /^(Regolato su questa foto|Questa foto era già a posto)/.test(a), a);
+    await p.setInputFiles('#pick', file('b.jpg')); await settle(); const b = await said(); ok('and does it on the next photo', /^(Regolato su questa foto|Questa foto era già a posto)/.test(b), b);
+    await p.click('.u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
+  };
   const slider = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg'));
     // the strip's own slider (it is what takes the undo step), as soon as the photo shows: Auto and its first render are still to come
@@ -89,7 +97,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

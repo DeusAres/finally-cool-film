@@ -268,7 +268,7 @@ export function initLibrary(api) {
         const f = await fileOf(e.file).catch(() => null);
         if (!f) { api.status(`${e.name}: file non leggibile`); return false; }
         if (my !== openSeq) return false;
-        await api.load(f);
+        await api.load(f, !e.state);
         const p = api.current();
         if (my !== openSeq || !p || p.file !== f) return false;
         e.photo = p; e.base = p.opened;

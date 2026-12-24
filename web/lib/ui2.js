@@ -376,12 +376,17 @@ export function initUI2(api) {
     return `<div class="u2tools">${ids.map(([id, name, icon, val, mod]) => `<button class="u2t${id === cur ? ' on' : ''}${mod ? ' mod' : ''}" data-t="${id}" aria-pressed="${id === cur}">
       ${svg(icon)}<span>${name}</span><span class="v">${val}</span></button>`).join('')}</div>`;
   }
+  /** What the scanner's Auto did to this photo. */
+  function scanSaid() {
+    const did = api.scanAuto.keys.filter((id) => +$(id).value !== 0).map((id) => `${SHORT[id]} ${valueOf(id)}`);
+    return did.length ? `Regolato su questa foto: ${did.join(', ')}.` : 'Questa foto era già a posto: Auto non ha toccato niente.';
+  }
   function sliderPane(id) {
     if (id === 'scan') {
       const on = (b) => $(b).getAttribute('aria-checked') === 'true', cur = SCANS.filter($).find(on);
       return `<div class="u2tool" data-id="scan"><div class="u2top"><span class="u2name">Scanner</span></div>
       <div class="u2seg" role="radiogroup" aria-label="Scanner">${SCANS.filter($).map((b) => `<button role="radio" aria-checked="${on(b)}" data-scan="${b}" class="${on(b) ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div>
-      <p class="u2say">${tipText(cur) || ''}</p></div>`;
+      <div class="u2sayrow">${cur === 'scanNone' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`}<p class="u2say">${api.scanAuto.applied() && cur !== 'scanNone' ? scanSaid() : tipText(cur) || ''}</p></div></div>`;
     }
     // Pellicola: the chosen one is marked by wireFilms (the classic select stays the one source of truth)
     if (id === 'stock') return `<div class="u2tool" data-id="stock"><div class="u2top"><span class="u2name">Pellicola</span></div><div class="u2shelf">
@@ -587,6 +592,7 @@ export function initUI2(api) {
   function wireOne(t, id, chip) {
     if (!t) return;
     const q = (s) => t.querySelector(s);
+    const sa = t.querySelector('.u2sauto'); if (sa) sa.onclick = () => { haptic(); pill.developing(); api.scanAuto.toggle(); };
     t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { if (b.classList.contains('on')) return; $(b.dataset.scan).click(); haptic(); pill.developing(); });   // the app applies it and commits the undo step (app.js), as for a stock
     if (id === 'stock') { wireFilms(t, chip); return; }
     const r = q('.u2range');
@@ -1091,6 +1097,9 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 .u2auto:disabled { color: #857c72; }
 @media (max-width: 374px) { .u2auto { font-size: 11.5px; } }   /* Morbida in the 49 px left at 360 */
 .u2step svg { width: 20px; height: 20px; } .u2step:active { background: #3a342e; } .u2step:disabled { color: #857c72; }
+.u2sayrow { display: flex; align-items: center; gap: 10px; margin-top: 7px; } .u2sayrow .u2say { margin: 0; flex: 1; min-width: 0; }
+.u2sauto { flex: none; min-width: 64px; height: 44px; border: solid transparent; border-width: 4px 0; background: #24211d padding-box; box-shadow: inset 0 0 0 1px #4a433b; color: var(--fg); border-radius: 14px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; }
+.u2sauto[aria-pressed="true"] { background: var(--accent) padding-box; color: #17130d; box-shadow: none; }
 .u2say { text-wrap: balance; margin: 7px 2px 0; font-size: 12.5px; line-height: 1.28; color: var(--muted); }
 /* a slider tool in one row (user 2026-11-14: "i label tipo Esposizione a sinistra, lo slider centrato, e a destra il valore"):
    the name and value columns have fixed widths, so every tool's track starts and ends at the same x and a changing value never

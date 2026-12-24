@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.25**: **Scanner: Auto regola i comandi al posto tuo, foto per foto.**
+  - Nuovo tasto Auto nello Scanner (Frontier e Noritsu). Sviluppa la foto in piccolo con pochi valori diversi e sceglie Hyper Tone, Tono luci, Tono ombre, Gradazione e Densità
+    quanto basta perché neri, mezzi toni e bianchi cadano dove li hanno 20 scansioni vere di un Frontier. Dice cosa ha mosso; ogni comando resta tuo.
+  - Resta acceso: vale per ogni foto che apri dopo e quando cambi scanner o pellicola, finché non muovi quei comandi a mano. Spento, tornano a 0.
+  - Una foto già a posto non viene toccata. Notti e tramonti (dai dati di scatto) tengono il loro buio.
 - **v6.24**: **Cornici: seguono la pellicola e il Bordo.**
   - Pellicole in bianco e nero: cornice nera neutra, scritte e luce di bordo bianche (erano ambra e arancioni anche su Tri-X).
   - Intera: attorno alla pellicola c'è il colore del Bordo (prima una fascia bianco sporco sua, dentro il bianco del Bordo).
