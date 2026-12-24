@@ -5,7 +5,8 @@ import { FULL, cropPx, turnCrop, tiltScale, frameMap, frameImage } from '../../.
 import { resizedCrop, fitCrop } from '../../../web/lib/cropui.js';
 import { matMargins } from '../../../web/lib/mat.js';
 import { scanAuto } from '../../../web/lib/scanauto.js';
-import { FRAME_STYLES, frameMargins } from '../../../web/lib/filmframe.js';
+import { FILMS } from '../../../web/lib/films.js';
+import { FRAME_OPTS, FRAME_STYLES, drawFrame, frameMargins } from '../../../web/lib/filmframe.js';
 
 let fails = 0, checks = 0;
 const ok = (cond, what) => { checks++; if (!cond) { fails++; console.log('FAIL', what); } };
@@ -80,6 +81,12 @@ for (const [W, H] of FRAMES) for (const s of FRAME_STYLES) {
   // perforata is laid over the picture; intera's canvas keeps the picture's ratio (within a px)
   if (s === 'perforata') ok(m.mx === 0 && m.my === 0, `frameMargins perforata ${W}x${H} over the picture ${JSON.stringify(m)}`);
   if (s === 'intera') ok(Math.abs((W + 2 * m.mx) * H / W - (H + 2 * m.my)) <= 1, `frameMargins intera ${W}x${H} keeps the ratio ${JSON.stringify(m)}`);
+}
+// the edge print (filmframe.js): every stock's name can be written, from frame 0 to 36, and changes the film around the picture
+{
+  const draw = (o) => { const w = 300, h = 200, { mx, my } = frameMargins('intera', w, h), W = w + 2 * mx, H = h + 2 * my, a = new Uint8ClampedArray(W * H * 4); drawFrame(a, 'intera', 5, w, h, 0, 0, W, H, { ...FRAME_OPTS, repeat: true, ...o }); return a.reduce((s, v) => s + v, 0); };
+  const bare = draw({});
+  for (const f of FILMS) for (const no of [0, 36]) { let s = 0; try { s = draw({ name: f.short.toUpperCase(), no }); } catch (e) { s = String(e); } ok(s > bare, `edge print ${f.short} ${no}: ${s}`); }
 }
 // the mat's formats (mat.js): the whole at the ratio within a pixel a side, the asked width at least everywhere, no more than needed on one pair
 for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) for (const r of [1, 0.8, 0.75, 0.5625]) for (const f of [0, 0.01, 0.1]) {

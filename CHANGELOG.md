@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.27**: **Cornice: sul bordo c'è scritto il nome della tua pellicola.**
+  - Intera e Perforata: tra i numeri si legge la pellicola scelta (GOLD 200, PORTRA 400, HP5 PLUS…), stampata come il resto, e cambia con lei.
+  - Il numero del fotogramma si sceglie, da 0 a 36, accanto ai colori dei fori. Si annulla, resta per le foto dopo ed entra nei preset.
 - **v6.26**: **Il Bordo porta la foto al formato del post, senza tagliarla.**
   - In Trasforma > Bordo un menu: Foto (com'era), 1:1, 4:5, 3:4, 9:16. Il bordo cresce sui due lati che servono, del colore scelto, con o senza Cornice; la foto resta intera, al centro
     e a piena risoluzione. Si annulla, resta per le foto dopo ed entra nei preset. Il file IG resta il suo 1080 × 1440.

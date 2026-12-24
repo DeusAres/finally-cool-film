@@ -701,7 +701,7 @@ const frameStyle = () => FRAME_STYLES[+$('frame').value] || 'none';
 /** Spessore (Cornice, ui2.js), nero's or limato's, fraction of the long side; undefined for the others. */
 const frameWidth = () => ({ nero: +$('neroPct').value / 100, limato: +$('filedPct').value / 100 })[frameStyle()];
 /** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, intera's print; and the stock's kind. */
-const frameOpts = () => ({ width: frameWidth(), hole: hexRgb($('holeColor')?.value, FRAME_OPTS.hole), repeat: $('framePrint')?.value === '1', mono: !!filmOf(film).grain.bw });
+const frameOpts = () => ({ width: frameWidth(), hole: hexRgb($('holeColor')?.value, FRAME_OPTS.hole), repeat: $('framePrint')?.value === '1', mono: !!filmOf(film).grain.bw, no: +$('frameNo').value, name: filmOf(film).short.toUpperCase() });
 const frameKey = () => `${frameStyle()}|${photo.grainSeed}|${view.width}x${view.height}|${frameOptsKey(frameOpts())}`;
 let frameM = { mx: 0, my: 0 };   // the preview's frame + mat margins (fitToScreen fits the image with both)
 /** The photo's dust for a w×h image (its aspect: the marks are in fractions of it), the same in the preview and in the export. */
@@ -1501,7 +1501,7 @@ for (const id of Object.keys(FORMAT)) {
   $(id).previousElementSibling.addEventListener('dblclick', zero);
   onThumbDoubleTap($(id), zero);
 }
-for (const id of ['borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen(); });
+for (const id of ['borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint', 'frameNo']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen(); });
 $('reseed').addEventListener('click', () => {
   if (!photo) return;
   photo.dustSeed = newDustSeed();
@@ -1576,7 +1576,7 @@ async function restoreState(st) {
   if (q) await rotate(q === 3 ? -1 : q);
   if (photo !== p) return;   // another photo opened meanwhile: the state was the last one's
   if (photo) photo.dustSeed = st.dust ?? dustSeedOf(photo.file);
-  for (const [id, v] of Object.entries({ matRatio: '0', ...st.v })) {   // a state from before the formats (6.26) had the photo's own
+  for (const [id, v] of Object.entries({ matRatio: '0', frameNo: String(FRAME_OPTS.no), ...st.v })) {   // a state from before these (6.26, 6.27) had the photo's own format, frame 12
     if (!$(id)) continue;   // a slider removed since the state was saved (5.2: the v3 light sliders, always 0 in v4)
     if (!MAT_IDS.includes(id)) { $(id).value = v; continue; }
     // the frame's controls: their dials, swatches and remembered values follow their input events (ui2.js)

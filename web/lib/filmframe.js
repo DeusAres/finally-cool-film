@@ -93,7 +93,7 @@ const PERF_EDGE = 2.2;                 // hole centre from the film edge: within
 const PERF_RAMP = 1 * PX12;            // mm: a punched edge, sharp (brief: "soft 1 px")
 const FILM_EDGE_RAMP = 1.5 * PX12;     // mm: the film's slit edge, in focus like the gate's
 const MASK_RAMP = 3 * PX12;            // mm: the carrier's mask at the strip's ends, above the film. Visual
-// Edge print: generic frame numbers and arrows (no brand, no DX code), drawn as vector strokes.
+// Edge print: frame numbers, arrows and the stock's name (opts.name: the chip's short one, no maker's mark, no DX code), drawn as vector strokes.
 const PRINT = {
   height: 0.95,                        // mm, glyph skeleton height (the stroke adds its width: ~1.1 mm caps, as on Kodak 135)
   stroke: 0.15,                        // stroke width, in glyph heights
@@ -103,9 +103,10 @@ const PRINT = {
   grain: 0.3,                          // ± relative strength: the print is an exposure, so it has the emulsion's grain
   peak: 0.85,                          // the strongest the print gets (screen over the rebate): dense but not white. Visual
 };
-// Labels and positions (mm from the picture's left end) on the top and bottom rail; '>' is the arrow. A frame's pattern: it
+// Labels and positions (mm from the picture's left end) on the top and bottom rail; '>' is the arrow, '#' the frame's number (opts.no),
+// '+' the next one's, '@' the stock's name: between the numbers, room for ~14 mm (the longest, ULTRAMAX 400, takes 11.5). A frame's pattern: it
 // repeats every 38 mm (the frame pitch) with the next numbers, as far as the film shows (perforata: a picture longer than 36 mm).
-const PRINT_ITEMS = [[0, 1.2, '>12'], [0, 20.2, '>12A'], [1, 10.7, '>13'], [1, 29.7, '>13A']];
+const PRINT_ITEMS = [[0, 1.2, '>#'], [0, 5.8, '@'], [0, 20.2, '>#A'], [1, 10.7, '>+'], [1, 29.7, '>+A']];
 const FRAME_PITCH = 38;                // mm, 135: picture 36 + gap 2
 
 // perforata: the picture spans the film's width (FILM_W), the holes and print over it; light fogs the edges.
@@ -355,6 +356,27 @@ const GLYPHS = {
   '8': { w: 0.6, lines: [arc(0.3, 0.255, 0.25, 0.245, 0, 2 * PI, 20), arc(0.3, 0.735, 0.3, 0.265, 0, 2 * PI, 20)] },
   '9': { w: 0.6, lines: SIX.map((l) => l.map(([x, y]) => [0.62 - x, 1 - y])) },
   'A': { w: 0.66, lines: [[[0, 1], [0.33, 0], [0.66, 1]], [[0.13, 0.64], [0.53, 0.64]]] },
+  'C': { w: 0.62, lines: [arc(0.34, 0.5, 0.34, 0.5, -0.28 * PI, -1.72 * PI, 20)] },
+  'D': { w: 0.62, lines: [[[0, 0], [0.24, 0], ...arc(0.24, 0.5, 0.38, 0.5, -0.5 * PI, 0.5 * PI, 14), [0, 1], [0, 0]]] },
+  'E': { w: 0.52, lines: [[[0.52, 0], [0, 0], [0, 1], [0.52, 1]], [[0, 0.48], [0.44, 0.48]]] },
+  'F': { w: 0.5, lines: [[[0.5, 0], [0, 0], [0, 1]], [[0, 0.48], [0.42, 0.48]]] },
+  'G': { w: 0.66, lines: [[...arc(0.34, 0.5, 0.34, 0.5, -0.28 * PI, -1.8 * PI, 20), [0.66, 0.54], [0.4, 0.54]]] },
+  'H': { w: 0.62, lines: [[[0, 0], [0, 1]], [[0.62, 0], [0.62, 1]], [[0, 0.48], [0.62, 0.48]]] },
+  'I': { w: 0.04, lines: [[[0.02, 0], [0.02, 1]]] },
+  'J': { w: 0.46, lines: [[[0.46, 0], [0.46, 0.76], ...arc(0.23, 0.76, 0.23, 0.24, 0, PI, 10)]] },
+  'K': { w: 0.6, lines: [[[0, 0], [0, 1]], [[0.58, 0], [0, 0.6]], [[0.2, 0.4], [0.6, 1]]] },
+  'L': { w: 0.5, lines: [[[0, 0], [0, 1], [0.5, 1]]] },
+  'M': { w: 0.76, lines: [[[0, 1], [0, 0], [0.38, 0.7], [0.76, 0], [0.76, 1]]] },
+  'N': { w: 0.62, lines: [[[0, 1], [0, 0], [0.62, 1], [0.62, 0]]] },
+  'O': { w: 0.72, lines: [arc(0.36, 0.5, 0.36, 0.5, 0, 2 * PI, 24)] },
+  'P': { w: 0.56, lines: [[[0, 1], [0, 0], [0.3, 0], ...arc(0.3, 0.27, 0.26, 0.27, -0.5 * PI, 0.5 * PI, 10), [0, 0.54]]] },
+  'R': { w: 0.58, lines: [[[0, 1], [0, 0], [0.3, 0], ...arc(0.3, 0.27, 0.26, 0.27, -0.5 * PI, 0.5 * PI, 10), [0, 0.54]], [[0.3, 0.54], [0.58, 1]]] },
+  'S': { w: 0.58, lines: [[...arc(0.29, 0.25, 0.27, 0.25, -0.12 * PI, -1.5 * PI, 14), ...arc(0.29, 0.75, 0.29, 0.25, -0.5 * PI, 0.88 * PI, 14)]] },
+  'T': { w: 0.6, lines: [[[0, 0], [0.6, 0]], [[0.3, 0], [0.3, 1]]] },
+  'U': { w: 0.62, lines: [[[0, 0], [0, 0.69], ...arc(0.31, 0.69, 0.31, 0.31, PI, 0, 14), [0.62, 0]]] },
+  'X': { w: 0.62, lines: [[[0, 0], [0.62, 1]], [[0.62, 0], [0, 1]]] },
+  '-': { w: 0.34, lines: [[[0, 0.52], [0.34, 0.52]]] },
+  ' ': { w: 0.2, lines: [] },
   '>': { w: 0.5, fill: [[0, 0.24], [0.5, 0.52], [0, 0.8]] },   // smaller than a digit, as printed
 };
 const TRACKING = 0.32;                 // gap between glyphs, in glyph heights (stroke included)
@@ -381,14 +403,14 @@ function placeGlyph(gl, x0, ym, u, ML, MS, gain) {
 }
 
 /** The edge print's glyphs: each rail's text on its line `lines[rail]` (mm across, from the picture's top), PRINT_ITEMS
- * repeated every FRAME_PITCH (the frame number +1 each) from `from` to `to` mm along the picture's start. */
-function edgePrint(R, g, lines, from, to) {
+ * repeated every FRAME_PITCH (the frame number +1 each; none before 0) from `from` to `to` mm along the picture's start. */
+function edgePrint(R, g, lines, from, to, { no, name }) {
   const { u, ML, MS } = g, glyphs = [];
   const items = [];
   for (let k = Math.floor((from - FRAME_PITCH) / FRAME_PITCH); k * FRAME_PITCH < to; k++) {
     for (const [rail, x, label] of PRINT_ITEMS) {
       const at = k * FRAME_PITCH + x;
-      if (at >= from && at < to) items.push([rail, at, label.replace(/\d+/, (n) => String(+n + k))]);
+      if (at >= from && at < to && no + k >= 0) items.push([rail, at, label.replace('#', no + k).replace('+', no + k + 1).replace('@', name)]);
     }
   }
   for (const [rail, x, label] of items) {
@@ -425,7 +447,7 @@ function inTriangle(t, x, y) {
 // ---------- the strip (intera) ----------
 
 /** The film strip's geometry: slit edges, the mask past its ends, holes, edge print. */
-function strip(R, g, repeat) {
+function strip(R, g, o) {
   const { u, ML, MS, L, S, FW } = g;
   // the film's slit edges: straight, a ±0.005 mm wander over ~6 mm
   const edge = () => { const e = (R() * 4294967296) >>> 0; return sampleEdge(FW, u, (s) => 0.005 * noise1(e, s / 6)); };
@@ -435,7 +457,7 @@ function strip(R, g, repeat) {
   const filmRamp = rampPx(FILM_EDGE_RAMP, u), maskRamp = rampPx(MASK_RAMP, u), perfRamp = rampPx(PERF_RAMP, u);
   // the print: centred between the holes' inner edge and the picture; this frame's only, or on along the whole strip (`repeat`)
   const band = RAIL - PERF_EDGE - PERF.across / 2;
-  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], repeat ? -g.ends : 0, L / u + (repeat ? g.ends : 0)), FW);
+  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], o.repeat ? -g.ends : 0, L / u + (o.repeat ? g.ends : 0), o), FW);
   // boxes where the film certainly covers (fin) or certainly does not (fout): most pixels skip the edges' maths
   const wob = (0.005 + Math.max(Math.abs(skew0), Math.abs(skew1))) * u + Math.max(filmRamp, maskRamp) + 1;
   const ex = g.ends * u, ey = RAIL * u;
@@ -502,10 +524,10 @@ function inkAt(F, x, y, xm, ym, cx, cy) {
 
 /** perforata's geometry: the holes' rows, the print's lines (between the holes and the picture's usual edge, as on intera),
  * the fog's wander, the outer black's ramp. Film mm from the picture's corner: x along, y across (0..FILM_W). */
-function sprockets(R, g) {
+function sprockets(R, g, o) {
   const { u, L, S, FW } = g, Lm = L / u, Sm = S / u, band = RAIL - PERF_EDGE - PERF.across / 2;
   return { Lm, Sm, perfRamp: rampPx(PERF_RAMP, u), edgeRamp: rampPx(FILM_EDGE_RAMP, u), fog: (R() * 4294967296) >>> 0,
-    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], 0, Lm), FW) };
+    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], 0, Lm, o), FW) };
 }
 /** `c` (straight colour, alpha `a` = c[3]) with `col` laid over it at coverage `t`. */
 function over(c, col, t) {
@@ -565,11 +587,11 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
 const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perforata: shadePerforata };
 
 /** Everything a style draws from (style, seed, W, H, the options). The same fields for every style, so every scene has one shape. */
-function buildScene(style, seed, W, H, { width, hole, repeat, mono }) {
+function buildScene(style, seed, W, H, { width, hole, repeat, mono, no, name }) {
   const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g);
   const opening = style === 'limato' ? filedOpening(R, g) : null;
   const P = palette(R() * 4294967296, g, mono);
-  const T = style === 'intera' ? strip(R, g, repeat) : style === 'perforata' ? sprockets(R, g) : null;
+  const T = style === 'intera' ? strip(R, g, { repeat, no, name }) : style === 'perforata' ? sprockets(R, g, { no, name }) : null;
   // perforata: the picture is untouched between the rails' fog and the ends' black
   const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, RAIL * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - RAIL * g.u - 1] : G.safe;
   return { ...g, gate: G, safe, filed: opening, strip: T, P, hole, c: new Float64Array(4), h: new Float64Array(3) };
@@ -577,8 +599,8 @@ function buildScene(style, seed, W, H, { width, hole, repeat, mono }) {
 
 /** The frame's options (the user's, Cornice): Spessore of nero and limato (fraction of the long side; undefined: the style's default), the
  * holes' colour (sRGB 0-255), intera's print on along the whole strip or this frame's only. And the film's: mono, a silver one. */
-export const FRAME_OPTS = { width: undefined, hole: HOLE, repeat: false, mono: false };
-export const frameOptsKey = (o) => `${o.width}|${+o.mono}|${o.hole.join(',')}|${+o.repeat}`;
+export const FRAME_OPTS = { width: undefined, hole: HOLE, repeat: false, mono: false, no: 12, name: '' };
+export const frameOptsKey = (o) => `${o.width}|${+o.mono}|${o.hole.join(',')}|${+o.repeat}|${o.no}|${o.name}`;
 
 let cached = null;                     // the last scene: an export draws the same frame strip after strip
 function scene(style, seed, W, H, opts) {
