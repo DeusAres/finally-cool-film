@@ -28,6 +28,14 @@ export function tones(data) {
   return QUANTILES.map((q) => { const v = y[Math.round(q * (n - 1))]; return v > 0.008856 ? 116 * Math.cbrt(v) - 16 : 903.3 * v; });
 }
 
+const SHOWS = 1.5;       // L* a part of the picture moves for Auto to say so: about what the eye tells on large areas. By eye
+/** What Auto did in plain words (the start of the sentence is the interface's), from the tones before and after, not from the keys: they pull
+ * against each other (a sunset's Tono ombre -1 with Gradazione +3 leaves its blacks where they were). */
+export function autoDid({ from, to }) {
+  const by = (...i) => i.reduce((s, k) => s + to[k] - from[k], 0) / i.length, say = (d, up, down) => (d > SHOWS ? up : d < -SHOWS && down);
+  return [say(by(0, 1), 'aperto le ombre', 'scurito le ombre'), say(by(2), 'schiarito i mezzi toni', 'scurito i mezzi toni'), say(by(3, 4), 'ravvivato le luci', 'abbassato le luci')].filter(Boolean);
+}
+
 /** The keys for a photo. `measure(keys)`: its tones with them (async); `hyper`: the scanner has Hyper Tone; `dim`: the light was little (a night, a
  * sunset), its dark stays dark. Resolves { keys, from, to, tries }. */
 export async function scanAuto(measure, { hyper, dim }) {

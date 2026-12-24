@@ -12,6 +12,7 @@ import { download } from './encoder.js';
 import { initMascot } from './mascot.js';
 import { tiltRuler } from './ruler.js';
 import { MAT_RATIOS } from './mat.js';
+import { autoDid } from './scanauto.js';
 import { FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
 import { onThumbDoubleTap } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
@@ -379,8 +380,9 @@ export function initUI2(api) {
   }
   /** What the scanner's Auto did to this photo. */
   function scanSaid() {
-    const did = api.scanAuto.keys.filter((id) => +$(id).value !== 0).map((id) => `${SHORT[id]} ${valueOf(id)}`);
-    return did.length ? `Regolato su questa foto: ${did.join(', ')}.` : 'Questa foto era già a posto: Auto non ha toccato niente.';
+    if (api.scanAuto.keys.every((id) => +$(id).value === 0)) return 'Questa foto era già a posto: Auto non ha toccato niente.';
+    const did = autoDid(api.scanAuto.moved());
+    return did.length ? `Su questa foto ho ${did.join(', ').replace(/, ([^,]*)$/, ' e $1')}.` : 'Su questa foto ho dato un ritocco leggero.';
   }
   function sliderPane(id) {
     if (id === 'scan') {

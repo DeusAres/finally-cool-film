@@ -4,7 +4,8 @@
 import { FULL, cropPx, turnCrop, tiltScale, frameMap, frameImage } from '../../../web/lib/tilt.js';
 import { resizedCrop, fitCrop } from '../../../web/lib/cropui.js';
 import { matMargins } from '../../../web/lib/mat.js';
-import { scanAuto } from '../../../web/lib/scanauto.js';
+import { autoDid, scanAuto } from '../../../web/lib/scanauto.js';
+import { readShot } from '../../../web/lib/exif.js';
 import { FILMS } from '../../../web/lib/films.js';
 import { FRAME_OPTS, FRAME_STYLES, drawFrame, frameMargins } from '../../../web/lib/filmframe.js';
 
@@ -82,6 +83,15 @@ for (const [W, H] of FRAMES) for (const s of FRAME_STYLES) {
   if (s === 'perforata') ok(m.mx === 0 && m.my === 0, `frameMargins perforata ${W}x${H} over the picture ${JSON.stringify(m)}`);
   if (s === 'intera') ok(Math.abs((W + 2 * m.mx) * H / W - (H + 2 * m.my)) <= 1, `frameMargins intera ${W}x${H} keeps the ratio ${JSON.stringify(m)}`);
 }
+// how a JPEG was shot (exif.js readShot), either byte order; null when a value is missing
+for (const le of [true, false]) for (const full of [true, false]) {
+  const b = new Uint8Array(200), dv = new DataView(b.buffer), T = 12, w = (o, v) => dv.setUint16(T + o, v, le), d = (o, v) => dv.setUint32(T + o, v, le);
+  b.set([0xff, 0xd8, 0xff, 0xe1, 0, 186, 0x45, 0x78, 0x69, 0x66, 0, 0]); w(0, 0x4949); if (!le) dv.setUint16(T, 0x4d4d); w(2, 42); d(4, 8);
+  w(8, 1); w(10, 0x8769); w(12, 4); d(14, 1); d(18, 40);   // IFD0: the Exif IFD at 40
+  w(40, full ? 3 : 2); [[0x829a, 5, 100, 1, 30], [0x829d, 5, 108, 18, 10], [0x8827, 3]].forEach(([tag, type, at, x, y], i) => { const e = 42 + i * 12; w(e, tag); w(e + 2, type); d(e + 4, 1); if (at) { d(e + 8, at); d(at, x); d(at + 4, y); } else w(e + 8, 800); });
+  const s = await readShot(new File([b], 'a.jpg', { type: 'image/jpeg' }));
+  ok(full ? s?.iso === 800 && Math.abs(s.t - 1 / 30) < 1e-9 && Math.abs(s.n - 1.8) < 1e-9 : s === null, `readShot ${le ? 'II' : 'MM'} ${full}: ${JSON.stringify(s)}`);
+}
 // the edge print (filmframe.js): every stock's name can be written, from frame 0 to 36, and changes the film around the picture
 {
   const draw = (o) => { const w = 300, h = 200, { mx, my } = frameMargins('intera', w, h), W = w + 2 * mx, H = h + 2 * my, a = new Uint8ClampedArray(W * H * 4); drawFrame(a, 'intera', 5, w, h, 0, 0, W, H, { ...FRAME_OPTS, repeat: true, ...o }); return a.reduce((s, v) => s + v, 0); };
@@ -102,6 +112,7 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
   ok(back.keys.htLo > 0 && back.to[1] > back.from[1], `scanAuto opens a backlit photo ${JSON.stringify(back.keys)}`);
   ok(nor.keys.htLo === 0 && nor.keys.htHi === 0 && nor.to[1] > nor.from[1], `scanAuto: no Hyper Tone on the Noritsu ${JSON.stringify(nor.keys)}`);
   ok(dusk.keys.htLo === 0 && dusk.keys.labD <= 0, `scanAuto leaves the dark of a dim scene ${JSON.stringify(dusk.keys)}`);
+  ok(autoDid(back)[0] === 'aperto le ombre' && !autoDid(fine).length, `autoDid ${autoDid(back)} / ${autoDid(fine)}`);
   const haze = await scanAuto(print([50, 60, 65, 75, 78]), { hyper: true, dim: false });
   ok(haze.keys.labGrad > 0 && haze.to[0] < haze.from[0], `scanAuto hardens a hazy photo ${JSON.stringify(haze.keys)}`);
 }

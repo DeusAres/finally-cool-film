@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.28**: **Auto dello scanner e Bordo a formato: i difetti trovati provandoli a fondo.**
+  - Auto riconosce notti e tramonti anche nelle foto JPEG e HEIC, dai dati di scatto: il nero resta nero. Se il file non li ha, decide solo dall'immagine, come prima.
+  - Auto dice cosa ha fatto con parole normali: «Su questa foto ho aperto le ombre e schiarito i mezzi toni».
+  - Telefono: con un formato del Bordo il foglio si vede intero sopra i comandi; un 9:16 finiva per metà sotto il pannello.
 - **v6.27**: **Cornice: sul bordo c'è scritto il nome della tua pellicola.**
   - Intera e Perforata: tra i numeri si legge la pellicola scelta (GOLD 200, PORTRA 400, HP5 PLUS…), stampata come il resto, e cambia con lei.
   - Il numero del fotogramma si sceglie, da 0 a 36, accanto ai colori dei fori. Si annulla, resta per le foto dopo ed entra nei preset.

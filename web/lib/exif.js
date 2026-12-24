@@ -193,6 +193,19 @@ async function readTiff(file, rawHead = 8 << 20) {
   return null;
 }
 
+/** How a JPEG or HEIC was shot, { iso, t, n } (raw.js keeps a raw's), or null when its EXIF does not say all three. */
+export async function readShot(file) {
+  const { exif } = tiffTags(await readTiff(file).catch(() => null));
+  const val = (tag) => {
+    const e = exif.find((x) => x.tag === tag);
+    if (!e || !e.count) return 0;
+    const dv = new DataView(e.data.buffer, e.data.byteOffset);   // little-endian by now (readIfd)
+    return e.type === 5 ? dv.getUint32(0, true) / dv.getUint32(4, true) : e.type === 3 ? dv.getUint16(0, true) : e.type === 4 ? dv.getUint32(0, true) : 0;
+  };
+  const s = { iso: val(0x8827), t: val(0x829a), n: val(0x829d) };
+  return Object.values(s).every((v) => v > 0 && Number.isFinite(v)) ? s : null;
+}
+
 // Star rating (Libreria's sort; user 2026-12-06: Windows shows it as "Classificazione" in a file's Properties). Windows writes
 // it twice: EXIF IFD0 Rating (0x4746, Microsoft's tag, 0-5) and XMP xmp:Rating (also Lightroom / Bridge / Capture One: 0-5,
 // -1 rejected). The EXIF tag first; the XMP packet (JPEG APP1, a DNG's tag 700) read as text from the file's head when absent.

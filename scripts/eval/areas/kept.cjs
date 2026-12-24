@@ -61,8 +61,10 @@ const val = (id) => document.getElementById(id).value;
     const u = await open(PHONE), { p } = u, keys = () => p.evaluate(() => ['labD', 'labGrad', 'labHi', 'labLo', 'htHi', 'htLo'].map((i) => document.getElementById(i).value).join()), said = () => p.evaluate(() => document.querySelector('.u2tool[data-id=scan] .u2say').textContent);
     const settle = async () => { await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(200); };
     await p.setInputFiles('#pick', photo); await settle(); await p.click('.u2nav [data-g=scanner]'); await p.waitForTimeout(400); await p.click('[data-scan=scanFrontier]'); await settle();
-    await p.click('.u2sauto'); await settle(); const a = await said(); ok('the scanner\'s Auto says what it did', /^(Regolato su questa foto|Questa foto era già a posto)/.test(a), a);
-    await p.setInputFiles('#pick', file('b.jpg')); await settle(); const b = await said(); ok('and does it on the next photo', /^(Regolato su questa foto|Questa foto era già a posto)/.test(b), b);
+    await p.click('.u2sauto'); await settle(); const a = await said(); ok('the scanner\'s Auto says what it did', /^(Su questa foto ho |Questa foto era già a posto)/.test(a), a);
+    await p.setInputFiles('#pick', file('b.jpg')); await settle(); const b = await said(); ok('and does it on the next photo', /^(Su questa foto ho |Questa foto era già a posto)/.test(b), b);
+    await p.evaluate(() => { const e = document.getElementById('matRatio'); e.value = '0.5625'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(500);
+    const r = await p.evaluate(() => [document.getElementById('matLayer').getBoundingClientRect().bottom, document.querySelector('.u2slot').getBoundingClientRect().top].map(Math.round)); ok('a 9:16 sheet is seen whole above the panel', r[0] <= r[1] + 1, r.join());
     await p.click('.u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
   };
   const slider = async () => {

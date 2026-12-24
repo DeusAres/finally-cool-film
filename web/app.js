@@ -10,7 +10,7 @@ import { FORMAT, onThumbDoubleTap } from './lib/sliders.js';
 import { JPEG_QUALITY_DEFAULT, jpegDistance, PROGRESSIVE_PIXEL_LIMIT, startEncoder, openEncoder, download } from './lib/encoder.js';
 import { DISPLAY_GAIN_LUT } from './lib/color.js';
 import { log, logText, prevLogText, setBusy, takeCrashMarker } from './lib/debuglog.js';
-import { withMetadata } from './lib/exif.js';
+import { readShot, withMetadata } from './lib/exif.js';
 import { isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw.js';
 import { invertAnchors, invertUniform, invertCPU } from './lib/invert.js';
 import { iccSegment } from './lib/icc.js';
@@ -344,8 +344,9 @@ const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
 // would sit at grey; on daylight DNGs +1..+4 EV over it): the light level the EXIF gives can. JPEGs, no EXIF: Auto alone.
 const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 30;
 const DIM_EV100 = 9;   // under this much light the dark is the scene's (night, sunset 7.7), over it (10.1 and up) a fault of the light. Between nine sample shots; a choice
-/** The light the photo was shot in, EV at ISO 100, from its EXIF; Infinity without. */
-const sceneEv100 = () => { const x = photo.preview.raw?.shot; return x?.n ? Math.log2(x.n * x.n / x.t * 100 / x.iso) : Infinity; };
+/** The light photo `p` was shot in, EV at ISO 100, from its EXIF (a JPEG's or HEIC's too, 6.28: only for this, its Esposizione is the phone's);
+ * Infinity without. */
+const sceneEv100 = async (p) => { const x = p.preview.raw ? p.preview.raw.shot : (p.shot ??= readShot(p.file), await p.shot); return x?.n ? Math.log2(x.n * x.n / x.t * 100 / x.iso) : Infinity; };
 /** The Esposizione the photo's shot allows the stock's film (see above), or Infinity without its EXIF. */
 function cameraEv() {
   const s = photo.preview.raw?.shot;
@@ -803,7 +804,8 @@ const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dus
   // Trasforma: the box's handles, and the edge Bordo and Cornice are about, above UI 2's panel and, on the phone (the panel over
   // the stage), above what floats on the stage's bottom over it (Adatta)
   // CROP_GAP: a handle sits on the box's corner, half of its 44 px reach stays off the panel (a choice)
-  keepAbove: () => (!cropUI.open() ? null : u2Cover() > 0 ? Math.max(CROP_GAP, floatersRoom()) : 0) });
+  keepAbove: () => (!cropUI.open() ? (matRatio() && u2Cover() > 0 ? 0 : null) :   // a sheet of a chosen format is seen whole (6.28: half of a 9:16 lay under the panel)
+     u2Cover() > 0 ? Math.max(CROP_GAP, floatersRoom()) : 0) });
 const fitToScreen = viewport.fit;
 $('fit').addEventListener('click', fitToScreen);
 
@@ -1086,7 +1088,8 @@ async function runAuto(fresh = false) {
 const scanAutoOn = () => store.get('fcf_scanAuto') === '1';
 const setKeys = (keys) => { for (const id of AUTO_KEYS) $(id).value = keys?.[id] ?? 0; syncOutputs(); };
 /** The keys on the sliders are the ones Auto gave this photo with this scanner and stock (each pair's kept: an undo goes back to them). */
-const keysAreAuto = () => { const k = photo?.scanKeys?.[`${film}:${scanner}`]; return !!k && AUTO_KEYS.every((id) => +$(id).value === k[id]); };
+const autoGave = () => photo?.scanKeys?.[`${film}:${scanner}`];
+const keysAreAuto = () => { const k = autoGave()?.keys; return !!k && AUTO_KEYS.every((id) => +$(id).value === k[id]); };
 /** Measure and set them (no render). */
 async function scanKeys() {
   while (rendering || exporting) await sleep(20);
@@ -1094,7 +1097,9 @@ async function scanKeys() {
   const p = photo, t0 = performance.now(), u0 = ui(), pv = p.preview, o = outFrame(pv.w, pv.h);
   const k = gpu ? Math.min(1, AUTO_PX / Math.max(o.w, o.h)) : 1;   // the CPU path reads the preview's own pixels
   const frame = k < 1 ? { ...pv, w: Math.round(pv.w * k), h: Math.round(pv.h * k) } : pv, r = outFrame(frame.w, frame.h), buf = new Uint8Array(r.w * r.h * 4);
-  const region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h };
+  const region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h }, ev100 = await sceneEv100(p);
+  while (rendering || exporting) await sleep(20);   // one may have begun during the read
+  if (photo !== p) return;
   prepareScanner();
   status('Auto: guardo la foto…');
   rendering = true;   // the engine is shared, as the loupe's tiles take it
@@ -1105,12 +1110,12 @@ async function scanKeys() {
       syncEngine(s, { region });
       await renderRegion(frame, 0, 0, r.w, r.h, buf, s);
       return tones(buf);
-    }, { hyper: scanner === 'frontier', dim: sceneEv100() < DIM_EV100 });
+    }, { hyper: scanner === 'frontier', dim: ev100 < DIM_EV100 });
   } finally { rendering = false; }
   if (photo !== p || AUTO_KEYS.some((id) => +$(id).value !== u0[id])) return;   // another photo, or a key moved by hand meanwhile: that one stays
-  (p.scanKeys ??= {})[`${film}:${scanner}`] = a.keys; setKeys(a.keys);
+  (p.scanKeys ??= {})[`${film}:${scanner}`] = a; setKeys(a.keys);
   const f = (t) => t.map(Math.round).join(' ');
-  log(`scanner auto: ${JSON.stringify(a.keys)} L* ${f(a.from)} -> ${f(a.to)}, ${a.tries} renders ${Math.round(performance.now() - t0)} ms`);
+  log(`scanner auto: EV100 ${ev100.toFixed(1)} ${JSON.stringify(a.keys)} L* ${f(a.from)} -> ${f(a.to)}, ${a.tries} renders ${Math.round(performance.now() - t0)} ms`);
 }
 /** `change` (another scanner or stock), then Auto's keys for it when the ones shown are Auto's. */
 async function withScanAuto(change) {
@@ -1611,7 +1616,7 @@ if (UI2) {
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepAbove changes with it
     cropGrid: (on) => cropUI.guide(on),
     landed, exportFull, exportKey, photoName,
-    scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), keys: AUTO_KEYS },
+    scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted photo follows it in Trasforma (next frame:
   // ui2.js updates --u2h from its own observer)
