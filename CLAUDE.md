@@ -3,6 +3,25 @@
 Personal, recreational project: Kodak Gold 200 + Frontier scan emulation, Rust/wasm engine on WebGPU, web app in `web/`.
 The user writes Italian; answer in Italian, short, human bullet points.
 
+## Goals (user, 2026-12-23) and when each is done
+1. Every film has its own character: the user looks at their photos on Gold, Portra 400, X-Tra and says so. Done ("diciamo di sì", 2026-12-23).
+2. Frontier and Noritsu each add their own touch: told apart on the same photo, and both liked. Same answer.
+3. The page does not close on the iPhone 15: ten photos in a row opened, edited, exported. Likely fixed (6.12-6.15), not confirmed: a new crash log comes
+   before any other work.
+4. The interface is beautiful and consistent: film, edit, undo, export on the phone without explanations or cut text.
+5. Fast, and the saved photo is the one on screen: the `export` area passes, a scanner switch takes under a second.
+
+## Rules against going round in circles (user, 2026-12-23: goals "chiari e precisi", not work that is "ripetitivo")
+1. One release, one theme, written in one sentence before starting.
+2. A bug that ruins or loses photos ships alone, at once; it does not wait behind other work.
+3. At most two quality rounds a release. Only what loses photos or edits, blocks the app or is worse than what is online blocks it; the rest goes on the list.
+4. Once a release is frozen, every changed line answers a written blocker.
+5. A colour is touched only if the difference shows in a before/after on at least 2 of 3 ordinary photos; at most two attempts a defect, then it is closed.
+6. Never two finished releases waiting: publish or drop the first.
+
+Known and left alone unless the user complains: X-Tra's greenish shadows (needs a photo of theirs), C200's warm dark greys (fixing them alone worsens it against
+X-Tra), the Frontier's vivid reds moving with exposure (no fixed setting follows them), Phoenix / Sun-kissed being estimates (no real scans to fit).
+
 ## Branches and publishing
 - `claude/spektrafilm-mobile-web-har40e` is the deploy branch (GitHub Pages). There is no `main`.
 - Work on a side branch; publish (push to the deploy branch, bump `VERSION`) as soon as a release is ready: checks pass and
@@ -31,7 +50,7 @@ The user writes Italian; answer in Italian, short, human bullet points.
 ## Verification
 - `python3 scripts/eval/check.py --auto --no-build` before every publish (after `scripts/build-web.sh` if the engine changed; ~3.5 min for
   everything: run it in the background). It runs the areas the changes touch beside the photo cases (scripts/eval/areas, check.py
-  AREAS): geometry always, grain, sliders, switch, ui (the interface driven), export (the file is what was asked for), memory (GPU); the photo cases only for what can move the look: a smoke set unless something that
+  AREAS): geometry always, grain, sliders, switch, ui (the interface driven), export (the file is what was asked for), kept (nothing asked for is lost), memory (GPU); the photo cases only for what can move the look: a smoke set unless something that
   renders changed beyond the interface (AUTO_RENDER / AUTO_UI / ENGINE), the full set then. One area alone: `--area NAME --area-only`.
   It shows what changed; an intended change is fine, an unexplained one is a bug. Never `--update` blindly (only `--update --cases
   NAMES` / `--area NAME --area-only --update` for the explained ones); never `--cases __none__`.
