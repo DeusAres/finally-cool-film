@@ -48,6 +48,15 @@ const val = (id) => document.getElementById(id).value;
     await p.evaluate(() => { document.querySelector('#lbseg [data-v=lib]').click(); document.getElementById('lbexp').click(); }); await p.waitForTimeout(100);
     const s = await p.evaluate(() => document.getElementById('lbtoast')?.textContent ?? ''); ok('a batch asked for during an export says why not', /in corso/.test(s), s); await p.context().close();
   };
+  const reload = async () => {   // the Libreria after a reload, the file added again: what no render follows (the dust, Mescola, the mat) is there too
+    const u = await open(DESK), { p } = u; await p.setInputFiles('#pick', photo); await u.quiet(); const seen = () => p.evaluate(() => { const c = document.getElementById('dustLayer'); let h = 0; if (c.width) for (const x of c.getContext('2d').getImageData(0, 0, c.width, c.height).data) h = (h * 31 + x) | 0; return [document.getElementById('dust').value, document.getElementById('borderPct').value, h].join(); });
+    await p.evaluate(() => { for (const [id, v] of [['borderPct', 6], ['dust', 0.6]]) { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); } });
+    await p.click('.u2nav [data-g=effects]'); await p.waitForTimeout(330); await p.click('.u2tool[data-id=dust] .u2auto'); await p.waitForTimeout(1200); const was = await seen();
+    await p.reload(); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); await p.waitForTimeout(300); await p.setInputFiles('#pick', photo); await p.waitForTimeout(600);
+    if (await p.evaluate(() => document.body.classList.contains('lblib'))) await p.locator('#lbview .lbc').first().dblclick();
+    await p.waitForFunction(() => /^\d+×\d+ /.test(document.getElementById('status').textContent) && !document.getElementById('export').disabled); await p.waitForTimeout(800); const is = await seen();
+    ok('the dust and the mat are there after a reload', is === was && /^0.6,6,/.test(is), `${is}, not ${was}`); await p.context().close();
+  };
   const slider = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg'));
     // the strip's own slider (it is what takes the undo step), as soon as the photo shows: Auto and its first render are still to come
@@ -80,7 +89,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await resume();
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

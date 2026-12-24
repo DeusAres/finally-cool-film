@@ -6,7 +6,8 @@ Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
   - Ogni volta che una foto si riapriva (Libreria, esportazione di gruppo) la polvere veniva sorteggiata di nuovo: il file poteva averne una diversa da quella vista. Ora è
     della foto, come la grana, finché non premi Mescola; e Mescola resta con le modifiche della foto e si annulla.
   - Un preset o un Annulla che cambiava insieme pellicola e polvere lasciava sullo schermo la polvere di prima (il file era giusto).
-  - Riprendi: anche Polvere, Cornice e Bordo si salvano appena li cambi, non solo uscendo dalla pagina.
+  - **Libreria: Polvere, Cornice e Bordo si perdevano ricaricando la pagina** se erano l'ultima cosa cambiata (non fanno risviluppare la foto, e solo allora si salvava).
+    Ora si salvano appena li cambi; lo stesso per Riprendi sul telefono.
 - **v6.22**: **Texture, Chiarezza e Nitidezza: ognuna il suo lavoro, senza gonfiare il rumore.**
   - Chiarezza partiva dal singolo pixel: a +100 alzava il dettaglio più fine (×1,82) più di Texture (×1,73) e il rumore ×2,1. Ora lavora sulle zone (da ~0,2 a 4 mm del
     fotogramma, ×1,3-1,9 come prima) e lascia il dettaglio dov'è (×1,00): cieli e muri puliti. A −100 ammorbidisce i toni senza cancellare foglie e pelo.

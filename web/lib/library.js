@@ -236,6 +236,10 @@ export function initLibrary(api) {
     if (!e || api.current() !== e.photo) return;
     e.state = api.snapshot(); e.hist = api.history(); save(e);
   }
+  /** The shown photo's dust, frame or mat drawn again (app.js drawOverlays): no render follows them, so `rendered` never heard of them, and
+   * a reload lost them (up to 6.22; the pagehide's own write does not land in time). */
+  let overlayTimer = 0;
+  function overlaid() { clearTimeout(overlayTimer); overlayTimer = setTimeout(stash, 300); }   // as rendered's: past a drag
   /** Show `e` in the editor: its kept decode, or a fresh decode + Auto; then its settings (or its pending patch). False when
    * a newer open replaced it or the decode failed. The same photo asked again while it opens (a double click on the photo the
    * background look is decoding) waits for that open instead of decoding it again ("load superseded" in the log). */
@@ -589,7 +593,7 @@ export function initLibrary(api) {
     else await setView('dev');
   }
 
-  return { add, rendered, active: () => document.body.classList.contains('lbon') };
+  return { add, rendered, overlaid, active: () => document.body.classList.contains('lbon') };
 }
 
 /** The kept folders: the browser's (catalog.js, with their handles) or the Android app's ({ id, name }: Android keeps them). */

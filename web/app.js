@@ -726,7 +726,7 @@ function dropLayer(c) { if (c.width) { c.width = c.height = 0; delete c.dataset.
  * the cropped photo's frame lay across the whole photo for that long); sizeView draws them again with the new canvas. */
 function drawOverlays() {
   if (!photo) return;
-  resume?.changed();   // no render follows Polvere, Cornice, Bordo
+  resume?.changed(); lib?.overlaid();   // no render follows Polvere, Cornice, Bordo
   const w = view.width, h = view.height, style = frameStyle();
   const { mx, my } = frameMargins(style, w, h, filedWidth()), W = w + 2 * mx, H = h + 2 * my;
   const showFrame = style !== 'none' && !showingBefore;
