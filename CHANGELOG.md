@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.21**: **Effetti: nessun comando morto, doppio o invisibile.**
+  - Il cursore Falloff non faceva niente con Vignettatura e Aberrazione spente: ora è il tasto al centro di Vignettatura (Morbida, Media, Netta), spento finché
+    non c'è vignettatura. Foto e preset salvati con un valore intermedio lo tengono. Azzera rimette a posto tutti e due.
+  - Polvere: oltre 30 arrivano granelli e pelucchi che si vedono anche sullo schermo del telefono (a 100 quasi non si notava). Fino a 30 è identica a prima.
+  - Mescola, che cambia la disposizione della polvere, c'era solo nell'interfaccia classica: ora è in Polvere.
+  - Un'icona diversa per ogni strumento (tre avevano la stessa) e tutti e sei sullo schermo senza scorrere.
 - **v6.20**: **Riprendi da dove eri**, sul telefono.
   - Se iOS chiude la pagina (memoria finita, o l'app lasciata in secondo piano) la foto e le modifiche non si perdono più: alla riapertura trovi «Riprendi», con la
     foto com'era, la pellicola, lo scanner e tutto l'Annulla. La ✕ la mette via.

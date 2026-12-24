@@ -26,16 +26,18 @@ const GROUPS = [
   { id: 'base', name: 'Base', icon: 'base', tools: ['stock', 'ev', 'temp', 'vibrance', 'grain', 'halation'] },
   { id: 'scanner', name: 'Scanner', icon: 'look', tools: ['scan', 'labD', 'nbBright', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'htLo', 'htHi', 'hypersharp', 'mshift', 'yshift'] },
   { id: 'transform', name: 'Trasforma', icon: 'crop', tools: [] },
-  { id: 'effects', name: 'Effetti', icon: 'fx', tools: ['texture', 'clarity', 'sharp', 'ca', 'vignette', 'falloff', 'dust'] },
+  { id: 'effects', name: 'Effetti', icon: 'fx', tools: ['texture', 'clarity', 'sharp', 'ca', 'vignette', 'dust'] },
   // Preset (lib/presets.js): the Scanner and Effetti tools saved as a look and applied in one tap
   { id: 'presets', name: 'Preset', icon: 'preset', tools: [] },
 ];
 // What a preset holds: the stock (5.0), the scanner (scan) and every slider of the Scanner and Effetti groups (lib/presets.js says why)
 // 4.66 (user 2026-12-06): also Base but Esposizione (light, vividness, grain, halation) and the frame around the picture (Bordo:
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
+// A slider with no tool of its own, set by a button of the tool it belongs to (sliderPane): alone it does nothing. id of the tool: its id
+const PART = { vignette: 'falloff' };
 export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'filedPct', 'holeColor', 'framePrint'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
-  .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...MAT_IDS];
+  .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
  * "copia tutto quello che salverebbe un preset"): { film, scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn.
  * The stock always: a snapshot without one is Gold 200's (app.js UI2_SNAPSHOT), so is a preset saved before the stocks (5.0),
@@ -48,7 +50,7 @@ const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
 const SHORT = { stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Luce', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
-  ca: 'Aberraz.', vignette: 'Vignett.', falloff: 'Falloff', dust: 'Polvere' };
+  ca: 'Aberraz.', vignette: 'Vignett.', dust: 'Polvere' };
 const I = {
   base: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   look: '<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M6 13h12M8 5h8"/>',
@@ -71,7 +73,12 @@ const I = {
   sharp: '<path d="M4 20 12 4l8 16z"/>',
   film: '<circle cx="9" cy="12" r="6"/><circle cx="9" cy="12" r="1.5"/><path d="M15 6h6v12h-6"/>',
   glow: '<circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="2 3"/>',
-  lens: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>',
+  // Effetti's own: a weave, a cut stone, two images of one edge, a frame with dark corners, a hair among specks
+  weave: '<path d="M4 8h5M11 8h9M4 16h9M15 16h5M8 4v9M8 15v5M16 4v2M16 10v10"/>',
+  gem: '<path d="M7 4h10l4 6-9 10L3 10z"/><path d="M3 10h18M9 10l3 10 3-10"/>',
+  fringe: '<circle cx="9.5" cy="12" r="6.5"/><circle cx="14.5" cy="12" r="6.5"/>',
+  corners: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 10V6.5a2 2 0 0 1 2-2h5zM14 4.5h5a2 2 0 0 1 2 2V10zM21 14v3.5a2 2 0 0 1-2 2h-5zM10 19.5H5a2 2 0 0 1-2-2V14z" fill="currentColor" stroke="none"/>',
+  dust: '<path d="M4 15c3-7 6 3 9-3s4-6 7-4"/><circle cx="7" cy="6" r="1.1" fill="currentColor"/><circle cx="17" cy="16" r="1.3" fill="currentColor"/><circle cx="10" cy="19" r=".8" fill="currentColor"/>',
   level: '<path d="M3 12h18"/><path d="M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   // a film strip: the frame and its sprocket holes (Cornice)
   frame: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><rect x="7" y="8" width="10" height="8" rx="1"/><path d="M6 6h1M10.5 6h1M15 6h1M6 18h1M10.5 18h1M15 18h1"/>',
@@ -96,7 +103,10 @@ const I = {
 };
 const ICON = { stock: 'film', scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
   labGrad: 'curve', labHi: 'hi', labLo: 'lo', labSat: 'sat', labBright: 'ev', htLo: 'lo', htHi: 'hi', hypersharp: 'sharp',
-  halation: 'glow', texture: 'grain', clarity: 'sat', sharp: 'sharp', ca: 'lens', vignette: 'lens', falloff: 'lens', dust: 'fx' };
+  halation: 'glow', texture: 'weave', clarity: 'gem', sharp: 'sharp', ca: 'fringe', vignette: 'corners', dust: 'dust' };
+// Vignettatura's button: how its corners darken (falloff), three places of a slider that did nothing with no vignette on (6.21). A value in
+// between (an older photo or preset) keeps it and reads as the nearest.
+const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
 // Motion: a group / tool change slides the content the way the selection moved (FLOW +1, user: from a tab on the left to one
@@ -356,7 +366,8 @@ export function initUI2(api) {
   const visible = (id) => { if (id === 'scan') return !!$(SCANS[0]); if (id === 'stock') return !!$('stock'); const r = rowOf(id); return r && !r.hidden && !r.closest('#labRows[hidden],#neutralRows[hidden],#frontierRows[hidden]'); };
   const labelOf = (id) => (id === 'dust' ? SHORT.dust : rowOf(id).querySelector('label').textContent.trim());   // the classic pane calls it Quantità, under a title Polvere
   const valueOf = (id) => $(id).nextElementSibling?.textContent ?? '';
-  const modified = (id) => id !== 'scan' && id !== 'stock' && Math.abs(+$(id).value - api.baseOf(id)) > 1e-9;
+  const modified = (id) => id !== 'scan' && id !== 'stock' && (Math.abs(+$(id).value - api.baseOf(id)) > 1e-9 || (id in PART && modified(PART[id])));
+  const edgeAt = () => Math.round(+$('falloff').value * (EDGES.length - 1));
   let group = 'base', sel = { base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
 
   function toolsOf(g) { return GROUPS.find((x) => x.id === g).tools.filter(visible); }
@@ -377,14 +388,16 @@ export function initUI2(api) {
       <div class="u2films" role="radiogroup" aria-label="Pellicola">${FILM_GROUPS.map(([k, name]) => `<div class="u2fset" data-kind="${k}"><span class="u2fcap">${name}</span>${
     FILMS.filter((f) => filmCard(f.id).kind === k).map(filmRoll).join('')}</div>`).join('')}</div></div></div>`;
     const el = $(id), name = labelOf(id);
-    const auto = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : '';
+    // the tool's own button, between the steps
+    const own = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : id === 'vignette' ? '<button class="u2auto"><span></span></button>'
+      : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
     // one row, name | slider | value (see .u2row); under it, on the phone, always in the same places: what it does under the name, one
-    // step back / on under the track's ends (Esposizione's Auto between them), Azzera under the value
+    // step back / on under the track's ends (the tool's own button between them), Azzera under the value
     return `<div class="u2tool u2row" data-id="${id}"><span class="u2name">${name}</span>
       <div class="u2track"><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
       <span class="u2val">${valueOf(id)}</span>
       <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span>Cosa fa</span></button>
-        <button class="u2step" data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button>${auto}<button class="u2step" data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button>
+        <button class="u2step" data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button>
         <button class="u2reset" aria-label="Azzera ${name}" title="Azzera"${modified(id) ? '' : ' disabled'}>${svg('reset')}<span>Azzera</span></button></div></div>`;
   }
   const SCANNER_NAME = { none: 'Nessuno', frontier: 'Frontier', noritsu: 'Noritsu' };
@@ -579,13 +592,14 @@ export function initUI2(api) {
     if (!r) return;
     const el = $(id), min = +el.min, max = +el.max, base = api.baseOf(id);
     const step = +el.step || (max - min) / 100, stepped = (max - min) / step <= 12;   // a stepped slider ticks at each step
-    const track = q('.u2track'), steps = [...t.querySelectorAll('[data-step]')], at01 = (v) => (max > min ? (v - min) / (max - min) : 0);
+    const track = q('.u2track'), steps = [...t.querySelectorAll('[data-step]')], a = q('.u2auto'), at01 = (v) => (max > min ? (v - min) / (max - min) : 0);
     // the filled part of the track: from the base value to the thumb
     const sync = () => {
       const v = at01(+el.value), z = at01(base);
       track.style.setProperty('--z', z); track.style.setProperty('--a', Math.min(v, z)); track.style.setProperty('--b', Math.max(v, z));
       r.setAttribute('aria-valuetext', valueOf(id));
       steps[0].disabled = +el.value <= min; steps[1].disabled = +el.value >= max;
+      if (id === 'vignette') { a.disabled = +el.value === 0; a.firstElementChild.textContent = EDGES[edgeAt()][1]; a.setAttribute('aria-label', `Bordo della vignettatura: ${EDGES[edgeAt()][1].toLowerCase()}`); }
     };
     let last = +el.value;
     r.oninput = () => {
@@ -608,7 +622,7 @@ export function initUI2(api) {
     r.addEventListener('touchcancel', () => { if (r.dataset.held) r.onchange(); });   // the system took the finger (a call, a gesture): no change event comes
     r.onchange = () => { delete r.dataset.held; dragOff(); el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
     // (once: a double click on the thumb is also a thumb double tap)
-    const reset = () => { if (!modified(id)) return; flush(); r.value = base; r.oninput(); commit(); haptic(); };
+    const reset = () => { if (!modified(id)) return; flush(); if (id in PART) $(PART[id]).value = api.baseOf(PART[id]); r.value = base; r.oninput(); commit(); haptic(); };
     // one step of the slider's own: the precision a finger on the track does not have
     steps.forEach((b) => b.onclick = () => {
       const v = Math.min(max, Math.max(min, +(+el.value + b.dataset.step * step).toFixed(4)));
@@ -624,8 +638,10 @@ export function initUI2(api) {
     onThumbDoubleTap(r, reset);
     t.classList.toggle('mod', modified(id));
     sync();
-    const a = q('.u2auto');
-    if (a) a.onclick = () => { $('auto').click(); haptic(); };   // the app redraws and commits once it has measured
+    if (id === 'ev' && a) a.onclick = () => { $('auto').click(); haptic(); };   // the app redraws and commits once it has measured
+    if (id === 'vignette') a.onclick = () => { flush(); $('falloff').value = EDGES[(edgeAt() + 1) % EDGES.length][0]; r.oninput(); haptic(); commit(); };
+    // another set of marks; with Polvere off it also turns it on (app.js DUST_RESEED), a step of its own
+    if (id === 'dust') a.onclick = () => { flush(); $('reseed').click(); r.value = el.value; r.oninput(); haptic(); commit(); };
   }
 
   // draw the current group; `dir` -1 / +1 slides that way, 0 fades
@@ -1068,6 +1084,8 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 .u2auto { justify-self: center; width: 100%; max-width: 74px; height: 44px; border: solid transparent; border-width: 4px 0; background: #24211d padding-box; box-shadow: inset 0 0 0 1px #4a433b; color: var(--fg); border-radius: 14px; padding: 0; font-size: 13.5px; font-weight: 600; }
 .u2ask { justify-self: stretch; height: 44px; display: flex; align-items: center; gap: 5px; border: 0; background: none; color: var(--muted); padding: 0; font-size: 13.5px; } .u2ask svg { width: 18px; height: 18px; }
 .u2step { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: #2a2622; color: var(--fg); padding: 0; }
+.u2auto:disabled { color: #857c72; }
+@media (max-width: 374px) { .u2auto { font-size: 11.5px; } }   /* Morbida in the 49 px left at 360 */
 .u2step svg { width: 20px; height: 20px; } .u2step:active { background: #3a342e; } .u2step:disabled { color: #857c72; }
 .u2say { text-wrap: balance; margin: 7px 2px 0; font-size: 12.5px; line-height: 1.28; color: var(--muted); }
 /* a slider tool in one row (user 2026-11-14: "i label tipo Esposizione a sinistra, lo slider centrato, e a destra il valore"):
@@ -1241,7 +1259,7 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 /* desktop: the same row, tighter; Azzera an icon in a column of its own after the value, there when there is something to reset, Auto (Esposizione's) on a line under the name */
 .u2list .u2row { padding: 5px 16px; grid-template-columns: 92px minmax(0, 1fr) auto 16px; grid-template-areas: "name track val rst" "auto . . .";
   grid-template-rows: auto; column-gap: 8px; }
-.u2list :is(.u2ask, .u2step), .u2list .u2row::before { display: none; } .u2list .u2auto { justify-self: start; width: auto; height: 26px; border-width: 0; margin-bottom: 4px; padding: 0 11px; font-size: 12px; }
+.u2list :is(.u2ask, .u2step), .u2list .u2row::before { display: none; } .u2list .u2auto { justify-self: start; width: auto; max-width: none; height: 26px; border-width: 0; margin-bottom: 4px; padding: 0 11px; font-size: 12px; }
 .u2list .u2reset { min-height: 0; } .u2list .u2reset span { display: none; } .u2list .u2reset:hover { color: var(--fg); }
 .u2list .u2track { height: 30px; --th: 16px; } .u2list .u2zero { top: 8px; height: 14px; }
 .u2list .u2track input { height: 30px; cursor: pointer; }

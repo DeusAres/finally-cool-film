@@ -148,6 +148,13 @@ const watchFrame = async () => {
   ok('presets without a name do not replace one another', await presetNames() === 'Preset 1,Preset 2,Preset 3,Prova', await presetNames());
   await p.evaluate(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; }); await p.click('.u2psave'); ok('a preset not kept is not said saved', /non salvato/.test(await u.pill()), await u.pill()); await p.evaluate(() => { Storage.prototype.setItem = window.__set; });
   await u.group('base');
+  // Effetti: Vignettatura's button is its falloff, asleep with no vignette; Azzera clears both; Mescola moves the dust, and turns it on
+  await u.group('effects'); await u.tool('vignette'); const own = '.u2tool:not(.u2out) .u2auto', vig = () => p.evaluate((o) => [document.getElementById('vignette').value, document.getElementById('falloff').value, document.querySelector(o).textContent, document.querySelector(o).disabled].join(), own);
+  ok('no falloff without a vignette', await vig() === '0,0,Morbida,true', await vig()); await p.click('[data-step="1"]'); await p.click(own); await p.click(own); await u.quiet(); ok('its button walks the falloff', await vig() === '0.01,1,Netta,false', await vig());
+  await p.click('#u2undo'); await p.waitForTimeout(300); await u.quiet(); ok('one undo step a tap', await vig() === '0.01,0.5,Media,false', await vig()); await p.click('.u2tool:not(.u2out) .u2reset'); await u.quiet(); ok('Azzera clears the two', await vig() === '0,0,Morbida,true', await vig());
+  const marks = () => p.evaluate(() => { const c = document.getElementById('dustLayer'); if (!c.width) return 0; let h = 0; for (const x of c.getContext('2d').getImageData(0, 0, c.width, c.height).data) h = (h * 31 + x) | 0; return h; });
+  await u.tool('dust'); await p.waitForTimeout(260); await p.click(own); const m1 = await marks(); await p.click(own); const m2 = await marks(); ok('Mescola turns the dust on, then moves it', m1 !== 0 && m2 !== 0 && m1 !== m2 && await p.evaluate(() => document.getElementById('dust').value) === '0.27', `${m1} ${m2}`);
+  await p.click('.u2tool:not(.u2out) .u2reset'); await u.group('base');
   // a sheet: the focus in and back, pulled down; the histogram put away and back
   await p.click('#u2menu'); await p.waitForTimeout(260); ok('the focus goes into the sheet', await p.evaluate(() => !!document.activeElement.closest('.u2sheet')));
   const grab = await u.box('.u2grab'); await drag(u, [100, grab.t + 20], [0, 110]); await u.touch('touchEnd'); await p.waitForTimeout(260); ok('pulled down, it closes and gives the focus back', !(await u.vis('.u2modal')) && await p.evaluate(() => document.activeElement.id) === 'u2menu');
@@ -167,6 +174,7 @@ const watchFrame = async () => {
   for (const width of [320, 344]) {
     await p.setViewportSize({ width, height: 568 }); await p.waitForTimeout(300); const wide = () => p.evaluate((w) => (innerWidth !== w || document.documentElement.scrollWidth > w ? [`page ${innerWidth}`] : []).concat([...document.querySelectorAll('header button, #u2 .u2tool button, .u2x')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > w).map((e) => e.id || e.className)), width);
     await u.tool('ev'); let out = await wide(); ok(`${width} px: inside the screen`, !out.length, out.join()); short = await p.evaluate(shortReach, REACH); ok(`${width} px: finger reach`, !short.length, short.join(', '));
+    await u.group('effects'); for (const t of ['vignette', 'dust']) { await u.tool(t); await p.waitForTimeout(260); const w = await p.evaluate(() => { const b = document.querySelector('.u2tool:not(.u2out) .u2auto'); return [b.firstElementChild.offsetWidth, b.clientWidth]; }); ok(`${width} px: ${t}'s button holds its word`, w[0] <= w[1], w.join(' in ')); } await u.group('base');
     await p.click('#u2menu'); await p.waitForTimeout(260); out = await wide(); ok(`${width} px: a sheet inside the screen`, !out.length, out.join()); await p.click('.u2x'); await p.waitForTimeout(260);
   }
   // on its side: the photo beside the panel

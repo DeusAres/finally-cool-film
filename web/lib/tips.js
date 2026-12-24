@@ -33,9 +33,9 @@ const TIPS = {
   auto: 'Rimette l’esposizione automatica: la misura del telefono, limitata dalla luce dello scatto (ISO e tempo del raw).',
   // Obiettivo
   ca: 'Le frange colorate ai bordi, tipiche di un obiettivo vero.',
-  vignette: 'Gli angoli un po’ più scuri, come con un obiettivo vero.',
-  falloff: 'Come scuriscono gli angoli: 0 morbido e graduale, 1 più netto.',
-  dust: 'Polvere e piccoli segni, come su un negativo vero.',
+  vignette: 'Gli angoli più scuri, come con un obiettivo vero. Il tasto al centro decide il bordo: Morbida sfuma fin verso il centro, Netta resta negli angoli.',
+  falloff: 'Come scuriscono gli angoli (con la Vignettatura accesa): 0 morbido e graduale, 100 più netto.',
+  dust: 'Polvere e piccoli segni, come su un negativo vero: pochi granelli all’inizio, poi anche pelucchi e graffi. Mescola li mette altrove.',
   frame: 'Il bordo della pellicola attorno alla foto: nero sottile, carrier limato o la striscia intera coi fori. La Polvere ci finisce sopra; il Bordo colorato va fuori.',
   // File / Trasforma
   quality: 'La qualità del JPEG quando esporti. Più alta = file più grande.',

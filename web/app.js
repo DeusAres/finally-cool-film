@@ -1425,7 +1425,7 @@ $('logCopy').addEventListener('click', async () => {
  * the GPU's, in English and different in every browser). */
 function status(msg, action = '', say = '') { const el = $('status'); el.dataset.action = action; el.dataset.say = say; el.textContent = msg; }
 
-const DUST_RESEED = 0.27;   // Rimescola with Polvere off turns it on at this amount (the default before v3.33)
+const DUST_RESEED = 0.27;   // Mescola with Polvere off turns it on at this amount (the default before v3.33)
 const AUTO_EV_MIN = -2, AUTO_EV_MAX = 2.5;   // Auto's exposure range, see autoSetup
 const OVERLAY_ONLY = new Set(['dust', 'frame']);   // drawn as layers: no engine render
 function syncOutputs() { for (const id of Object.keys(FORMAT)) $(id).nextElementSibling.textContent = FORMAT[id](+$(id).value, photo?.preview.raw?.light); }
