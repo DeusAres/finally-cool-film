@@ -997,20 +997,6 @@ export function initUI2(api) {
     enter(sh, { ...(DESK.matches ? { from: 'bottom', by: CARD_PX } : { from: 'bottom' }), after: last?.lastElementChild });
     last?.remove();
   }
-  /** The sheet follows a finger that pulls its head down, and closes past PULL_PX (a choice: a clear pull, not a slip). */
-  function pullDown(sh, head) {
-    const PULL_PX = 70;
-    let y0 = null;
-    head.addEventListener('pointerdown', (e) => { if (!DESK.matches && !e.target.closest('button')) { y0 = e.clientY; head.setPointerCapture(e.pointerId); sh.style.transition = 'none'; } });
-    head.addEventListener('pointermove', (e) => { if (y0 !== null) sh.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
-    for (const ev of ['pointerup', 'pointercancel']) head.addEventListener(ev, (e) => {
-      if (y0 === null) return;
-      const d = e.clientY - y0; y0 = null;
-      sh.style.transition = ''; sh.style.transform = '';
-      if (ev === 'pointerup' && d > PULL_PX) close();
-    });
-  }
-
   // the tick switches: on every button UI 2 shows, now and whenever it adds some (pages, sheets)
   tapTicks(document.querySelector('.u2head')); tapTicks($('u2'));
   new MutationObserver((ms) => {
