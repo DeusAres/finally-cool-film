@@ -18,7 +18,7 @@ const shrink = async ([b64, long]) => {
 /** Everything an export reads, moved (the crop, the turn's tilt, the sliders, Hyper Tone, the frame, the mat, the dust, the quality). */
 const moveAll = () => {
   const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
-  for (const [id, v] of Object.entries({ ev: 2, temp: 1500, grain: 0, vibrance: 80, htHi: 0, htLo: 1, tilt: 9, dust: 0.9, frame: 1, borderPct: 6, borderColor: '#336699', quality: 60 })) set(id, v);
+  for (const [id, v] of Object.entries({ ev: 2, temp: 1500, grain: 0, vibrance: 80, htHi: 0, htLo: 1, tilt: 9, dust: 0.9, frame: 1, borderPct: 6, borderColor: '#336699', matRatio: '0.5625', quality: 60 })) set(id, v);
   document.querySelector('[data-crop-format="6"]').click(); document.getElementById('scanNone').click();
 };
 
@@ -51,6 +51,11 @@ const moveAll = () => {
   const crop = await save(), [w, h] = crop.size.split('x').map(Number); ok('exported from Ritaglia: the crop', Math.abs(w - h) <= 2, crop.size);
   await p.click('.u2nav [data-g=base]'); await u.quiet(); const base = await save(); ok('the same file from Ritaglia as from Base', crop.sha === base.sha, `${crop.size} ${crop.sha}, ${base.size} ${base.sha}`);
   const moved = await save(() => p.evaluate(moveAll)); ok('what moves during an export does not change it', moved.sha === base.sha, `${moved.size} ${moved.sha}, not ${base.size} ${base.sha}`);
+  // the format of the Bordo: the whole picture on a sheet of 4:5, no wider than it need be (the frame off, no width: it touches the sides)
+  await p.setInputFiles('#pick', big); await u.quiet(); await u.set({ frame: 0, borderPct: 0, matRatio: '0.8' }); await u.quiet();
+  const post = await save(), [pw, ph] = post.size.split('x').map(Number), seen = await p.evaluate(() => { const v = document.getElementById('view'), m = document.getElementById('matLayer').getBoundingClientRect(); return { r: m.width / m.height, view: v.width / v.height }; });
+  ok('Bordo at 4:5: the file', Math.abs(pw - ph * 0.8) <= 1.5, post.size); ok('Bordo at 4:5: the screen too', Math.abs(seen.r - 0.8) < 0.005, JSON.stringify(seen));
+  await u.set({ matRatio: '0', borderPct: 1 });
   // a finished file goes with its photo and its edits
   await p.setInputFiles('#pick', small); await u.quiet(); await p.click('#u2export'); await p.click('#u2full'); await p.click('.u2x'); await u.ended(); await p.waitForTimeout(100);
   const pill = () => p.evaluate(() => { const e = document.getElementById('u2pill'); return e.hidden ? '' : e.querySelector('span').textContent; }), sheet = async () => { await p.click('#u2export'); await p.waitForTimeout(260); const s = await p.evaluate(() => ({ full: document.getElementById('u2full').classList.contains('u2gopri'), old: document.getElementById('u2share')?.classList.contains('u2gopri') === false, says: document.getElementById('u2share')?.textContent })); await p.click('.u2x'); await p.waitForTimeout(260); return s; };

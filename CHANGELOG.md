@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.26**: **Il Bordo porta la foto al formato del post, senza tagliarla.**
+  - In Trasforma > Bordo un menu: Foto (com'era), 1:1, 4:5, 3:4, 9:16. Il bordo cresce sui due lati che servono, del colore scelto, con o senza Cornice; la foto resta intera, al centro
+    e a piena risoluzione. Si annulla, resta per le foto dopo ed entra nei preset. Il file IG resta il suo 1080 × 1440.
+  - File grandi con molta cornice o bordo: l'esportazione sceglie il JPEG che usa meno memoria guardando il file intero, non solo la foto.
+  - Interfaccia: «Esporta» intero sui telefoni da 360 px; sul computer il nome del formato di Ritaglia non sta più sotto i tasti.
 - **v6.25**: **Scanner: Auto regola i comandi al posto tuo, foto per foto.**
   - Nuovo tasto Auto nello Scanner (Frontier e Noritsu). Sviluppa la foto in piccolo con pochi valori diversi e sceglie Hyper Tone, Tono luci, Tono ombre, Gradazione e Densità
     quanto basta perché neri, mezzi toni e bianchi cadano dove li hanno 20 scansioni vere di un Frontier. Dice cosa ha mosso; ogni comando resta tuo.

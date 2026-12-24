@@ -23,6 +23,7 @@ import { AUTO_KEYS, AUTO_PX, scanAuto, tones } from './lib/scanauto.js';
 import { FRAME_STYLES, FRAME_OPTS, frameMargins, frameOptsKey, drawFrame, frameIntoStrip } from './lib/filmframe.js';
 import { OUTPUT_WGSL, packParams, toSpaceCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
+import { matMargins } from './lib/mat.js';
 import { tiltRuler } from './lib/ruler.js';
 import { hyperToneMap, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
@@ -44,15 +45,6 @@ const IG_W = 1080, IG_H = 1440;    // Instagram canvas: 3:4, the profile grid's 
 const IG_SUPER = 2;                // IG: the film is rendered at this × the posted size, then downscaled + output-sharpened (lib/igout.js)
 const NO_AUTO = [0, 0, 0, 0];   // scanner AutoSetup result [d, c, m, y]: neutral
 const BORDER_FRACTION = 0.01;     // mat (white, MAT_WHITE), fraction of the long side; normal export: thicker across the short side so the aspect is kept
-/** Base mat width near `b` (±3 px, closest first) whose scaled side b·k is closest to a whole number (k = long / short side). */
-const matBase = (b, k) => [0, -1, 1, -2, 2, -3, 3].map((d) => Math.max(1, b + d))
-  .reduce((best, c) => (Math.abs(c * k - Math.round(c * k)) < Math.abs(best * k - Math.round(best * k)) - 1e-9 ? c : best));
-/** The mat around a W×H canvas (the image with its film frame) at `bFrac` of the long side: { x, y } px on each side, the long
- * edges' width bFrac, scaled by long / short across the short ones (the canvas keeps its aspect). The preview and the export. */
-function matMargins(W, H, bFrac) {
-  const border = bFrac ? matBase(Math.round(Math.max(W, H) * bFrac), Math.max(W, H) / Math.min(W, H)) : 0;
-  return { x: W <= H ? border : Math.round(border * W / H), y: W <= H ? Math.round(border * H / W) : border };
-}
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), view = $('view');
@@ -738,9 +730,9 @@ function drawOverlays() {
   const { mx, my } = frameMargins(style, w, h, frameWidth()), W = w + 2 * mx, H = h + 2 * my;
   const showFrame = style !== 'none' && !showingBefore;
   // the mat (Bordo, Trasforma) around the image and its frame, as the export adds it (matMargins)
-  const mat = showingBefore ? { x: 0, y: 0 } : matMargins(W, H, borderFrac());
+  const mat = showingBefore ? { x: 0, y: 0 } : matMargins(W, H, borderFrac(), matRatio());
   frameM = { mx: mx + mat.x, my: my + mat.y };
-  matLayer.style.display = mat.x || (style !== 'none' && !showingBefore) ? 'block' : 'none';
+  matLayer.style.display = mat.x || mat.y || (style !== 'none' && !showingBefore) ? 'block' : 'none';
   matLayer.style.width = W + 2 * mat.x + 'px'; matLayer.style.height = H + 2 * mat.y + 'px';
   matLayer.style.background = `rgb(${matColour().join(',')})`;
   frameLayer.style.display = showFrame ? 'block' : 'none';
@@ -1247,6 +1239,8 @@ const MAT_WHITE = [255, 255, 255];
 /** The export's mat: its width as a fraction of the long side and its colour. UI 2: its border slider (0 = none, % of the long
  * side) and colour (#borderPct / #borderColor, lib/ui2.js); classic: the switch, BORDER_FRACTION, white. */
 const borderFrac = () => (UI2 && $('borderPct') ? +$('borderPct').value / 100 : $('border').checked ? BORDER_FRACTION : 0);
+/** The format the mat brings the file to (width / height), 0 the photo's own. */
+const matRatio = () => (UI2 ? +$('matRatio').value : 0);
 /** '#rrggbb' as [r, g, b] (0-255), or `fallback`. */
 const hexRgb = (h, fallback) => (h && /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : fallback);
 const matColour = () => (UI2 ? hexRgb($('borderColor')?.value, MAT_WHITE) : MAT_WHITE);
@@ -1336,7 +1330,7 @@ async function renderTile(frame, s, tx, ty, buf) {
 function exportState() {
   const { w, h } = photo.preview, crop = cropUI.crop();
   return { key: exportKey(), u: ui(), crop, dust: dustAmount(), dustD: dustMarks(outFrame(w, h, crop)), style: frameStyle(), fo: frameOpts(),
-    bFrac: borderFrac(), mat: matColour(), quality: +$('quality').value };
+    bFrac: borderFrac(), ratio: matRatio(), mat: matColour(), quality: +$('quality').value };
 }
 /** Which picture an export made now would give (a string): the photo, its edits, its dust, the JPEG quality. An export's file goes
  * with its own (deliver), so that UI 2 knows a file made before a change or of another photo. */
@@ -1363,7 +1357,7 @@ async function exportFull(ig = false, deliver = download) {
     // A preview render in flight shares the engine and the GPU frame: let it finish first.
     while (rendering) await sleep(20);
     prepareScanner(ex.u.ev, ex.u);   // (cached) an Esposizione that render had not reached yet: its loop stops for the export
-    const s = shot(ex.u, ex.crop), { dust, dustD, style, fo, bFrac, mat, quality } = ex, fseed = photo.grainSeed;   // fixed for every tile and strip
+    const s = shot(ex.u, ex.crop), { dust, dustD, style, fo, bFrac, ratio, mat, quality } = ex, fseed = photo.grainSeed;   // fixed for every tile and strip
     const t0 = performance.now();
     const { fw, fh } = fullSize(), c = s.crop, cw = fw * c.w, chh = fh * c.h;   // the output frame (Ritaglia) at full resolution
     // IG: the posted image (iw × ih) fits inside the canvas with a bFrac mat; the film renders at IG_SUPER × that.
@@ -1374,13 +1368,13 @@ async function exportFull(ig = false, deliver = download) {
     status('Esporto: decodifica…');
     const frame = await fullFrame(scale);   // { data (CPU path only), w, h, p3, raw, slot }
     const { w, h } = outFrame(frame.w, frame.h, c), { p3 } = frame;   // the output frame: the crop of the decoded source
-    const progressive = w * h > PROGRESSIVE_PIXEL_LIMIT ? 0 : 2;
     // v3.36: the mat keeps the photo's aspect (a 3:4 photo exports at exactly 3:4): bFrac of the long side on the long edges,
     // scaled by long / short across the short ones (portrait 2736x3648: 36 px left / right, 48 px top / bottom -> 2808x3744).
     // The base width moves by up to ±3 px to the value that makes the thick side a whole number (3:4 -> a multiple of 3: exact).
     // The film frame (Cornice) around the image: the canvas is W×H, the image at (mx, my); the mat goes around the canvas.
     const { mx, my } = frameMargins(style, w, h, fo.width), W = w + 2 * mx, H = h + 2 * my;
-    const { x: borderX, y: borderY } = ig ? { x: 0, y: 0 } : matMargins(W, H, bFrac), border = borderX;
+    const { x: borderX, y: borderY } = ig ? { x: 0, y: 0 } : matMargins(W, H, bFrac, ratio), border = borderX || borderY, outPx = (W + 2 * borderX) * (H + 2 * borderY);
+    const progressive = outPx > PROGRESSIVE_PIXEL_LIMIT ? 0 : 2;   // of what the encoder gets, the frame and the mat too
     log(`export start ${w}x${h} p3=${p3} progressive=${progressive} frame=${style} ${mx}x${my} border=${borderX}x${borderY}`);
 
     const strips = Math.ceil(h / EXPORT_TILE), cols = Math.ceil(w / EXPORT_TILE);
@@ -1507,7 +1501,7 @@ for (const id of Object.keys(FORMAT)) {
   $(id).previousElementSibling.addEventListener('dblclick', zero);
   onThumbDoubleTap($(id), zero);
 }
-for (const id of ['borderPct', 'borderColor', 'neroPct', 'filedPct', 'holeColor', 'framePrint']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen(); });
+for (const id of ['borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen(); });
 $('reseed').addEventListener('click', () => {
   if (!photo) return;
   photo.dustSeed = newDustSeed();
@@ -1582,7 +1576,7 @@ async function restoreState(st) {
   if (q) await rotate(q === 3 ? -1 : q);
   if (photo !== p) return;   // another photo opened meanwhile: the state was the last one's
   if (photo) photo.dustSeed = st.dust ?? dustSeedOf(photo.file);
-  for (const [id, v] of Object.entries(st.v)) {
+  for (const [id, v] of Object.entries({ matRatio: '0', ...st.v })) {   // a state from before the formats (6.26) had the photo's own
     if (!$(id)) continue;   // a slider removed since the state was saved (5.2: the v3 light sliders, always 0 in v4)
     if (!MAT_IDS.includes(id)) { $(id).value = v; continue; }
     // the frame's controls: their dials, swatches and remembered values follow their input events (ui2.js)

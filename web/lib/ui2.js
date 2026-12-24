@@ -11,6 +11,7 @@ import { tipText, bindTip, showTip } from './tips.js';
 import { download } from './encoder.js';
 import { initMascot } from './mascot.js';
 import { tiltRuler } from './ruler.js';
+import { MAT_RATIOS } from './mat.js';
 import { FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
 import { onThumbDoubleTap } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
@@ -35,7 +36,7 @@ const GROUPS = [
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 // A slider with no tool of its own, set by a button of the tool it belongs to (sliderPane): alone it does nothing. id of the tool: its id
 const PART = { vignette: 'falloff' };
-export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'neroPct', 'filedPct', 'holeColor', 'framePrint'];
+export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
   .filter((id) => id !== 'scan' && id !== 'stock' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
@@ -431,7 +432,7 @@ export function initUI2(api) {
       const strip = chips([['grid', 'Griglia', 'grid', $('gridOut').textContent, $('gridOut').textContent !== 'Terzi'],
         ['tilt', 'Raddrizza', 'level', $('tiltOut').textContent, +$('tilt').value !== 0],
         ['crop', 'Ritaglia', 'crop', $('cropOut').textContent, $('cropOut').textContent !== 'Libero'],
-        ['border', 'Bordo', 'photo', $('borderOut').textContent, +$('borderPct').value > 0],
+        ['border', 'Bordo', 'photo', matName(), matName() !== 'off'],
         ['frame', 'Cornice', 'frame', +$('frame').value ? FRAME_SHORT[FRAME_STYLES[+$('frame').value]] : '', +$('frame').value > 0]], t);
       return `<div class="u2tool u2tr" data-tr="${t}"></div>${strip}`;
     }
@@ -696,13 +697,15 @@ export function initUI2(api) {
   for (const el of [...Object.values(trBlocks), $('cropBox')]) for (const ev of ['click', 'pointerup', 'pointercancel']) el.addEventListener(ev, () => setTimeout(() => { commit(); refreshTransformChips(); }, 30));
   // and what has no release: the dials' arrows and wheel, the system's colour picker
   for (const id of ['tilt', ...MAT_IDS]) $(id).addEventListener('input', commitSoon);
+  /** The Bordo chip: the format where one is chosen, else its width. */
+  const matName = () => { const r = $('matRatio'); return r.value !== '0' ? r.selectedOptions[0].textContent : $('borderOut').textContent; };
   function refreshTransformChips() {
     if (group !== 'transform') return;
     const v = (t) => slot.lastElementChild?.querySelector(`.u2t[data-t="${t}"] .v`);
     if (v('grid')) v('grid').textContent = $('gridOut').textContent;
     if (v('tilt')) v('tilt').textContent = $('tiltOut').textContent;
     if (v('crop')) v('crop').textContent = $('cropOut').textContent;
-    if (v('border')) v('border').textContent = $('borderOut').textContent;
+    if (v('border')) v('border').textContent = matName();
     if (v('frame')) v('frame').textContent = +$('frame').value ? FRAME_SHORT[FRAME_STYLES[+$('frame').value]] : '';
   }
 
@@ -725,23 +728,26 @@ export function initUI2(api) {
     const pct = (v) => (v ? `${+v.toFixed(2)}%` : 'off');
     tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => (d ? `${d}` : 'off'), tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
     // a row of swatches and a free picker for the colour input `inp`; returns its sync (the chosen one marked)
-    const swatchRow = (sw, inp, list, hex = true) => {
+    const swatchRow = (sw, inp, list, hex = null) => {
       sw.className = 'u2sws';
       sw.innerHTML = `${list.map((c) => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}
-        <label class="u2pick"><input type="color" value="${inp.value}" aria-label="Altro colore"></label>${hex ? '<span class="u2hex"></span>' : ''}`;
+        <label class="u2pick"><input type="color" value="${inp.value}" aria-label="Altro colore"></label>`;
       const set = (c) => { inp.value = c; inp.dispatchEvent(new Event('input')); };
       sw.querySelectorAll('[data-c]').forEach((x) => x.onclick = () => { set(x.dataset.c); haptic(); });
       sw.querySelector('input').oninput = (e) => set(e.target.value);
       return () => {
         sw.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x.dataset.c === inp.value));
-        if (hex) sw.querySelector('.u2hex').textContent = inp.value.toUpperCase();
+        if (hex) hex.textContent = inp.value.toUpperCase();
       };
     };
-    const sw = $('borderSwatches'), syncBorderSw = swatchRow(sw, bc, SWATCHES);
-    const syncB = () => { sw.classList.toggle('off', !+bp.value); syncBorderSw(); refreshTransformChips(); };
+    const sw = $('borderSwatches'), syncBorderSw = swatchRow(sw, bc, SWATCHES, $('borderHex')), ra = $('matRatio');
+    ra.innerHTML = MAT_RATIOS.map(([v, name]) => `<option value="${v}">${name}</option>`).join('');
+    ra.value = store.get('fcf_matRatio') ?? '0'; if (!ra.value) ra.value = '0';
+    const syncB = () => { sw.classList.toggle('off', !+bp.value && ra.value === '0'); ra.classList.toggle('on', ra.value !== '0'); syncBorderSw(); refreshTransformChips(); };
     // any change of these (a tap here, a preset or an undo, app.js ui2Restore) is remembered for the next photo and shown
     bc.addEventListener('input', () => { store.set('fcf_borderColor', bc.value); syncB(); });
     bp.addEventListener('input', () => { store.set('fcf_borderPct', bp.value); syncB(); });
+    ra.addEventListener('input', () => { store.set('fcf_matRatio', ra.value); syncB(); });
     const fc = $('frameChips');
     fc.className = 'u2seg';
     fc.innerHTML = FRAME_STYLES.map((st, i) => `<button role="radio" data-f="${i}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
@@ -749,7 +755,7 @@ export function initUI2(api) {
     const hc = $('holeColor'), pr = $('framePrint'), all = $('printAll'), foRow = $('frameOptsRow');
     hc.value = store.get('fcf_holeColor') || HOLE_SWATCHES[0];
     pr.value = store.get('fcf_framePrint') ?? pr.value;
-    const syncHoleSw = swatchRow($('holeSwatches'), hc, HOLE_SWATCHES, false);
+    const syncHoleSw = swatchRow($('holeSwatches'), hc, HOLE_SWATCHES);
     all.onclick = () => { pr.value = pr.value === '1' ? '0' : '1'; haptic(); pr.dispatchEvent(new Event('input')); };
     hc.addEventListener('input', () => { store.set('fcf_holeColor', hc.value); syncF(); });
     pr.addEventListener('input', () => { store.set('fcf_framePrint', pr.value); syncF(); });
@@ -1032,6 +1038,7 @@ body[data-backdrop="white"] #stage { background: #f4f4f4; }
 /* text enlarged to 200 % (Android's setting): what no longer fits shortens or scrolls, nothing leaves the screen (Esporta, the groups, Perforata) */
 .u2head, #u2export, #u2export span, .u2nav button { min-width: 0; } #u2export { flex: 0 1 auto; } .u2ib:not(#u2export) { flex: none; }
 #u2export span, .u2nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } #frameChips { overflow-x: auto; scrollbar-width: none; }
+@media (max-width: 374px) { .u2pri { padding: 0 9px; gap: 4px; font-size: 14px; } }   /* 360 px phones: the whole word */
 .u2pri:disabled { background: #2a2622; color: #857c72; } .u2pri::after { content: ""; position: absolute; inset: -4px 0; }
 body.ui2 #histo { left: auto; right: 8px; }
 #u2 { flex: none; background: var(--card); border-top: 1px solid var(--line); }
@@ -1212,13 +1219,14 @@ body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2d
 /* a 40 px ring in a finger's 44 px, side by side */
 .u2tr .icons { gap: 0; margin-right: -2px; } .u2tr .iconbtn { width: 44px; height: 44px; border: 2px solid transparent; box-shadow: inset 0 0 0 1px #4a433b; } .u2tr #cropLock[aria-pressed="true"] { border-color: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
 .u2tr #cropFormats, .u2tr #gridFormats { padding: 2px 40px 0; gap: 10px; } .u2tr #cropFormats button, .u2tr #gridFormats button { height: 60px; min-width: 44px; gap: 4px; }
+.u2list .crop #cropOut { left: 37%; }   /* midway between the name and its three buttons (centred, they covered it) */
 .u2tr .bordo .tilthead { min-height: 26px; } .u2tr :is(#borderRuler, #neroRuler, #filedRuler) { height: 44px; }
 /* a colour: a 26 px dot in a finger's 44 px (the rest is its transparent border) */
 .u2sws { display: flex; align-items: center; margin-left: -9px; transition: opacity .15s; } .u2sws.off { opacity: .3; pointer-events: none; }
 .u2sws :is(button, .u2pick) { flex: none; width: 44px; height: 44px; border: 9px solid transparent; border-radius: 50%; padding: 0; position: relative; overflow: hidden; background-clip: padding-box !important; box-shadow: inset 0 0 0 1.5px #6b635a; }
 .u2sws button.on { outline: 2px solid var(--accent); outline-offset: -6px; }
 .u2pick { background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); } .u2pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
-.u2hex { margin-left: auto; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); }
+.u2hex { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); }
 /* Cornice: the styles, and under them what the chosen one has: limato's width (value and dial) or the holes' colour and intera's
    print. On the phone the strip's chip is its title: that row's height goes to the two rows of buttons */
 .u2tr .cornice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; row-gap: 6px; } .cornice :is(#frameChips, #frameOptsRow) { grid-column: 1 / -1; }
@@ -1226,7 +1234,10 @@ body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2d
 :not(.u2list) > .u2tr .cornice :is(.tilthead, #filedRow) { order: 1; } :not(.u2list) > .u2tr .cornice .tilthead label { display: none; } :not(.u2list) > .u2tr .cornice #frameOut { width: 72px; }
 :not(.u2list) > .u2tr .cornice:has(#filedRow[hidden]) .tilthead { display: none; } .u2list .cornice :is(.tilthead, #filedRow) { grid-column: 1 / -1; }
 .frameopts:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-#printAll { flex: 0 1 auto; min-width: 0; height: 44px; border: solid transparent; border-width: 3px 0; border-radius: 12px; background: #0f0e0d padding-box; color: var(--muted); padding: 0 10px; font: 500 13px/1.1 -apple-system, system-ui, sans-serif; }
+.matrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; } .bordo .u2hex { margin-left: auto; margin-right: 12px; }
+#matRatio { -webkit-appearance: none; appearance: none; padding-right: 22px !important; background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 13px) 50% / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, var(--muted) 50%) calc(100% - 8px) 50% / 5px 5px no-repeat, #0f0e0d padding-box !important; }   /* a menu: its arrow */
+ #matRatio.on { color: var(--accent); }
+:is(#printAll, #matRatio) { flex: 0 1 auto; min-width: 0; height: 44px; border: solid transparent; border-width: 3px 0; border-radius: 12px; background: #0f0e0d padding-box; color: var(--muted); padding: 0 10px; font: 500 13px/1.1 -apple-system, system-ui, sans-serif; }
 #printAll[aria-pressed="true"] { background-color: #40372d; color: #fff; }
 .u2nav { display: flex; border-top: 1px solid #ffffff14; padding: 2px 6px max(4px, calc(env(safe-area-inset-bottom) - 16px)); }
 body.ui2 #status { display: none; }   /* its messages: pill.js; its numbers: the menu's Log */
