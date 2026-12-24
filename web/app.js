@@ -726,6 +726,7 @@ function dropLayer(c) { if (c.width) { c.width = c.height = 0; delete c.dataset.
  * the cropped photo's frame lay across the whole photo for that long); sizeView draws them again with the new canvas. */
 function drawOverlays() {
   if (!photo) return;
+  resume?.changed();   // no render follows Polvere, Cornice, Bordo
   const w = view.width, h = view.height, style = frameStyle();
   const { mx, my } = frameMargins(style, w, h, filedWidth()), W = w + 2 * mx, H = h + 2 * my;
   const showFrame = style !== 'none' && !showingBefore;
@@ -756,6 +757,9 @@ const newDustSeed = () => (Math.random() * 2 ** 32) >>> 0;
 // Grain is the film's own: the same photo gets the same grain on every load
 // and every export (FNV-1a of name, size, date).
 const fileSeed = (f) => { let h = 2166136261; for (const ch of `${f.name}|${f.size}|${f.lastModified}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+// So is the dust, until Mescola draws another set (6.23: drawn at each load, a photo opened again, a batch's too, was exported with other dust than
+// the one looked at). Another number than the grain's and the frame's, any odd constant.
+const dustSeedOf = (f) => (fileSeed(f) ^ 0x9e3779b9) >>> 0;
 
 
 let showingBefore = false;
@@ -900,7 +904,7 @@ async function loadPhoto(file) {
       preview.before = new ImageData(preview.data, preview.w, preview.h, { colorSpace: 'display-p3' });
       log(`raw ${raw.fullW}x${raw.fullH}, preview ${raw.w}x${raw.h}, orientation ${raw.orientation}, baseline ${raw.baseline} EV, ${Math.round(performance.now() - t)} ms (${ahead ? 'decoded ahead' : raw.decodedIn})`);
       rotPending = 0; resetTransform();
-      photo = { file, size: null, preview, auto: NO_AUTO, dustSeed: newDustSeed(), grainSeed: fileSeed(file), rot: 0 };
+      photo = { file, size: null, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0 };
       uploadRaw(previewSlot, raw);
     } else {
       const bitmap = await decodeFull(file);
@@ -915,7 +919,7 @@ async function loadPhoto(file) {
       } finally { bitmap.close(); }
       log(`decoded ${size.w}x${size.h}, preview ${preview.w}x${preview.h}, p3=${preview.p3}`);
       rotPending = 0; resetTransform();
-      photo = { file, size, preview, auto: NO_AUTO, dustSeed: newDustSeed(), grainSeed: fileSeed(file), rot: 0 };
+      photo = { file, size, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0 };
       if (gpu) {
         uploadFrame(preview.data, preview.w, preview.h);
       }
@@ -1504,7 +1508,8 @@ $('ui2toggle').addEventListener('click', () => { store.set('fcf_ui2', UI2 ? '0' 
  * the turn. The stock only when it is not Gold 200: a state without one is Gold's (every state saved before 5.0), so those
  * stay equal to a Gold photo's (Libreria's "edited" mark compares them). */
 const UI2_SNAPSHOT = () => ({ v: Object.fromEntries(UI2_IDS().map((id) => [id, $(id).value])), tilt: $('tilt').value, ...cropUI.state(),
-  ...(film !== FILM_DEFAULT ? { film } : {}), scanner, rot: photo?.rot ?? 0 });
+  ...(film !== FILM_DEFAULT ? { film } : {}), scanner, rot: photo?.rot ?? 0,
+  ...(dustAmount() && photo && photo.dustSeed !== dustSeedOf(photo.file) ? { dust: photo.dustSeed } : {}) });   // Mescola's marks, where there are any
 let restoring = null, restoreNext = null;   // the restore under way (a promise), the state asked for since
 /** One restore at a time, the last one asked for wins: two at once (fast undos while a render ran) each worked out their turn from a
  * photo the other was still turning, and the wrong turn stayed. */
@@ -1522,6 +1527,7 @@ async function restoreState(st) {
   const q = photo ? (st.rot - photo.rot + 4) & 3 : 0;
   if (q) await rotate(q === 3 ? -1 : q);
   if (photo !== p) return;   // another photo opened meanwhile: the state was the last one's
+  if (photo) photo.dustSeed = st.dust ?? dustSeedOf(photo.file);
   for (const [id, v] of Object.entries(st.v)) {
     if (!$(id)) continue;   // a slider removed since the state was saved (5.2: the v3 light sliders, always 0 in v4)
     if (!MAT_IDS.includes(id)) { $(id).value = v; continue; }
@@ -1531,6 +1537,7 @@ async function restoreState(st) {
   syncOutputs();
   $('tilt').value = st.tilt; tiltDial.sync();
   cropUI.restore(st);
+  if (photo) drawOverlays();   // the dust and the frame, whichever way the render goes below
   // the stock and the scanner in one engine switch; a state without a stock is Gold 200's (UI2_SNAPSHOT)
   const f = filmOf(st.film).id;
   const my = ++filmSeq;   // a tap's profile fetch still in flight (an undo right after it) does not land over the restored state
@@ -1539,7 +1546,7 @@ async function restoreState(st) {
   // a newer restore or tap while the profile came: its stock is the one that stays (this state's scanner still applies)
   if (my !== filmSeq) { if (st.scanner !== scanner) await setScanner(st.scanner); return; }
   if ((fOk && f !== film) || st.scanner !== scanner) await switchEngine(() => { if (fOk) showFilm(f); showScanner(st.scanner); });
-  else { $('stock').value = film; if (photo) { drawOverlays(); render(); } }   // the select back from a tap that did not land
+  else { $('stock').value = film; if (photo) render(); }   // the select back from a tap that did not land
   if (!fOk) { ui2?.redraw(); while (rendering && photo === p) await sleep(20); status('Pellicola non disponibile (sei offline?)'); }   // after the render: its own line would hide it
 }
 /** Libreria: a photo opened for the first time starts from the defaults (Azzera impostazioni's, without its render: the load
@@ -1576,7 +1583,6 @@ if (UI2) {
       const ok = await quietly(async () => {   // its settings render once, with the photo
         await loadPhoto(r.file);
         if (photo?.file !== r.file) return false;
-        photo.dustSeed = r.dustSeed;
         await ui2Restore(r.state);
         return photo.file === r.file;
       });

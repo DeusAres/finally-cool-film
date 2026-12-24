@@ -154,6 +154,7 @@ const watchFrame = async () => {
   await p.click('#u2undo'); await p.waitForTimeout(300); await u.quiet(); ok('one undo step a tap', await vig() === '0.01,0.5,Media,false', await vig()); await p.click('.u2tool:not(.u2out) .u2reset'); await u.quiet(); ok('Azzera clears the two', await vig() === '0,0,Morbida,true', await vig());
   const marks = () => p.evaluate(() => { const c = document.getElementById('dustLayer'); if (!c.width) return 0; let h = 0; for (const x of c.getContext('2d').getImageData(0, 0, c.width, c.height).data) h = (h * 31 + x) | 0; return h; });
   await u.tool('dust'); await p.waitForTimeout(260); await p.click(own); const m1 = await marks(); await p.click(own); const m2 = await marks(); ok('Mescola turns the dust on, then moves it', m1 !== 0 && m2 !== 0 && m1 !== m2 && await p.evaluate(() => document.getElementById('dust').value) === '0.27', `${m1} ${m2}`);
+  await p.click('#u2undo'); await p.waitForTimeout(300); await u.quiet(); const m3 = await marks(); ok('Annulla brings the marks back', m3 === m1, `${m3}, not ${m1}`);
   await p.click('.u2tool:not(.u2out) .u2reset'); await u.group('base');
   // a sheet: the focus in and back, pulled down; the histogram put away and back
   await p.click('#u2menu'); await p.waitForTimeout(260); ok('the focus goes into the sheet', await p.evaluate(() => !!document.activeElement.closest('.u2sheet')));

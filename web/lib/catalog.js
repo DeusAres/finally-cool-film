@@ -36,11 +36,11 @@ export async function putDir(handle) {
 }
 
 // The phone's last photo (resume.js), in a database of its own: a new store in the Libreria's would have to wait for every open tab.
-const last = database('fcf-last', (db) => db.createObjectStore('last'));   // 'file': the File; 'edit': { state, hist, at, name, look, dustSeed }
+const last = database('fcf-last', (db) => db.createObjectStore('last'));   // 'file': the File; 'edit': { state, hist, at, name, look }
 /** The edits kept, and with a new photo its `file`, together or not at all. */
 export const putLast = (edit, file) => last('last', 'readwrite', (s) => { if (file) s.put(file, 'file'); return s.put(edit, 'edit'); });
 export const dropLast = () => last('last', 'readwrite', (s) => s.clear()).catch(() => {});
-/** { file, state, hist, at, name, look, dustSeed }, or null. */
+/** { file, state, hist, at, name, look }, or null. */
 export async function lastPhoto() {
   try {
     const [file, edit] = await Promise.all(['file', 'edit'].map((k) => last('last', 'readonly', (s) => s.get(k))));

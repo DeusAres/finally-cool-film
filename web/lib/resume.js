@@ -10,7 +10,7 @@ import { DESK } from './util.js';
 const KEEP_MS = 1000;   // after the last render: past a run of − / + steps (ui2.js STEP_MS 600), so that it stays one undo step (a choice)
 
 /** `api`: { photo(); steady(): nothing is opening, landing or being put back; edits(): { state, hist, at }; open(record); log }.
- * Returns { changed() }: call it after each full render. */
+ * Returns { changed() }: call it after each full render and each redraw of the frame and the dust. */
 export function initResume(box, api) {
   let timer = 0, kept = null, failed = null;   // kept: the File stored; failed: the one the browser would not take (no room)
   async function keep() {
@@ -18,7 +18,7 @@ export function initResume(box, api) {
     const p = api.photo();
     if (DESK.matches || !p?.after || p.file === failed) return;
     if (!api.steady()) { changed(); return; }
-    const { file } = p, edit = { ...api.edits(), name: file.name, dustSeed: p.dustSeed };
+    const { file } = p, edit = { ...api.edits(), name: file.name };
     try {
       edit.look = await thumbFromImage(p.after);
       if (api.photo() !== p) return;
@@ -27,7 +27,7 @@ export function initResume(box, api) {
     } catch (e) { failed = file; api.log(`riprendi: ${file.name} not kept (${e?.message || e})`); dropLast(); }   // never a photo with another one's edits
   }
   function changed() { clearTimeout(timer); timer = setTimeout(keep, KEEP_MS); }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep(); });   // also what no render follows (Polvere, Cornice)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep(); });
 
   (async () => {
     const r = DESK.matches ? null : await lastPhoto();
