@@ -14,14 +14,15 @@ export function tilesOf(w, h, tile) {
   return out;
 }
 
-export function initLoupe({ layer, view, stage }) {
+export function initLoupe({ layer, view, stage, rect }) {
+  // rect(): where the image lies on the page (viewport.js), also while it is still gliding there
   let key = null;   // the render the tiles show (app.js loupeKey)
   const shown = new Map();   // `${tx},${ty}` -> canvas
 
   /** The part of the frame on screen, as fractions of the frame { x0, y0, x1, y1 }, and how many screen px a preview px
    * spans (`mag`); null when nothing of it is on screen. */
   function onScreen() {
-    const v = view.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    const v = rect(), s = stage.getBoundingClientRect();
     if (!v.width || !v.height) return null;
     const f = (a, lo, len) => Math.min(1, Math.max(0, (a - lo) / len));
     const r = { x0: f(s.left, v.left, v.width), x1: f(s.right, v.left, v.width), y0: f(s.top, v.top, v.height), y1: f(s.bottom, v.top, v.height) };
