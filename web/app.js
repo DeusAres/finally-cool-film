@@ -27,6 +27,7 @@ import { hyperToneMap, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hype
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
+import { initResume } from './lib/resume.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
 import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmScatter, filmOf, profileOf, stockParams } from './lib/films.js';
 import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, LENS_BLUR_UM, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
@@ -71,6 +72,7 @@ const UI2 = store.get('fcf_ui2') !== '0';
 if (!UI2) document.body.classList.add('ui1');   // index.html: the classic panel shows (ui2.js marks its own)
 let ui2 = null;   // its handle once started (end of this file)
 let lib = null;   // Libreria (desktop, UI 2: lib/library.js), its handle once started
+let resume = null;   // Riprendi (phone, UI 2: lib/resume.js), likewise
 let photo = null;           // { file, size: { w, h } of the full decode, preview, after, auto: scanner AutoSetup [d, c, m, y], rot: quarter turns clockwise, ... }
 // The full-resolution decode of a JPEG / HEIC is not kept (24-48 MP = 96-195 MB for the photo's whole life): the export decodes
 // the file again and closes it.
@@ -615,7 +617,7 @@ async function render() {
       if (low && !hit) noteLowStep(sliderMoved, t1 - t0, scale);
       if (view.width !== w || view.height !== h) sizeView();   // the crop changed the output frame
       if (!showingBefore && low) drawReduced(img);
-      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); }
+      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); resume?.changed(); }
       const t2 = performance.now(), ms = (v) => Math.round(v);
       status(`${r.w}×${r.h} · ${ms(t2 - t0)} ms (${hit ? 'cache' : 'render'} ${ms(t1 - t0)} · display ${ms(t2 - t1)})${gpu ? '' : ' CPU'}`);
       // a reduced step names its slider and scale (4.76: which slider is slow, from the user's log)
@@ -1557,6 +1559,22 @@ if (UI2) {
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull, exporting: () => exporting, download, status,
     landed, lookOf, quietly, prefetch,
+  });
+}
+if (UI2) {
+  resume = initResume($('helloResume'), {
+    photo: () => photo, steady: () => !(loadingPhoto || renderHold || landing || restoring || exporting),
+    edits: () => ({ ...ui2.history(), state: UI2_SNAPSHOT() }), log,
+    async open(r) {
+      const ok = await quietly(async () => {   // its settings render once, with the photo
+        await loadPhoto(r.file);
+        if (photo?.file !== r.file) return false;
+        photo.dustSeed = r.dustSeed;
+        await ui2Restore(r.state);
+        return photo.file === r.file;
+      });
+      if (ok && photo.file === r.file) ui2.setHistory({ hist: r.hist, at: r.at });
+    },
   });
 }
 $('exportIG').addEventListener('click', () => exportFull(true));

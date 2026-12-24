@@ -3,25 +3,25 @@
 // again): its settings (UI 2 snapshot), the defaults it opened with, a pending patch, the last preset's name, its star rating
 // and its look thumbnail (a small JPEG). The pixels are never stored: a photo is found again through its folder (Chrome /
 // Edge: the folder handle is kept, the browser asks once to read it again) or by adding the same file again.
-const DB = 'fcf-library', VERSION = 1;
-
-let db = null;
-function opened() {
-  return db || (db = new Promise((ok, ko) => {
-    const r = indexedDB.open(DB, VERSION);
-    r.onupgradeneeded = () => {
-      r.result.createObjectStore('photos', { keyPath: 'key' });
-      r.result.createObjectStore('dirs', { keyPath: 'id', autoIncrement: true });   // { id, name, handle }
-    };
+/** The database `name` (version 1, its stores made by `make`), opened on first use: one request on a store (mode 'readonly' /
+ * 'readwrite'), as a promise of its result. */
+function database(name, make) {
+  let db = null;
+  const opened = () => db ??= new Promise((ok, ko) => {
+    const r = indexedDB.open(name, 1);
+    r.onupgradeneeded = () => make(r.result);
     r.onsuccess = () => ok(r.result);
     r.onerror = () => ko(r.error);
-  }));
+  });
+  return async (store, mode, fn) => {
+    const t = (await opened()).transaction(store, mode), r = fn(t.objectStore(store));
+    return new Promise((ok, ko) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => ko(t.error); });
+  };
 }
-/** One request on `store` (mode 'readonly' / 'readwrite'), as a promise of its result. */
-async function req(store, mode, fn) {
-  const t = (await opened()).transaction(store, mode), r = fn(t.objectStore(store));
-  return new Promise((ok, ko) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => ko(t.error); });
-}
+const req = database('fcf-library', (db) => {
+  db.createObjectStore('photos', { keyPath: 'key' });
+  db.createObjectStore('dirs', { keyPath: 'id', autoIncrement: true });   // { id, name, handle }
+});
 
 /** Every photo record. Storage blocked (a private window): none. */
 export const allPhotos = () => req('photos', 'readonly', (s) => s.getAll()).catch(() => []);
@@ -33,4 +33,17 @@ export const allDirs = () => req('dirs', 'readonly', (s) => s.getAll()).catch(()
 export async function putDir(handle) {
   for (const d of await allDirs()) if (await d.handle.isSameEntry(handle).catch(() => false)) return d.id;
   return req('dirs', 'readwrite', (s) => s.add({ name: handle.name, handle }));
+}
+
+// The phone's last photo (resume.js), in a database of its own: a new store in the Libreria's would have to wait for every open tab.
+const last = database('fcf-last', (db) => db.createObjectStore('last'));   // 'file': the File; 'edit': { state, hist, at, name, look, dustSeed }
+/** The edits kept, and with a new photo its `file`, together or not at all. */
+export const putLast = (edit, file) => last('last', 'readwrite', (s) => { if (file) s.put(file, 'file'); return s.put(edit, 'edit'); });
+export const dropLast = () => last('last', 'readwrite', (s) => s.clear()).catch(() => {});
+/** { file, state, hist, at, name, look, dustSeed }, or null. */
+export async function lastPhoto() {
+  try {
+    const [file, edit] = await Promise.all(['file', 'edit'].map((k) => last('last', 'readonly', (s) => s.get(k))));
+    return file && edit ? { file, ...edit } : null;
+  } catch { return null; }
 }

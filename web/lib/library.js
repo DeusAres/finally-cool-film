@@ -628,7 +628,7 @@ function thumbOf(file) {
   return new Promise((ok, ko) => { waiting.set(id, { ok, ko, w }); w.it.postMessage({ id, file, h: THUMB_H }); });
 }
 /** A rendered frame (ImageData) as a thumbnail (a JPEG blob: the index keeps it). */
-async function thumbFromImage(img) {
+export async function thumbFromImage(img) {
   const c = new OffscreenCanvas(img.width, img.height);
   c.getContext('2d', { colorSpace: img.colorSpace }).putImageData(img, 0, 0);
   const bmp = await createImageBitmap(c, { resizeHeight: THUMB_H, resizeQuality: 'high' });

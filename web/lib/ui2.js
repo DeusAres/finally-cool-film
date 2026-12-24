@@ -1045,11 +1045,15 @@ body.ui2 #empty > p, body.ui2 #empty > h2 { padding: 0 20px; box-sizing: content
 body.ui2 #empty .btn { position: relative; min-height: 52px; min-width: 200px; display: grid; place-items: center; cursor: pointer; }
 #empty #helloFilm { width: 100%; max-width: 560px; margin: 4px 0; transition: opacity .2s; } #helloFilm[inert] { opacity: .45; }
 body.u2desk #empty #helloFilm { max-width: 1360px; }
+/* Riprendi (resume.js): the last photo, in place of the words */
+#helloResume:not([hidden]) { display: flex; align-items: center; gap: 4px; width: min(calc(100% - 40px), 380px); } #helloResume .u2go { margin: 0; padding: 8px 14px 8px 8px; min-width: 0; flex: 1; }
+#helloResume img { width: 52px; height: 52px; border-radius: 9px; object-fit: cover; flex: none; } #helloResume span { min-width: 0; } #helloResume i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#empty:has(#helloResume:not([hidden])) > p:not(.fine) { display: none; }
 /* photos in the Libreria's index, none open yet: the column has the films already, the strip the photos */
 body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbon) #empty .lbhint { display: none; } /* desktop: every film in sight */
 #helloFilm .u2films { justify-content: safe center; }
 #helloFilm .u2tool { height: 104px; padding: 0; } #helloFilm .u2top { display: none; }
-@media (max-height: 560px) { #empty img, body.u2side #empty p:not(.fine) { display: none; } body.ui2 #empty { gap: 8px; padding-top: 4px; } body.u2side #empty h2 { font-size: 19px; } }
+@media (max-height: 560px) { #empty > img, body.u2side #empty p:not(.fine) { display: none; } body.ui2 #empty { gap: 8px; padding-top: 4px; } body.u2side #empty h2 { font-size: 19px; } }
 .u2slot { position: relative; overflow: hidden; height: 210px; }
 .u2page { position: absolute; inset: 0; padding-top: 10px; display: flex; flex-direction: column; }
 /* 116 px: two rows a finger wide and a title (Bordo: name, dial, swatches), the tallest tool; the same for all, so the strip never moves */

@@ -1,6 +1,6 @@
 // Area check: nothing asked for is lost, however slow the network or the first render: a stock tapped just before another photo, a preset
 // whose profile is on its way, a slider moved while a photo is still developing, a file that does not open, a file not saved yet when the next
-// export fails, a batch asked for during an export. Not the look: the pixels are the photo cases'.
+// export fails, a batch asked for during an export, a photo and its edits when the phone closes the page. Not the look: the pixels are the photo cases'.
 //   node scripts/eval/areas/kept.cjs <baseUrl> <photo>
 const { chromium } = (() => { for (const m of ['playwright', '/opt/node-tools/node_modules/playwright', '/opt/node22/lib/node_modules/playwright']) { try { return require(m); } catch (e) { /* next */ } } throw new Error('playwright not found'); })();
 const [baseUrl, photo] = process.argv.slice(2), fs = require('fs');
@@ -61,6 +61,18 @@ const val = (id) => document.getElementById(id).value;
     await p.click('.u2t[data-t=grain]'); await p.waitForTimeout(260); await p.click('[data-step="1"]'); await p.waitForTimeout(800); await p.setInputFiles('#pick', { name: 'rotta.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('non una foto') }); await p.waitForTimeout(800);
     const still = await p.evaluate(() => !document.getElementById('u2undo').disabled && !document.getElementById('export').disabled); ok('a file that does not open leaves the undo of the photo on screen', still, 'Annulla or Esporta off'); await p.context().close();
   };
+  const resume = async () => {   // iOS closes the page: the photo, its edits and its undo are offered at the next start, to the byte
+    const c = await browser.newContext({ ...PHONE, serviceWorkers: 'block' });
+    const start = async () => { const p = await c.newPage(); p.setDefaultTimeout(40000); p.on('pageerror', (e) => errs.push(e.message)); await p.addInitScript(() => localStorage.setItem('fcf_hint', '1')); await p.goto(`${baseUrl}?preview=256`); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); return p; };
+    const still = async (p) => { for (let n = 0; n < 4;) { await p.waitForTimeout(150); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } };
+    const now = (p) => p.evaluate(() => { const v = document.getElementById('view'), d = v.getContext('2d').getImageData(0, 0, v.width, v.height).data; let h = 0; for (const x of d) h = (h * 31 + x) | 0; return [document.getElementById('stock').value, document.getElementById('grain').value, document.getElementById('u2undo').disabled, v.width, h].join(); });
+    let p = await start(); ok('nothing to resume at first', await p.evaluate(() => document.getElementById('helloResume').hidden), 'offered'); await p.setInputFiles('#pick', file('a.jpg')); await still(p);
+    await p.evaluate(() => { const e = document.getElementById('stock'); e.value = 'kodak_ektar_100'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(400); await still(p);
+    await p.click('.u2t[data-t=grain]'); await p.waitForTimeout(260); await p.click('[data-step="1"]'); await still(p); await p.waitForTimeout(2200); const was = await now(p); await p.close();
+    p = await start(); await p.click('#u2resume'); await p.waitForTimeout(300); await still(p); const is = await now(p); ok('the last photo resumes as it was', is === was && !/,true,/.test(is), `${is}, not ${was}`);
+    await p.click('#u2undo'); await p.waitForTimeout(300); await still(p); await p.click('#u2undo'); await p.waitForTimeout(300); await still(p); const back = await now(p); ok('with its undo, to the first step', /^kodak_gold_200,.*,true,/.test(back), back); await p.waitForTimeout(1500); await p.close();
+    p = await start(); await p.click('#u2forget'); await p.waitForTimeout(300); await p.close(); p = await start(); await p.waitForTimeout(300); ok('and put away it is gone', await p.evaluate(() => document.getElementById('helloResume').hidden), 'offered again'); await c.close();
+  };
   const unsaved = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg')); await u.quiet();
     await p.click('#u2export'); await p.click('#u2full'); await p.waitForSelector('#u2share'); await p.click('.u2x'); await p.waitForTimeout(260);
@@ -68,7 +80,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await resume();
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

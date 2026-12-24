@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.20**: **Riprendi da dove eri**, sul telefono.
+  - Se iOS chiude la pagina (memoria finita, o l'app lasciata in secondo piano) la foto e le modifiche non si perdono più: alla riapertura trovi «Riprendi», con la
+    foto com'era, la pellicola, lo scanner e tutto l'Annulla. La ✕ la mette via.
+  - Si tiene solo l'ultima foto, nella memoria del browser: non esce dal telefono. Non si riapre da sola, così una foto troppo pesante non richiude la pagina a ogni avvio.
 - **v6.19**: **La temperatura dice la luce vera della foto.**
   - Con un raw la pellicola riceveva già la luce misurata allo scatto, ma il cursore Luce scriveva sempre 5500 K. Ora mostra quella della foto, e da lì ti sposti.
   - I JPEG non portano la misura: per loro resta 5500 K. I colori delle foto non cambiano.

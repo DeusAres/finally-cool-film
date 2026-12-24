@@ -54,7 +54,7 @@ DEPLOY = 'origin/claude/spektrafilm-mobile-web-har40e'
 AUTO_RENDER = re.compile(r'^(web/|eval/check/|scripts/eval/(check\.py|render\.cjs)$)')
 ENGINE = re.compile(r'^engine/(Cargo\.(toml|lock)|crates/(?!spektrafilm-eval/).*\.(rs|wgsl|toml))$')
 AUTO_UI = re.compile(r'^((README|CHANGELOG)\.md|VERSION|CLAUDE\.md|eval/.*\.md|scripts/mascot/.*|web/index\.html|'
-                     r'web/lib/(ui2|pill|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android)\.js)$')
+                     r'web/lib/(ui2|pill|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android|resume|catalog)\.js)$')
 AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 
 
@@ -78,8 +78,8 @@ AREAS = {
     'export': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|cropui|tilt|hypertone|filmframe|dust|encoder|library|viewport)\.js|'
                           r'scripts/eval/areas/export\.cjs)$'),
                'the exported file: the same from Ritaglia, untouched by what moves meanwhile, offered as what it is (~1 min)'),
-    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|library|films|presets)\.js|scripts/eval/areas/kept\.cjs)$'),
-             'nothing asked for is lost on a slow network or a slow render: a stock, a preset, a slider, an unsaved file (~20 s)'),
+    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|library|films|presets|resume|catalog)\.js|scripts/eval/areas/kept\.cjs)$'),
+             'nothing asked for is lost on a slow network or a slow render: a stock, a preset, a slider, an unsaved file, the phone's last photo (~35 s)'),
     'memory': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(common|raw|lens-gpu)\.js|scripts/eval/areas/memory\.cjs)$'),
                'opens, turns, sliders, exports destroy no big GPU buffer, and hold only the known ones (~50 s)'),
 }
