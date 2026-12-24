@@ -27,6 +27,7 @@ const DIRECTION = [
   ['vibrance', 60, 'none', 'C', +1],           // Vividezza +
   ['grain', 4, 'none', 'hf', +1],              // Grana +
   ['texture', 0.8, 'none', 'hf', +1],          // Texture +
+  ['clarity', 0.8, 'none', 'spread', +1],      // Chiarezza +: more contrast between areas
   ['sharp', 0.8, 'none', 'hf', +1],            // Nitidezza +
   ['vignette', 1, 'none', 'corner', -1],       // Vignettatura: darker corners
   ['halation', 3, 'none', 'a', +1],            // Halation: red glow around the lights

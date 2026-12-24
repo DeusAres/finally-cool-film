@@ -56,16 +56,22 @@ const NR_KEEP = [3, 6];
 // Texture = micro-contrast: scale (µm), range k (per stop²), midtone width (stops), strength at ±1.
 const MICRO_UM = 60, MICRO_K = 0.4, MICRO_MID_STOPS = 2.5, MICRO_MAX = 0.8;
 // Chiarezza (v3.26, bipolar, replaces the old Orton glow): local midtone contrast (Lightroom-like Clarity) at CLAR_UM, edge-aware
-// (range k per stop²: taps ~1 stop away barely count, no halos), strength at +1 / -1, cap (EV), midtone width (stops). In scene light
+// (range k per stop²: taps ~1 stop away barely count, no halos), strength at +1 / -1, cap (EV), midtone width (stops). It works on areas of
+// MICRO_UM, not on pixels: up to 6.21 it lifted the finest detail (60 um bars x1.82 at +1) more than Texture itself (x1.73) and the source's
+// noise x2.1 (a chart of bars and noisy flats). In scene light
 // before the film, so the film's own curve rolls the result off. Below 0 it flattens the local tones towards their base (softer,
 // no veil, no blur of the edges).
 const CLAR_UM = 500, CLAR_K = 1.0, CLAR_UP = 1.0, CLAR_DOWN = 0.6, CLAR_CAP = 0.7, CLAR_MID_STOPS = 3.5;
-// Nitidezza (v3.30, one slider, -1..+1): edge acutance in scene light BEFORE the film, so the film's grain (added in the negative,
+// Nitidezza (v3.30, one slider, -1..+1; 6.22: above 0 the slider is the share of the full sharpening: as its gain, the clamp had it at its
+// full effect from 0.5 on, 60 um bars x1.32 at 0.5 and at 1): edge acutance in scene light BEFORE the film, so the film's grain (added in the negative,
 // later) is never sharpened. Base = Gaussian-like 17 taps at SHARP_UM (1 + 2 rings), detail d = log luma - base.
-//  > 0: d x SHARP_MAX x slider, gated by a sensor-noise threshold (SHARP_T0 log2 at the preview pitch, x2 per 2 stops below mid
+//  > 0: d x SHARP_MAX, gated by a sensor-noise threshold (SHARP_T0 log2 at the preview pitch, x2 per 2 stops below mid
 //       grey up to x4, x the pixel pitch vs preview: finer export pixels are noisier), result clamped to the local min / max (+-SHARP_TOL):
 //       sharper edges, no halo, flat noisy areas untouched. No Amount / Radius / Detail / Masking to set.
 //  < 0: towards the base (soft lens), d x SHARP_SOFT x slider, no gate.
+// A noisy photo (grit.js: measured on it) raises that threshold, and Texture's too: detail within GRIT_SIGMAS of the noise is not lifted (6.22). Before,
+// flat areas of the noisy ORF P6090399 took both sliders harder than its detail: Texture x1.70 against x1.26, Nitidezza x1.53 against x1.37.
+const GRIT_SIGMAS = 2;
 const SHARP_UM = 25, SHARP_MAX = 2.2, SHARP_SOFT = 0.8, SHARP_T0 = 0.03, SHARP_TOL = 0.04, SHARP_KPX_REF = PREVIEW_KPX;
 // Vividezza (manual only: the slider is the only input, 0..100 -> p.vib.x 0..1; 0 skips the stage, bit-identical to the app without
 // it). A vibrance on the scene light BEFORE the film, after the colour matrix and before the scene's light (l0..l2, so it acts
@@ -155,10 +161,10 @@ struct P {
   dR: f32, dB: f32, blur: f32, depth: f32,
   scale: f32, expo: f32, regionW: f32, regionH: f32,   // lens gain; scene exposure gain (Esposizione, Interno, DNG baseline)
   m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, // frame primaries → engine input primaries, rows (xyz)
-  fx: vec4<f32>,                               // micro-contrast radius (px), Texture strength, Nitidezza gain, frame px per µm
+  fx: vec4<f32>,                               // micro-contrast radius (px), Texture strength, Nitidezza, frame px per µm
   l0: vec4<f32>, l1: vec4<f32>, l2: vec4<f32>, // the scene's light, rows (xyz; engine input space: the raw's as-shot light x Temperatura); l0.w: Chiarezza contrast
   luma: vec4<f32>,                             // luma weights of the frame's primaries; w = 1: JPEG, apply the display→scene inverse
-  vib: vec4<f32>,                              // x: Vividezza 0..1 (0: stage skipped), y = 1: engine input in sRGB primaries (else Rec.2020)
+  vib: vec4<f32>,                              // x: Vividezza 0..1 (0: stage skipped), y = 1: engine input in sRGB primaries (else Rec.2020), z: the source's noise (grit.js) at this pitch
   tilt: vec4<f32>,                             // Raddrizza (tilt.js): x = k cos, y = k sin, z = 1 on (0: no turn)
   xf: vec4<f32>,                               // Ritaglia (tilt.js): xy = the crop's offset in the turned frame, zw = the source frame size (px)
   nr: vec4<f32>,                               // the frame's sensor noise floor at this pitch, sigma of: x luminance, yzw R G B (0: unknown, JPEG)
@@ -209,6 +215,23 @@ fn box4(q: vec2<f32>, o: f32) -> vec3<f32> {   // four diagonal bilinear taps at
   return 0.25 * (at(q + vec2<f32>(o, o)).rgb + at(q + vec2<f32>(-o, o)).rgb
                + at(q + vec2<f32>(o, -o)).rgb + at(q + vec2<f32>(-o, -o)).rgb);
 }
+// The area's log luminance around pos as seen from the level l0: 3 rings x 8 taps, staggered, out to 1.8 R, each prefiltered (no aliasing
+// at 48 MP); edge-aware, k per stop² (taps past an edge barely count: no halos). Texture's and Chiarezza's base.
+fn areaMean(pos: vec2<f32>, l0: f32, R: f32, k: f32) -> f32 {
+  let o = max(0.35 * R, 0.5);
+  var sw = 1.0; var sl = l0;
+  for (var t = 0; t < 24; t++) {
+    let ring = t / 8;
+    let ang = f32(t) * 0.7853982 + f32(ring) * 0.2617994;
+    let lq = log2(max(dot(box4(pos + vec2<f32>(cos(ang), sin(ang)) * (0.5 + 0.65 * f32(ring)) * R, o), p.luma.xyz), 1e-5));
+    let d = lq - l0;
+    let w = exp(-d * d * k);
+    sw += w; sl += w * lq;
+  }
+  return sl / sw;
+}
+// The source's noise at the log2 level l (grit.js: p.vib.z, at mid grey at this pitch).
+fn gritAt(l: f32) -> f32 { return p.vib.z * clamp(exp2(0.5 * (-2.47 - l)), 0.5, 4.0); }
 fn coverage(u: f32) -> f32 {                   // 0 on the axis, 1 at the farthest corner
   let raw = pow(1.0 + (u * ${VIG_T}) * (u * ${VIG_T}), -2.0);
   let r1 = pow(1.0 + ${VIG_T} * ${VIG_T}, -2.0);
@@ -308,7 +331,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   } else {
     c = clean(pos);
   }
-  // Nitidezza (SHARP_UM): see the constants. p.fx.z = gain (+ SHARP_MAX x slider / - SHARP_SOFT x slider).
+  // Nitidezza (SHARP_UM): see the constants. p.fx.z = the slider (> 0) / - SHARP_SOFT x slider.
   if (p.fx.z != 0.0) {
     let R = max(${wf(SHARP_UM)} * p.fx.w, 0.7);
     let lc = log2(max(dot(at(pos).rgb, p.luma.xyz), 1e-5));
@@ -322,50 +345,29 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let d = lc - (lc + 0.6 * s1 + 0.25 * s2) / (1.0 + 0.6 * 8.0 + 0.25 * 8.0);
     var dl = p.fx.z * d;
     if (p.fx.z > 0.0) {
-      let thr = ${wf(SHARP_T0)} * clamp(exp2(0.5 * (-2.47 - lc)), 1.0, 4.0) * max(p.fx.w / ${wf(SHARP_KPX_REF)}, 0.5);
+      let thr = max(${wf(GRIT_SIGMAS)} * gritAt(lc), ${wf(SHARP_T0)} * clamp(exp2(0.5 * (-2.47 - lc)), 1.0, 4.0) * max(p.fx.w / ${wf(SHARP_KPX_REF)}, 0.5));
       let gate = smoothstep(thr, 3.0 * thr, abs(d));
-      dl = clamp(lc + dl * gate, lo - ${wf(SHARP_TOL)}, hi + ${wf(SHARP_TOL)}) - lc;
+      dl = p.fx.z * (clamp(lc + ${wf(SHARP_MAX)} * d * gate, lo - ${wf(SHARP_TOL)}, hi + ${wf(SHARP_TOL)}) - lc);
     }
     c *= exp2(dl);
   }
   // Texture = micro-contrast (MICRO_UM): local contrast in log luminance at the
   // scale of film adjacency (developer / DIR inhibitor diffusion at edges).
-  // Edge-aware (taps over ~1 stop away barely count: no halos), midtone-weighted,
-  // prefiltered taps (no aliasing at 48 MP). Bipolar: < 0 flattens micro-tones.
+  // Midtone-weighted. Bipolar: < 0 flattens micro-tones.
   if (p.fx.y != 0.0) {
     let l0 = log2(max(dot(c, p.luma.xyz), 1e-5));
-    let o = max(0.35 * p.fx.x, 0.5);
-    var sw = 1.0; var sl = l0;
-    for (var t = 0; t < 24; t++) {                // 3 rings × 8, staggered
-      let ring = t / 8;
-      let ang = f32(t) * 0.7853982 + f32(ring) * 0.2617994;
-      let q = pos + vec2<f32>(cos(ang), sin(ang)) * (0.5 + 0.65 * f32(ring)) * p.fx.x;
-      let lq = log2(max(dot(box4(q, o), p.luma.xyz), 1e-5));
-      let d = lq - l0;
-      let w = exp(-d * d * ${wf(MICRO_K)});
-      sw += w; sl += w * lq;
-    }
     let mid = exp(-pow((l0 + 2.47) / ${wf(MICRO_MID_STOPS)}, 2.0));   // midtones (log2 0.18 = -2.47)
-    c *= exp2(clamp((l0 - sl / sw) * p.fx.y * mid, -0.4, 0.4));
+    var d = l0 - areaMean(pos, l0, p.fx.x, ${wf(MICRO_K)});
+    if (p.fx.y > 0.0) { let n = max(${wf(GRIT_SIGMAS)} * gritAt(l0), 1e-7); d *= smoothstep(n, 3.0 * n, abs(d) + 1e-6); }   // the noise is not texture
+    c *= exp2(clamp(d * p.fx.y * mid, -0.4, 0.4));
   }
-  // Chiarezza = local midtone contrast (CLAR_UM): log luminance pushed away from (> 0) or towards (< 0) an edge-aware local base,
-  // midtone-weighted, capped. > 0 only expands (slope >= 1 in the pixel's own level); < 0 keeps slope >= 1 - CLAR_DOWN > 0.
+  // Chiarezza = local midtone contrast (CLAR_UM): the small area's log luminance (la: what Texture calls the base) pushed away from (> 0) or
+  // towards (< 0) the wider one's, midtone-weighted, capped; the detail within the small area rides along as it is.
   if (p.l0.w != 0.0) {
     let l0 = log2(max(dot(c, p.luma.xyz), 1e-5));
-    let R = ${wf(CLAR_UM)} * p.fx.w;
-    let o = max(0.35 * R, 0.5);
-    var sw = 1.0; var sl = l0;
-    for (var t = 0; t < 24; t++) {                // 3 rings × 8, staggered
-      let ring = t / 8;
-      let ang = f32(t) * 0.7853982 + f32(ring) * 0.2617994;
-      let q = pos + vec2<f32>(cos(ang), sin(ang)) * (0.5 + 0.65 * f32(ring)) * R;
-      let lq = log2(max(dot(box4(q, o), p.luma.xyz), 1e-5));
-      let d = lq - l0;
-      let w = exp(-d * d * ${wf(CLAR_K)});
-      sw += w; sl += w * lq;
-    }
-    let mid = exp(-pow((l0 + 2.47) / ${wf(CLAR_MID_STOPS)}, 2.0));
-    c *= exp2(clamp((l0 - sl / sw) * p.l0.w * mid, -${wf(CLAR_CAP)}, ${wf(CLAR_CAP)}));
+    let la = areaMean(pos, l0, p.fx.x, ${wf(CLAR_K)});
+    let mid = exp(-pow((la + 2.47) / ${wf(CLAR_MID_STOPS)}, 2.0));
+    c *= exp2(clamp((la - areaMean(pos, la, ${wf(CLAR_UM)} * p.fx.w, ${wf(CLAR_K)})) * p.l0.w * mid, -${wf(CLAR_CAP)}, ${wf(CLAR_CAP)}));
   }
   // JPEG: display → scene (color.js), a common gain on max(R,G,B). A raw frame is scene-linear already.
   if (p.luma.w > 0.5) { c *= displayGain(max(c.r, max(c.g, c.b))); }
@@ -429,10 +431,10 @@ function sourceWindow(W, H, tilt, { ox, oy }, x0, y0, w, h, span, reach) {
  * `expo`: scene exposure gain; `light`: the scene's light, a 3x3 in the engine input space (rows); `vibrance`: Vividezza 0..1;
  * `tilt`: Raddrizza angle in degrees (tilt.js; 0: no transform); `crop`: Ritaglia (tilt.js; FULL: the whole frame). W×H is the
  * source frame, the region and the lens are in the output frame (the crop). `held`: the size of the frame the engine
- * holds, when W×H reads it as a smaller one (the reduced preview). `tile`: null when the texture holds the whole frame (the
+ * holds, when W×H reads it as a smaller one (the reduced preview). `grit`: grit.js's noise, at the pitch of W×H. `tile`: null when the texture holds the whole frame (the
  * preview), or { span, lift } for a tile of the full-resolution one (sourceWindow, tapReach): the window it needs is at WINDOW_AT.
  */
-export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, light = IDENTITY, sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0], held = { w: W, h: H }, tile = null) {
+export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, light = IDENTITY, sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0], held = { w: W, h: H }, tile = null, grit = 0) {
   // W×H: the source frame; the output frame (lens, region, µm scale) is its crop (tilt.js)
   const { ox, oy, w: OW, h: OH } = cropPx(W, H, crop);
   const kpx = Math.max(OW, OH) / FRAME_UM;   // frame px per µm
@@ -444,10 +446,10 @@ export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clari
     geo.dR, geo.dB, geo.blur, geo.depth,
     scale, expo, w, h,
     ...M[0], 0, ...M[1], 0, ...M[2], 0,
-    MICRO_UM * kpx, texture * MICRO_MAX, sharp * (sharp > 0 ? SHARP_MAX : SHARP_SOFT), kpx,
+    MICRO_UM * kpx, texture * MICRO_MAX, sharp * (sharp > 0 ? 1 : SHARP_SOFT), kpx,
     ...light[0], clarity * (clarity > 0 ? CLAR_UP : CLAR_DOWN), ...light[1], 0, ...light[2], 0,
     ...LUMA[space], space === 'rec2020' ? 0 : 1,
-    Math.max(0, Math.min(1, vibrance)), space === 'srgb' ? 1 : 0, 0, 0,
+    Math.max(0, Math.min(1, vibrance)), space === 'srgb' ? 1 : 0, grit, 0,
     ...(ab ? [ab[0], ab[1], 1, 0] : [0, 0, 0, 0]),
     ox, oy, W, H,
     ...noise,

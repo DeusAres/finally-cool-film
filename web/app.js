@@ -28,6 +28,7 @@ import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initLibrary } from './lib/library.js';
 import { initResume } from './lib/resume.js';
+import { gritOf } from './lib/grit.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
 import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmScatter, filmOf, profileOf, stockParams } from './lib/films.js';
 import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, LENS_BLUR_UM, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
@@ -253,6 +254,12 @@ function noiseAt(pv, longSide) {
   return nz ? nz.map((v) => v * longSide / Math.max(pv.w, pv.h)) : [0, 0, 0, 0];
 }
 
+/** The photo's own noise (grit.js, of its preview `pv`) for `frame`: with the pitch, as noiseAt. */
+function frameGrit(frame, pv) {
+  pv.grit ??= gritOf(pv);
+  return pv.grit * Math.max(frame.w, frame.h) / Math.max(pv.w, pv.h);
+}
+
 /** 8-bit render of the shot `s`: a region (x0, y0, w, h: in the output frame, outFrame) of `frame` into `target` (RGBA, w×h×4 bytes). */
 async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(frame, x0, y0, w, h, s) : null) {
   const { u, crop: c } = s, lens = lensOf(u), expo = sceneGain(s), o = outFrame(frame.w, frame.h, c), at0 = DISPLAY_GAIN_LUT.length;
@@ -290,7 +297,7 @@ async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(f
 function gpuInput(frame, x0, y0, w, h, s) {
   const { u, crop, photo } = s, space = frame.raw ? 'rec2020' : frame.p3 ? 'p3' : 'srgb', light = lightOf(s, space === 'srgb' ? 'srgb' : 'rec2020');
   const ip = inputPass(s), tile = frame.slot === FULL_SLOT ? { span: EXPORT_TILE + 2 * EXPORT_PAD, lift: ip.lift ?? 0 } : null;
-  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(s), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, crop, frameNoise(frame, photo.preview), tile ? frame : photo.preview, tile) };
+  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(s), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, crop, frameNoise(frame, photo.preview), tile ? frame : photo.preview, tile, frameGrit(frame, photo.preview)) };
 }
 /** A fresh copy of the photo's scene-linear thumb at `longSide`: the raw's own (decoded with it, raw.js previewThumb) under its
  * light (what the film is exposed to, so what the meter, the lab's AutoSetup and Hyper Tone read), or the JPEG preview's. */

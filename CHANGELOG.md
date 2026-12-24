@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.22**: **Texture, Chiarezza e Nitidezza: ognuna il suo lavoro, senza gonfiare il rumore.**
+  - Chiarezza partiva dal singolo pixel: a +100 alzava il dettaglio più fine (×1,82) più di Texture (×1,73) e il rumore ×2,1. Ora lavora sulle zone (da ~0,2 a 4 mm del
+    fotogramma, ×1,3-1,9 come prima) e lascia il dettaglio dov'è (×1,00): cieli e muri puliti. A −100 ammorbidisce i toni senza cancellare foglie e pelo.
+  - Nitidezza era già al massimo a 50: ora cresce lungo tutto il cursore. A 100 è quella di prima, a 50 la metà.
+  - Texture e Nitidezza conoscono il rumore della foto (`web/lib/grit.js`: misurato sulle sue zone più lisce, anche per JPEG, ORF e NEF) e lo lasciano stare. ORF rumoroso a
+    +100, zone lisce: Nitidezza ×1,53 -> ×1,14, Texture ×1,70 -> ×1,41 (è asfalto: un po' è vera texture); dettaglio ×1,37 -> ×1,25 e ×1,26 -> ×1,24. Foto pulite: come prima.
 - **v6.21**: **Effetti: nessun comando morto, doppio o invisibile.**
   - Il cursore Falloff non faceva niente con Vignettatura e Aberrazione spente: ora è il tasto al centro di Vignettatura (Morbida, Media, Netta), spento finché
     non c'è vignettatura. Foto e preset salvati con un valore intermedio lo tengono. Azzera rimette a posto tutti e due.
