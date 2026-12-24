@@ -4,6 +4,7 @@
 // a stretched square). ⟲ mirrors the asymmetric ones (spiral: 4 ways, triangles: 2). The choice is a viewing aid, not part
 // of the edit (no undo step, not exported); it is remembered on this device (store fcf_grid / fcf_grid_turn).
 import { store } from './util.js';
+import { reduced } from './motion.js';
 
 const PHI = (1 + Math.sqrt(5)) / 2;
 const SPIRAL_STEPS = 9;   // spiral quarter turns: the 9th piece is ~1/76 of the box (0.618^9), under a few px on a phone
@@ -110,7 +111,7 @@ export function initGridUI(onChange) {
     const b = Object.assign(document.createElement('button'), { type: 'button' });
     b.setAttribute('role', 'radio'); b.dataset.grid = g.id;
     b.innerHTML = `<svg viewBox="0 0 ${THUMB_W} ${THUMB_H}" width="${THUMB_W}" height="${THUMB_H}"></svg>${g.name}`;
-    b.addEventListener('click', () => { if (id !== g.id) { id = g.id; turn = 0; } show(); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); });
+    b.addEventListener('click', () => { if (id !== g.id) { id = g.id; turn = 0; } show(); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); });
     $('gridFormats').append(b);
   }
   $('gridTurn').addEventListener('click', () => { turn = (turn + 1) % (byId(id).turns ?? 1); show(); });

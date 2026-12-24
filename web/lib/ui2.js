@@ -19,6 +19,7 @@ import { loadPresets, savePreset, deletePreset, freeName, putBack } from './pres
 import { TOUCH_SLOP_PX } from './viewport.js';
 import { allDone, dropDone } from './catalog.js';
 import { zipWriter } from './zip.js';
+import { MOTION_CSS, enter, leave, swap, reflow, pullDown, glow, reduced } from './motion.js';
 import { FILMS, FILM_DEFAULT, GRAIN_STEPS, filmCard } from './films.js';
 
 const $ = (id) => document.getElementById(id);
@@ -113,12 +114,11 @@ const ICON = { stock: 'film', scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'd
 const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
-// Motion: a group / tool change slides the content the way the selection moved (FLOW +1, user: from a tab on the left to one
-// on the right the content goes left -> right, "si vede che si sposta"; -1 would be the carousel convention), by a share of
-// the panel's width (groups SLIDE_W, a tool's title + slider TOOL_W) with a blur (BLUR_PX, half for a tool), eased out;
-// "Riduci movimento" keeps only the fade. Choices.
-const FLOW = 1, SLIDE_W = 0.35, TOOL_W = 0.25, BLUR_PX = 6, SLIDE_MS = 260, TOOL_MS = 200;
-const EASE = 'cubic-bezier(.2,.8,.2,1)';
+// Motion: a group / tool change slides the content the way the selection moved (user: from a tab on the left to one
+// on the right the content goes left -> right, "si vede che si sposta"; the other way would be the carousel convention), by a share of
+// the panel's width (groups SLIDE_W, a tool's title + slider TOOL_W): choices; the rest is motion.js's. The 6 px blur it had until 6.29 is
+// gone: a filter over the see-through panel is drawn again every frame, and under a fifth of a second nobody sees it.
+const SLIDE_W = 0.35, TOOL_W = 0.25;
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
 // (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (the tilt dial's 10 px per tick);
 // swatches; the app reads #borderPct / #borderColor (app.js). The Cornice (filmframe.js) sits next to it: #frame.
@@ -188,8 +188,8 @@ export function initUI2(api) {
     document.documentElement.style.height = document.body.style.height = `${innerWidth < innerHeight ? screen.height : screen.width}px`;
   };
   fitScreen(); addEventListener('resize', fitScreen);
-  document.head.insertAdjacentHTML('beforeend', `<style>${CSS}${PILL_CSS}</style>`);
-  const controls = $('controls'), reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  document.head.insertAdjacentHTML('beforeend', `<style>${MOTION_CSS}${CSS}${PILL_CSS}</style>`);
+  const controls = $('controls');
   let open = null;  // the sheet on screen (sheet, close)
   let job = null;   // the export running, or just done and still to be saved (see the export sheet)
   // header: open / menu, undo, redo, Esporta
@@ -231,7 +231,7 @@ export function initUI2(api) {
     document.body.classList.toggle('u2empty', on);
     if (!was || on) return;
     coverSync(); $('fit').click();   // the photo was fitted to a stage without the panel
-    if (!DESK.matches && !SIDE.matches && !reduce.matches) u2.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: SLIDE_MS, easing: EASE });
+    if (!DESK.matches && !SIDE.matches) enter(u2, { from: 'bottom' });
   };
   new MutationObserver(syncEmpty).observe(tools, { attributes: true, attributeFilter: ['hidden'] });
   const syncExport = () => { $('u2export').disabled = $('export').disabled && !job?.running; };
@@ -259,8 +259,8 @@ export function initUI2(api) {
   $('stage').insertAdjacentHTML('beforeend', `<button class="overlay u2float" id="u2hist" aria-label="Mostra l'istogramma">${svg('histo')}</button>`);
   const histogram = (on) => { document.body.classList.toggle('u2nohist', !on); store.set('fcf_histo', on ? null : '0'); };
   histogram(store.get('fcf_histo') !== '0');
-  $('histo').onclick = () => { if (!DESK.matches) { histogram(false); haptic(); } };
-  $('u2hist').onclick = () => { histogram(true); haptic(); };
+  $('histo').onclick = () => { if (!DESK.matches) { histogram(false); enter($('u2hist'), { from: 'scale' }); haptic(); } };
+  $('u2hist').onclick = () => { histogram(true); enter($('histo'), { from: 'scale' }); haptic(); };
   $('fit').append($('zoomLabel'));
   const cmp = $('compare'), hold = (on) => cmp.dispatchEvent(new PointerEvent(on ? 'pointerdown' : 'pointerup'));   // A/B's own press (app.js)
   cmp.title = 'Originale: tieni premuto (tasto O)';
@@ -524,19 +524,11 @@ export function initUI2(api) {
     else wireTool(g, pg);
   }
   // `old` out and `nu` in, sliding `dir` (+1: the selection moved right) by `w` of the panel's width
-  function slide(old, nu, dir, w, blur, ms) {
-    const dx = reduce.matches ? 0 : FLOW * dir * w * slot.clientWidth, b = reduce.matches ? 0 : blur;
-    const opt = { duration: reduce.matches ? 120 : ms, easing: EASE, fill: 'forwards' };
-    // `old` leaves from where it is: a tap mid-slide takes the one still coming in out from its current offset, blur
-    // and opacity, without a jump back to the start (at rest these are none / none / 1, as before)
-    const { transform, filter, opacity } = getComputedStyle(old);
-    old.animate([{ transform, filter, opacity }, { transform: `translateX(${dx}px)`, filter: `blur(${b}px)`, opacity: 0 }], opt);
-    return nu.animate([{ transform: `translateX(${-dx}px)`, filter: `blur(${b}px)`, opacity: 0 }, { transform: 'none', filter: 'none', opacity: 1 }], opt);
-  }
+  const slide = (old, nu, dir, w) => swap(old, nu, dir, { by: w * slot.clientWidth }).then(() => old.remove());
   // within a group: the title and slider slide, the strip keeps its place and scroll
   function swapTool(pg, g, dir) {
     pg.querySelectorAll('.u2t').forEach((b) => { const on = b.dataset.t === sel[g]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    pg.querySelector(`.u2t[data-t="${sel[g]}"]`)?.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
+    pg.querySelector(`.u2t[data-t="${sel[g]}"]`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
     pg.querySelectorAll('.u2tool.u2out').forEach((n) => n.remove());   // a tap mid-slide: see draw
     const old = pg.querySelector('.u2tool'), tmp = document.createElement('div');
     tmp.innerHTML = g === 'transform' ? '<div class="u2tool u2tr"></div>' : sliderPane(sel[g]);
@@ -544,7 +536,7 @@ export function initUI2(api) {
     old.after(nu); old.classList.add('u2out');
     if (g === 'transform') { parkAll(); nu.append(trBlocks[sel.transform] || trBlocks.tilt); syncCrop(); }
     else wireTool(g, pg);
-    slide(old, nu, dir, TOOL_W, BLUR_PX / 2, TOOL_MS).onfinish = () => old.remove();
+    slide(old, nu, dir, TOOL_W);
   }
   function wireTool(g, pg) {
     wireOne(pg.querySelector('.u2tool:not(.u2out)'), sel[g], pg.querySelector(`.u2t[data-t="${sel[g]}"]`));
@@ -554,26 +546,20 @@ export function initUI2(api) {
   function wireFilms(t, chip) {
     const films = t.querySelector('.u2films'), rolls = [...films.querySelectorAll('.u2film')], sel = $('stock');
     const jumps = [...t.querySelectorAll('.u2jump button')], setOf = (k) => films.querySelector(`.u2fset[data-kind="${k}"]`);
-    const behavior = () => (reduce.matches ? 'auto' : 'smooth');
     let on = null;
     const mark = () => {
-      const was = on;
       on = rolls.find((b) => b.dataset.film === sel.value);
       for (const b of rolls) { b.setAttribute('aria-checked', String(b === on)); b.tabIndex = b === on ? 0 : -1; }
       if (chip) chip.querySelector('.v').textContent = filmName();
-      return was;
     };
-    // the chosen roll to the middle, where it will be once `was` has taken its film back and `on` pulled its own out
-    const center = (was, anim = true) => {
-      const open = was ? was.offsetWidth - on.offsetWidth : 0, before = was && rolls.indexOf(was) < rolls.indexOf(on);
-      films.scrollTo({ left: on.offsetLeft - (before ? open : 0) - (films.clientWidth - on.offsetWidth - open) / 2, behavior: anim ? behavior() : 'auto' });
-    };
-    films.ontransitionend = (e) => { if (e.target.closest('.u2film') === on) center(null); };   // a tap while the films still moved: put right
+    // the chosen roll in the middle, its film out: laid out so at once, and the rolls go there from where they were (until 6.29 the film's
+    // width was animated, the whole shelf laid out again at every frame)
+    const center = () => { mark(); films.scrollLeft = on.offsetLeft - (films.clientWidth - on.offsetWidth) / 2; };
     const choose = (b) => {
       if (b === on) return;
       sel.value = b.dataset.film; sel.dispatchEvent(new Event('change')); haptic();
       if (!tools.hidden) pill.developing();
-      center(mark());
+      reflow([...rolls, ...films.querySelectorAll('.u2fcap')], films, center);
     };
     rolls.forEach((b) => b.onclick = () => choose(b));
     // a radio group's keys: the arrows choose the next one round, Home / End the ends; not the Libreria's too (its arrows change photo)
@@ -590,8 +576,8 @@ export function initUI2(api) {
       jumps.forEach((b) => b.classList.toggle('on', (b.dataset.kind === 'bw') === bw));
     };
     films.onscroll = syncJump;
-    jumps.forEach((b) => b.onclick = () => { films.scrollTo({ left: b.dataset.kind === 'bw' ? setOf('bw').offsetLeft : 0, behavior: behavior() }); haptic(); });
-    mark(); center(null, false); syncJump();
+    jumps.forEach((b) => b.onclick = () => { films.scrollTo({ left: b.dataset.kind === 'bw' ? setOf('bw').offsetLeft : 0, behavior: reduced() ? 'auto' : 'smooth' }); haptic(); });
+    center(); syncJump();
   }
   // one tool's pane `t` (its title, value, reset, slider; or the scanner's segments); `chip`: its strip button, if any
   function wireOne(t, id, chip) {
@@ -657,14 +643,14 @@ export function initUI2(api) {
   }
 
   // draw the current group; `dir` -1 / +1 slides that way, 0 fades
-  let busy = null;
-  function draw(anim = true, dir = 0, ms = SLIDE_MS) {
+  function draw(anim = true, dir = 0) {
     const html = body(group), typed = slot.querySelector('.u2pname')?.value;
     if (!anim) {
-      const y = slot.lastElementChild?.scrollTop || 0;   // the live page is the last (a leaving one may precede it)
-      slot.innerHTML = `<div class="u2page">${html}</div>`; slot.firstElementChild.scrollTop = y;
+      // the live page is the last (a leaving one may precede it); the same element, so that one still sliding in goes on
+      const page = slot.lastElementChild ?? slot.appendChild(Object.assign(document.createElement('div'), { className: 'u2page' })), y = page.scrollTop;
+      page.innerHTML = html; page.scrollTop = y;
       if (typed && group === 'presets') slot.querySelector('.u2pname').value = typed;   // Auto or an undo landing while a name is typed
-      wire(group, slot.firstElementChild); syncNav(); return;
+      wire(group, page); syncNav(); return;
     }
     // a tap while a slide runs: the page still leaving goes now, and the one still coming in is the one to slide out.
     // Before, `old` was the first child, i.e. the leaving page, and the incoming one stayed for good: fast taps stacked
@@ -675,10 +661,7 @@ export function initUI2(api) {
     slot.append(nu); wire(group, nu); syncNav();
     if (!old) return;
     old.classList.add('u2out');
-    const an = slide(old, nu, dir, SLIDE_W, BLUR_PX, ms);
-    clearTimeout(busy);
-    an.onfinish = () => { old.remove(); nu.style.filter = ''; };
-    busy = setTimeout(() => old.isConnected && old.remove(), ms + 60);
+    slide(old, nu, dir, SLIDE_W);
   }
   function syncNav() { document.querySelectorAll('.u2nav button').forEach((b) => { const on = b.dataset.g === group; b.classList.toggle('on', on); b.setAttribute('aria-current', on); }); }
   document.querySelectorAll('.u2nav button').forEach((b) => b.onclick = () => {
@@ -823,13 +806,19 @@ export function initUI2(api) {
   function syncJob() {
     const s = exportSheet();
     if (!s) return;
+    // progress, its end, Salva: the sheet grows upwards, seen to; a tick of the bar moves nothing
+    const shape = [!!job, job?.running, !!job?.files, job?.sent, ready(job)].join();
+    if (s.dataset.shape === shape || s.dataset.shape === undefined || DESK.matches) fillJob(s); else reflow([s.querySelector('.u2sheet')], s, () => fillJob(s));
+    s.dataset.shape = shape;
+  }
+  function fillJob(s) {
     const q = (id) => s.querySelector(id), on = !!job?.running, now = ready(job);
     for (const b of s.querySelectorAll('.u2go:not(#u2stop), #u2qr')) b.disabled = on;
     q('#u2prog').hidden = !job || (!!job.files && !now);
     q('#u2st').textContent = job?.text ?? '';
     q('.u2bar').hidden = !on && !job?.sent;   // the bar is progress, not a result (4.52)
     q('.u2bar').setAttribute('aria-valuenow', job?.pct ?? 0);
-    q('#u2bar').style.width = `${Math.max(3, job?.pct ?? 0)}%`;
+    q('#u2bar').style.scale = `${Math.max(3, job?.pct ?? 0) / 100} 1`;
     q('#u2later').hidden = !on; q('#u2later').textContent = job?.many ? 'Lascia aperta questa pagina finché non ho finito.' : 'Puoi chiudere questa finestra: l\'esportazione continua.';
     q('#u2stop').hidden = !on || !job.many; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!job.many);
     q('#u2share')?.remove();   // a new export replaces the file a previous one offered
@@ -970,11 +959,16 @@ export function initUI2(api) {
     });
   }
 
+  const CARD_PX = 16;   // the desktop's card comes up by this much (a choice)
   // --- a bottom sheet over a scrim: Escape, a tap outside, the cross or a pull down on its head close it; the focus goes in and back
-  function close() {
+  function close({ pulled = false } = {}) {
     if (!open || (job?.running && job.many)) return;   // a roll's sheet stays to its end
     const o = open; open = null;
-    o.classList.remove('in'); setTimeout(() => o.remove(), 220);
+    o.classList.add('m-out');   // the app under it takes the next tap already
+    if (!pulled) {   // else it is leaving already, with the finger's speed (motion.js pullDown)
+      leave(o.firstElementChild);
+      leave(o.lastElementChild, DESK.matches ? {} : { to: 'bottom' }).then((gone) => { if (gone) o.remove(); });
+    }
     o.back?.focus?.({ preventScroll: true });
     if (o.dataset.sheet === EXPORT && !job?.running && !job?.files) { job = job?.prev ?? null; if (job) tellReady(job); }   // an error, seen: the next Esporta starts clean
     if (job?.running) pill.sync();   // the export goes on: the pill takes over its progress
@@ -982,13 +976,15 @@ export function initUI2(api) {
   function sheet(title, html, init) {
     const back = open ? open.back : document.activeElement?.closest?.('button') ?? null;   // a tap's focus lands on the button's tick switch (tapTicks)
     close();
-    const el = document.createElement('div');
+    const last = document.querySelector('.u2modal.m-out'), el = document.createElement('div');
     el.className = 'u2modal'; el.dataset.sheet = title; el.back = back;
     el.innerHTML = `<div class="u2scrim" data-close></div><div class="u2sheet" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
       <div class="u2grab"><div class="u2hdl"></div><h2>${title}<button class="u2x" data-close aria-label="Chiudi">${svg('close')}</button></h2></div>${html}</div>`;
     document.body.append(el); open = el;
-    el.querySelectorAll('[data-close]').forEach((x) => x.onclick = close);
-    pullDown(el.querySelector('.u2sheet'), el.querySelector('.u2grab'));
+    el.querySelectorAll('[data-close]').forEach((x) => x.onclick = () => close());
+    const veil = el.firstElementChild, sh = el.lastElementChild;
+    pullDown(sh, el.querySelector('.u2grab'), { veil, onClose: () => close({ pulled: true }), gone: () => el.remove(),
+      when: (e) => !DESK.matches && !e.target.closest('button') && !(job?.running && job.many) });
     el.onkeydown = (e) => {   // Tab stays inside
       if (e.key !== 'Tab') return;
       const f = [...el.querySelectorAll('button:not(:disabled), a, input:not(:disabled):not(.u2hx)')].filter((x) => x.getClientRects().length), last = f[f.length - 1];
@@ -996,7 +992,10 @@ export function initUI2(api) {
     };
     init(el);
     el.querySelector('.u2sheet').focus({ preventScroll: true });
-    requestAnimationFrame(() => el.classList.add('in'));
+    // one sheet after another, or the same one closed and opened again: from where the last one is
+    enter(veil, { after: last?.firstElementChild });
+    enter(sh, { ...(DESK.matches ? { from: 'bottom', by: CARD_PX } : { from: 'bottom' }), after: last?.lastElementChild });
+    last?.remove();
   }
   /** The sheet follows a finger that pulls its head down, and closes past PULL_PX (a choice: a clear pull, not a slip). */
   function pullDown(sh, head) {
@@ -1040,12 +1039,13 @@ export function initUI2(api) {
       if (group === 'transform') parkAll();
       group = g; sel[g] = id; api.openTab('film'); syncCrop(); draw(true, dir);
     } else if (sel[g] !== id) {
-      sel[g] = id; draw(false);
+      const ids = toolsOf(g), dir = Math.sign(ids.indexOf(id) - ids.indexOf(sel[g]));
+      sel[g] = id; if (DESK.matches) draw(false); else swapTool(slot.lastElementChild, g, dir);
     }
     if (DESK.matches) {
       const t = slot.lastElementChild?.querySelector(`.u2tool[data-id="${id}"]`);
-      t?.scrollIntoView({ block: 'nearest', behavior: reduce.matches ? 'auto' : 'smooth' });
-      t?.animate([{ background: '#3a3127' }, { background: 'transparent' }], { duration: 1200, easing: 'ease-out' });
+      t?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+      if (t) glow(t);
     }
     haptic();
   }
@@ -1111,12 +1111,14 @@ body.ui2 #histo { left: auto; right: 8px; }
 #u2 { flex: none; background: var(--card); border-top: 1px solid var(--line); }
 /* phone: over the photo (negative margin: the stage runs on under it), --card at 80 % (72 % until 6.12: over a white sky the amber
    values were 3.4:1 and the grey names 2.1:1; now 4.5:1 and, in --soft, 5.8:1, and the photo still shows through) */
-body.ui2:not(.u2desk) #u2 { position: relative; z-index: 7; margin-top: calc(-1 * var(--u2h, 0px)); background: rgb(23 21 19 / .8); --muted: var(--soft); }
+body.ui2:not(.u2desk) #u2 { position: relative; z-index: 7; margin-top: calc(-1 * var(--u2h, 0px)); background: none; border-top-color: transparent; --muted: var(--soft); }
+/* (its ground a layer of its own: while a slider moves it fades on the compositor, over a photo that is drawn again at every step) */
+body.ui2:not(.u2desk):not(.u2side) #u2::before { content: ""; position: absolute; z-index: -1; inset: -1px 0 0; background: rgb(23 21 19 / .8); border-top: 1px solid var(--line); pointer-events: none; transition: opacity var(--m-quick); }
 body.ui2:not(.u2desk) #tools { bottom: calc(10px + var(--u2h, 0px)); right: 10px; }
 body.ui2:not(.u2desk) #u2mascot { bottom: var(--u2h, 0px); }
 /* the mascot peeks from behind the panel (20 px of its 48 below the edge, its eyes above) and stands up when it has something to say
    or is asked; the padding keeps a finger's reach on the part in sight */
-body.ui2:not(.u2desk) #u2mascot canvas { box-sizing: content-box; padding-top: 18px; transition: transform .2s, clip-path .2s; }
+body.ui2:not(.u2desk) #u2mascot canvas { box-sizing: content-box; padding-top: 18px; transition: transform var(--m-standard) var(--m-in), clip-path var(--m-standard) var(--m-in); }
 body.ui2:not(.u2desk) #u2mascot:not(.alert):has(#u2bubble[hidden]) canvas { transform: translateY(20px); clip-path: inset(0 0 20px); }
 /* over the photo: chips of one kind, dark enough on a white sky; the zoom is written in the chip that undoes it, shown when there is a zoom */
 body.ui2 .chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 15px; background: rgb(23 21 19 / .82); border-color: #ffffff2e; }
@@ -1134,16 +1136,16 @@ body.u2nohist:not(.u2desk):not(.u2empty) #u2hist { display: grid; } body.u2nohis
 /* Trasforma: the whole photo stands above the panel, in all the room there is (a portrait had a third of the width between the chips and the histogram) */
 body.u2trans:not(.u2desk) :is(#compare, #histo, #u2hist, #u2mascot) { display: none !important; }
 /* a slider on the move: its row alone, the photo in full */
-body.ui2:not(.u2desk) #u2 { transition: background .15s, border-color .15s; } #u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: opacity .15s; }
-body.u2drag #u2 { background: transparent !important; border-color: transparent; } body.u2drag #u2 :is(.u2tools, .u2nav, .u2acts > *) { opacity: 0; }
+#u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: opacity var(--m-quick); }
+body.u2drag #u2::before { opacity: 0; } body.u2drag #u2 :is(.u2tools, .u2nav, .u2acts > *) { opacity: 0; }
 body.u2drag .u2row::before { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { body.ui2:not(.u2desk) :is(#u2, #u2mascot canvas), #u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { body.ui2:not(.u2desk) :is(#u2::before, #u2mascot canvas), #u2 :is(.u2tools, .u2nav, .u2acts > *) { transition: none; } }
 /* the welcome (index.html #empty) */
 body.ui2.u2empty:not(.lbon) #u2 { display: none; }
 body.ui2 #empty { justify-content: safe center; gap: 14px; overflow-y: auto; padding: 16px 0 calc(20px + env(safe-area-inset-bottom)); touch-action: pan-y; }
 body.ui2 #empty > p, body.ui2 #empty > h2 { padding: 0 20px; box-sizing: content-box; }
 body.ui2 #empty .btn { position: relative; min-height: 52px; min-width: 200px; display: grid; place-items: center; cursor: pointer; }
-#empty #helloFilm { width: 100%; max-width: 560px; margin: 4px 0; transition: opacity .2s; } #helloFilm[inert] { opacity: .45; }
+#empty #helloFilm { width: 100%; max-width: 560px; margin: 4px 0; transition: opacity var(--m-standard); } #helloFilm[inert] { opacity: .45; }
 body.u2desk #empty #helloFilm { max-width: 1360px; }
 /* Riprendi (resume.js): the last photo, in place of the words */
 :is(#helloResume, #helloDone):not([hidden]) { display: flex; align-items: center; gap: 4px; width: min(calc(100% - 40px), 380px); } :is(#helloResume, #helloDone) .u2go { margin: 0; padding: 8px 14px 8px 8px; min-width: 0; flex: 1; }
@@ -1181,7 +1183,7 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
    place whatever the tool. The name also resets on a double tap. */
 .u2row { display: grid; grid-template-columns: 92px 44px minmax(0, 1fr) 44px auto; grid-template-areas: "name track track track val" "ask back auto on rst";
   grid-template-rows: 54px 48px; column-gap: 8px; align-items: center; isolation: isolate; }
-.u2row::before { content: ""; position: absolute; z-index: -1; inset: 0 6px 58px; border-radius: 14px; background: rgb(23 21 19 / .86); opacity: 0; transition: opacity .15s; pointer-events: none; }
+.u2row::before { content: ""; position: absolute; z-index: -1; inset: 0 6px 58px; border-radius: 14px; background: rgb(23 21 19 / .86); opacity: 0; transition: opacity var(--m-quick); pointer-events: none; }
 /* 92 px at 14 px: the longest word of a name, "Temperatura", measured 86.5 px (Chromium's system-ui; ~6 % spare for SF);
    two-word names wrap (Temperatura / luce, Hyper Tone / ombre), a third line would end in … */
 .u2row .u2name { grid-area: name; font-size: 14px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -1247,8 +1249,9 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2films { position: relative; flex: 1; min-width: 0; display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
   padding: 0 14px; -webkit-mask: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); }
 .u2films::-webkit-scrollbar { display: none; }
-.u2fset { display: flex; flex: none; } .u2fset + .u2fset { margin-left: 8px; border-left: 1px solid #3a342e; padding-left: 8px; }
-.u2fcap { display: none; }
+.u2fset { display: flex; flex: none; } .u2fset { overflow-x: clip; }   /* a film still going back in does not make the shelf longer */
+/* on the phone the second group's caption is the line between the two (it moves with the rolls) */
+.u2fcap { display: none; } :where(.u2fset + .u2fset) .u2fcap { display: block; width: 1px; margin: 0 8px; background: #3a342e; font-size: 0; }
 .u2film { flex: none; display: grid; grid-template: var(--rollh) auto / var(--can) auto; align-items: center; padding: 0 5px; border: 0; background: none;
   color: var(--soft); outline: none; }
 /* (the names, --soft as the desktop list's: --muted is too dim where a bright photo shows through the panel) */
@@ -1261,14 +1264,15 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2can small { font-size: 8.5px; font-weight: 600; letter-spacing: .06em; margin-bottom: 1px; }
 .u2dx, .u2dots { display: flex; }
 .u2dx { margin-top: calc(var(--rollh) * .08); gap: 1px; padding: 1px; background: #1a1307; } .u2dx i { width: 4px; height: 6px; } .u2dx i.m { background: #d6d1ca; }
-/* the film: a tongue out of the cartridge, --film of it on the chosen one; its holes are cut through (the photo shows in them) */
-.u2strip { width: 9px; height: calc(var(--rollh) - 16px); margin-top: 7px; overflow: hidden; border-radius: 0 3px 3px 0; background: linear-gradient(90deg, rgb(0 0 0 / .5), transparent 8px), var(--base);
-  transition: width .26s cubic-bezier(.2,.8,.2,1);
+/* the film: a tongue out of the cartridge, --film of it on the chosen one; its holes are cut through (the photo shows in them). It is all there
+   on every roll, cut to the tongue: it comes out by the cut, at the pace the rolls beside it make room (wireFilms), and nothing is laid out */
+.u2strip { width: var(--film); margin-right: calc(9px - var(--film)); clip-path: inset(0 calc(var(--film) - 9px) 0 0 round 0 3px 3px 0); height: calc(var(--rollh) - 16px); margin-top: 7px; overflow: hidden; background: linear-gradient(90deg, rgb(0 0 0 / .5), transparent 8px), var(--base);
+  transition: clip-path var(--m-standard) var(--m-in);
   --holes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath fill-rule='evenodd' d='M0 0h9v9H0zM3 3h4a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z'/%3E%3C/svg%3E");
   -webkit-mask: var(--holes) top left / 9px 9px repeat-x, var(--holes) bottom left / 9px 9px repeat-x, linear-gradient(#000 0 0) center / 100% calc(100% - 18px) no-repeat; }
-.u2film[aria-checked="true"] .u2strip { width: var(--film); }
+.u2film[aria-checked="true"] .u2strip { margin-right: 0; clip-path: inset(0 0 0 0 round 0 3px 3px 0); }
 .u2info { display: flex; flex-direction: column; justify-content: center; gap: 1px; width: var(--film); height: 100%; padding: 0 8px 0 12px; box-sizing: border-box; text-align: left; white-space: nowrap;
-  color: #1a1307; font: 12px/1.2 -apple-system, system-ui, sans-serif; opacity: 0; transition: opacity .2s; }
+  color: #1a1307; font: 12px/1.2 -apple-system, system-ui, sans-serif; opacity: 0; transition: opacity var(--m-standard); }
 .u2film[aria-checked="true"] .u2info { opacity: 1; }
 .u2edge { font: 600 10px/1.2 ui-monospace, Menlo, monospace; letter-spacing: -.02em; text-transform: uppercase; }
 .u2gr { display: flex; align-items: center; font-size: 11px; }
@@ -1289,7 +1293,7 @@ body.ui2:not(.u2desk) .u2tool[data-id="stock"] { padding: 0; } body.ui2:not(.u2d
 .u2list .crop #cropOut { left: 37%; }   /* midway between the name and its three buttons (centred, they covered it) */
 .u2tr .bordo .tilthead { min-height: 26px; } .u2tr :is(#borderRuler, #neroRuler, #filedRuler) { height: 44px; }
 /* a colour: a 26 px dot in a finger's 44 px (the rest is its transparent border) */
-.u2sws { display: flex; align-items: center; margin-left: -9px; transition: opacity .15s; } .u2sws.off { opacity: .3; pointer-events: none; }
+.u2sws { display: flex; align-items: center; margin-left: -9px; transition: opacity var(--m-quick); } .u2sws.off { opacity: .3; pointer-events: none; }
 .u2sws :is(button, .u2pick) { flex: none; width: 44px; height: 44px; border: 9px solid transparent; border-radius: 50%; padding: 0; position: relative; overflow: hidden; background-clip: padding-box !important; box-shadow: inset 0 0 0 1.5px #6b635a; }
 .u2sws button.on { outline: 2px solid var(--accent); outline-offset: -6px; }
 .u2pick { background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); } .u2pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
@@ -1363,22 +1367,23 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 .u2list .u2shelf { --rollh: 62px; --film: 100%; --can: clamp(39px, 3vw, 44px); } .u2list .u2jump { display: none; }
 .u2list .u2films { display: block; padding: 64px 0 6px; margin-top: 4px; overflow: visible; -webkit-mask: none; }
 .u2list .u2fset { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 2px; margin: 0; padding: 0; border: 0; }
-.u2list .u2fcap { display: block; grid-column: 1 / -1; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.u2list .u2fcap { display: block; width: auto; background: none; grid-column: 1 / -1; margin: 6px 0 0; font-size: 11.5px; color: var(--muted); }
 .u2list .u2film { justify-content: center; padding: 1px 0 4px; border-radius: 10px; cursor: pointer; } .u2list .u2can small { display: none; }
 .u2list .u2can { font-size: 15px; } .u2list .u2fn { font-size: clamp(10px, .75vw, 11.5px); } .u2list .u2film[aria-checked="true"] { background: #2a2520; }
-.u2list .u2film[aria-checked="true"] .u2strip { position: absolute; left: 0; top: 0; height: 62px; margin: 0; border-radius: 3px; transition: none; }
+.u2list .u2strip { width: 9px; margin-right: 0; clip-path: none; border-radius: 0 3px 3px 0; transition: none; }
+.u2list .u2film[aria-checked="true"] .u2strip { position: absolute; left: 0; top: 0; width: 100%; height: 62px; margin: 0; clip-path: none; border-radius: 3px; }
 .u2nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; color: var(--muted); font: 11px -apple-system, system-ui, sans-serif; padding: 5px 0; }
 .u2nav button svg { width: 23px; height: 23px; }
 .u2nav button.on { color: var(--accent); font-weight: 600; }
 .u2modal { position: fixed; inset: 0; z-index: 50; }
 /* desktop: a sheet the width of the window for two buttons read as a banner; a card in the middle */
-body.u2desk .u2sheet { left: 50%; right: auto; bottom: 50%; width: 440px; margin-left: -220px; border: 1px solid #34302a; border-radius: 18px; padding: 16px 20px 20px; transform: translateY(calc(50% + 16px)); opacity: 0; transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .18s; }
-body.u2desk .u2modal.in .u2sheet { transform: translateY(50%); opacity: 1; } body.u2desk .u2hdl { display: none; }
-.u2scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); opacity: 0; transition: opacity .2s; }
+body.u2desk .u2sheet { left: 50%; right: auto; bottom: 50%; width: 440px; margin-left: -220px; border: 1px solid #34302a; border-radius: 18px; padding: 16px 20px 20px; transform: translateY(50%); box-shadow: none; }
+body.u2desk .u2hdl { display: none; }
+.u2scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
 .u2sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #1b1916; border-radius: 18px 18px 0 0; border-top: 1px solid #34302a;
-  padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1); max-height: 88vh; overflow-y: auto; }
-.u2grab { touch-action: none; margin: -8px -16px 0; padding: 8px 16px 0; } @media (prefers-reduced-motion: reduce) { .u2sheet, .u2scrim { transition: none !important; } }
-.u2modal.in .u2scrim { opacity: 1; } .u2modal.in .u2sheet { transform: none; }
+  padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 88vh; overflow-y: auto;
+  box-shadow: 0 120px 0 #1b1916; }   /* the screen's edge under a sheet that has just become shorter */
+.u2grab { touch-action: none; margin: -8px -16px 0; padding: 8px 16px 0; }
 .u2hdl { width: 38px; height: 5px; border-radius: 3px; background: #4a443d; margin: 0 auto 10px; }
 .u2sheet h2 { font-size: 18px; margin: 0 0 6px; display: flex; align-items: center; }
 .u2x { margin: 0 -6px 0 auto; width: 44px; height: 44px; border: 0; background: none; color: var(--soft); display: grid; place-items: center; padding: 0; } .u2x svg { width: 22px; height: 22px; }
@@ -1390,7 +1395,7 @@ body.u2desk .u2modal.in .u2sheet { transform: translateY(50%); opacity: 1; } bod
 .u2gopri { background: var(--accent); border-color: var(--accent); color: #1a1307; }
 .u2go:disabled { opacity: .45; } .u2rolling :is(.u2sl, .u2sheet > .u2go) { display: none; } /* a roll at work: only how far it is, and Ferma */
 .u2prog { margin-top: 14px; } .u2later { font-size: 13px; color: var(--muted); margin-top: 8px; } .u2st { font-size: 15px; color: var(--fg); margin-bottom: 8px; min-height: 17px; }
-.u2bar { height: 8px; border-radius: 4px; background: #2f2a25; overflow: hidden; } .u2bar i { display: block; height: 100%; width: 3%; background: var(--accent); transition: width .3s; }
+.u2bar { height: 8px; border-radius: 4px; background: #2f2a25; overflow: hidden; } .u2bar i { display: block; height: 100%; scale: .03 1; transform-origin: left; background: var(--accent); transition: scale var(--m-large) linear; }
 .u2hx { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 body.ui2 button:has(> .u2hx) { position: relative; }
 .u2credits { font-size: 11.5px; color: var(--muted); margin: 16px 0 0; }
