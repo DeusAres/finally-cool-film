@@ -17,6 +17,8 @@ import { FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } fr
 import { onThumbDoubleTap } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
 import { TOUCH_SLOP_PX } from './viewport.js';
+import { allDone, dropDone } from './catalog.js';
+import { zipWriter } from './zip.js';
 import { FILMS, FILM_DEFAULT, GRAIN_STEPS, filmCard } from './films.js';
 
 const $ = (id) => document.getElementById(id);
@@ -206,7 +208,7 @@ export function initUI2(api) {
   // the status line (render times, messages) stays in the page, unseen, as the app's own (the checks read it); its messages are the
   // pill's (pill.js), its numbers the menu's Log
   const st = $('status'), u2 = $('u2');
-  const pill = initPill($('stage'), st, (t) => (/^(Decodifica|Esporto)/.test(t) && document.body.classList.contains('lblib')) || (/^(Esport|Export )/.test(t) && !!open));
+  const pill = initPill($('stage'), st, (t) => (/^(Decodifica|Esporto)/.test(t) && document.body.classList.contains('lblib')) || (/^(Esport|Export )/.test(t) && !!open) || (!!job?.many && job.running));
   // desktop: the histogram on top of the column; elsewhere on the photo
   const place = () => {
     if (DESK.matches) u2.prepend($('histo')); else $('stage').append($('histo'));
@@ -808,43 +810,48 @@ export function initUI2(api) {
   };
 
   // --- export sheet (the Bordo moved to Trasforma, 4.35). `job` is the export, not the sheet: closed meanwhile, the sheet finds it
-  // again when reopened, and a finished file waits for its Salva (before, closing the sheet lost it). The file is of the photo and the
+  // again when reopened, and what is finished (`files`: one, or a whole roll's, `many`) waits for its Salva (before, closing the sheet lost it). The file is of the photo and the
   // edits it was started with (`key`): once the screen shows others, the main button is a new export and the file is offered by its name.
   const EXPORT = 'Esporta';
   const exportSheet = () => (open?.dataset.sheet === EXPORT ? open : null);
-  const ready = (j) => !!j?.file && !j.shared && j.key === api.exportKey();   // the file to save now
+  const ready = (j) => !!j?.files && !j.shared && j.key === api.exportKey();   // the file to save now
   const samePhoto = (j) => JSON.parse(j.key)[0] === JSON.parse(api.exportKey())[0];
-  const readySays = (j) => (ready(j) ? 'La foto è pronta' : samePhoto(j) ? 'Pronta la foto com’era prima delle modifiche' : `«${j.name}» è pronta`);
+  const nPhotos = (n) => (n > 1 ? `${n} foto` : '1 foto');
+  const readySays = (j) => (j.many ? `${nPhotos(j.files.length)} ${j.files.length > 1 ? 'pronte' : 'pronta'}` : ready(j) ? 'La foto è pronta' : samePhoto(j) ? 'Pronta la foto com’era prima delle modifiche' : `«${j.name}» è pronta`);
   const tellReady = (j) => { j.note = pill.note(readySays(j), { action: 'Salva', run: () => share(j), stay: true }); };
   function syncReady() { if (job?.note) job.note.text(readySays(job)); }
   function syncJob() {
     const s = exportSheet();
     if (!s) return;
     const q = (id) => s.querySelector(id), on = !!job?.running, now = ready(job);
-    q('#u2full').disabled = q('#u2ig').disabled = q('#u2qr').disabled = on;
-    q('#u2prog').hidden = !job || (!!job.file && !now);
+    for (const b of s.querySelectorAll('.u2go:not(#u2stop), #u2qr')) b.disabled = on;
+    q('#u2prog').hidden = !job || (!!job.files && !now);
     q('#u2st').textContent = job?.text ?? '';
     q('.u2bar').hidden = !on && !job?.sent;   // the bar is progress, not a result (4.52)
     q('.u2bar').setAttribute('aria-valuenow', job?.pct ?? 0);
     q('#u2bar').style.width = `${Math.max(3, job?.pct ?? 0)}%`;
-    q('#u2later').hidden = !on;
+    q('#u2later').hidden = !on; q('#u2later').textContent = job?.many ? 'Lascia aperta questa pagina finché non ho finito.' : 'Puoi chiudere questa finestra: l\'esportazione continua.';
+    q('#u2stop').hidden = !on || !job.many; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!job.many);
     q('#u2share')?.remove();   // a new export replaces the file a previous one offered
-    q('#u2full').classList.toggle('u2gopri', !now);   // one primary button: saving is the next step once there is a file
-    if (job?.file) offerShare(s, job, now);
+    (q('#u2roll') ?? q('#u2full')).classList.toggle('u2gopri', !now);   // one primary button: saving is the next step once there is a file
+    if (job?.files) offerShare(s, job, now);
   }
   /** On a low window the sheet scrolls: what the export says, or its Salva, in sight. */
   const showJob = () => { const s = exportSheet(); (s?.querySelector('#u2share') ?? s?.querySelector('#u2prog'))?.scrollIntoView({ block: 'nearest' }); };
   $('u2export').onclick = openExport;
   function openExport() {
     if ($('export').disabled && !job?.running) return;
-    const q = $('quality');
+    const q = $('quality'), n = picked.includes(api.photoFile()) ? picked.length : 0;
     sheet(EXPORT, `<div class="u2sl"><div class="u2top"><span>Qualità JPEG</span><span class="u2val" id="u2q">${q.value}%</span></div>
         <div class="u2track"><span class="u2fill"></span><input type="range" id="u2qr" min="${q.min}" max="${q.max}" step="1" value="${q.value}" aria-label="Qualità JPEG"></div></div>
-      ${go2('u2full', 'photo', 'Foto intera', 'risoluzione piena', true)}
+      ${n ? go2('u2roll', 'photo', `Tutte e ${n} le foto`, 'ognuna con la sua esposizione', true) : ''}
+      ${go2('u2full', 'photo', n ? 'Solo questa foto' : 'Foto intera', 'risoluzione piena', !n)}
       ${go2('u2ig', 'ig', 'Instagram', '1080 × 1440 · 3:4, tutta la foto dentro')}
+      ${n || DESK.matches ? '' : go2('u2more', 'open', 'Altre foto con questo look', 'le scegli e le salvi tutte insieme')}
       <div class="u2prog" id="u2prog" hidden><div class="u2st" id="u2st" role="status"></div>
         <div class="u2bar" role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100"><i id="u2bar"></i></div>
-        <div class="u2later" id="u2later">Puoi chiudere questa finestra: l'esportazione continua.</div></div>`, (s) => {
+        <div class="u2later" id="u2later"></div>
+        ${go2('u2stop', 'close', 'Ferma', 'tengo quelle già pronte')}</div>`, (s) => {
       const sync = () => {
         s.querySelector('#u2q').textContent = q.value + '%';
         s.querySelector('.u2track').style.setProperty('--b', (q.value - q.min) / (q.max - q.min));
@@ -852,17 +859,67 @@ export function initUI2(api) {
       s.querySelector('#u2qr').oninput = (e) => { q.value = e.target.value; q.dispatchEvent(new Event('input')); sync(); };
       s.querySelector('#u2full').onclick = () => run(false);
       s.querySelector('#u2ig').onclick = () => run(true);
+      s.querySelector('#u2roll')?.addEventListener('click', () => runRoll(picked));
+      s.querySelector('#u2more')?.addEventListener('click', () => pickMany((fs) => { const cur = api.photoFile(); picked = [cur, ...fs.filter((f) => f.name !== cur.name || f.size !== cur.size)]; openExport(); runRoll(picked); }));
+      s.querySelector('#u2stop').onclick = () => { job.stop = true; syncJob(); };
       sync();
     });
     syncJob(); if (job) showJob();
   }
-  function run(ig) {
-    if (job?.running) return;
+  /** A new export in `job`'s place: { ...what it is, prev: a file not saved yet, back on offer if this one fails }. */
+  function begun(what) {
     flush(); haptic();
     job?.note?.drop();
-    const my = job = { running: true, text: 'Leggo la foto intera…', pct: 3, file: null, sent: false, key: '', name: api.photoName(), shared: false, note: null,
-      prev: job?.file && !job.shared ? job : job?.prev ?? null };   // a file not saved yet: back on offer if this export fails
+    job = { running: true, text: 'Leggo la foto intera…', pct: 3, files: null, sent: false, key: '', name: api.photoName(), shared: false, note: null,
+      prev: job?.files && !job.shared ? job : job?.prev ?? null, ...what };
     syncJob(); syncExport(); showJob();
+    return job;
+  }
+  // Più foto insieme (roll.js): `picked`, the photos chosen together. Their sheet stays until it is over: what moved under it would go to
+  // the photos still to come.
+  let picked = [];
+  const many = Object.assign($('pick').cloneNode(), { id: 'pickMany', multiple: true, hidden: true });
+  document.body.append(many);
+  function pickMany(then) { many.onchange = () => { const fs = [...many.files]; many.value = ''; if (fs.length) then(fs); }; many.click(); }
+  empty.querySelector('label.btn').insertAdjacentHTML('afterend', '<button class="btn ghost" id="helloMany">Più foto insieme</button>');
+  $('helloMany').onclick = () => pickMany(api.addFiles);
+  async function runRoll(files) {
+    if (job?.running) return;
+    const n = files.length, my = begun({ many: n, key: api.exportKey() });
+    let i = 0;
+    const tell = () => {
+      const t = exportSays(st.textContent);
+      Object.assign(my, { text: `Foto ${i + 1} di ${n}${my.stop ? ': finisco questa e mi fermo' : ''}`, pct: 100 * (i + (t?.pct ?? 0) / 100) / n }); syncJob();
+    }, watch = new MutationObserver(tell);
+    watch.observe(st, { childList: true, characterData: true, subtree: true });
+    let out = { done: [], failed: [] };
+    try { out = await api.exportRoll(files, { at: (k) => { i = k; tell(); }, stopped: () => !!my.stop }); } catch (e) { st.textContent = `Errore: ${e?.message || e}`; }
+    watch.disconnect(); haptic();
+    const { done, failed } = out, lost = failed.length ? ` Non riuscite: ${failed.join(', ')}.` : '';
+    my.running = false; my.pct = 100;
+    if (done.length) { my.files = done; my.prev = null; }
+    my.text = done.length ? `${readySays(my)}.${lost}` : `Nessuna foto esportata.${lost}`;
+    if (done.length && !canShare(done)) { await zipDown(done); my.files = null; my.sent = true; my.text = `Scaricate: ${nPhotos(done.length)} in uno zip.${lost}`; }
+    syncJob(); syncExport();
+    if (exportSheet()) showJob(); else if (my.files) tellReady(my);
+  }
+  async function zipDown(files) {
+    const zip = zipWriter();
+    for (const f of files) await zip.add(f.name, f);
+    download(zip.blob(), 'finally-cool-film.zip'); dropDone();
+  }
+  // a roll the page was closed on, or closed before it was saved: its finished photos
+  allDone().then((files) => {
+    const box = $('helloDone');
+    if (!files.length || !tools.hidden) return;
+    box.innerHTML = `${go2('u2done', 'share', `Salva ${files.length > 1 ? `le ${files.length} foto già pronte` : 'la foto già pronta'}`, 'sviluppate prima che la pagina si chiudesse')}${ib('u2doneX', 'close', 'Non salvarle')}`;
+    box.hidden = false;
+    $('u2done').onclick = () => (canShare(files) ? share({ files, many: files.length }) : zipDown(files));
+    $('u2doneX').onclick = () => { box.hidden = true; dropDone(); };
+  });
+  function run(ig) {
+    if (job?.running) return;
+    const my = begun({});
     const watch = new MutationObserver(() => {
       const t = exportSays(st.textContent);
       if (t) { Object.assign(my, t); syncJob(); }
@@ -871,11 +928,11 @@ export function initUI2(api) {
     const deliver = (blob, name, key) => {
       my.key = key;
       const f = new File([blob], name, { type: 'image/jpeg' });
-      if (SHARE_SAVE && navigator.canShare?.({ files: [f] })) my.file = f; else { download(blob, name); my.sent = true; }
+      if (canShare([f])) my.files = [f]; else { download(blob, name); my.sent = true; }
     };
     Promise.resolve(api.exportFull(ig, deliver)).finally(() => {
       watch.disconnect(); haptic();
-      const done = exportedSays(st.textContent), ok = my.file || my.sent;
+      const done = exportedSays(st.textContent), ok = my.files || my.sent;
       my.running = false; my.pct = 100;
       if (ok) my.prev = null;   // replaced: its bytes are let go
       // no delivery is a failure (exportFull resolves anyway): the status line says which
@@ -883,7 +940,7 @@ export function initUI2(api) {
       syncJob(); syncExport();
       if (my.sent) { job = null; if (exportSheet()) setTimeout(() => { if (!job && exportSheet()) close(); }, 900); return; }
       if (exportSheet()) { showJob(); return; }   // it shows the result, or the error, and stays
-      if (my.file) tellReady(my);
+      if (my.files) tellReady(my);
       else job = my.prev;   // the pill has the error
     });
   }
@@ -894,18 +951,20 @@ export function initUI2(api) {
   // before. Files only: a title or text next to them makes iOS drop "Salva immagine". The promise is not awaited for
   // the UI: after "Salva immagine" it may never settle. Desktop (fine pointer) keeps the plain download.
   const SHARE_SAVE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  function canShare(files) { return SHARE_SAVE && !!navigator.canShare?.({ files }); }
   function offerShare(s, j, now) {
-    const [title, sub] = now ? ['Salva nelle Foto', 'poi «Salva immagine»']
+    const [title, sub] = now ? ['Salva nelle Foto', j.many ? 'tutte insieme' : 'poi «Salva immagine»']
+      : j.many ? [`Salva ${j.files.length > 1 ? `le ${j.files.length} foto` : 'la foto'} di prima`, 'prima delle ultime modifiche']
       : [ready({ ...j, shared: false }) ? 'Salva di nuovo' : 'Salva quella di prima', `«${esc(j.name)}»${samePhoto(j) && j.key !== api.exportKey() ? ', prima delle ultime modifiche' : ''}`];
     s.querySelector('#u2prog').insertAdjacentHTML('afterend', go2('u2share', 'share', title, sub, now));
     s.querySelector('#u2share').onclick = () => share(j);
   }
-  /** `j`'s file to the share sheet, straight from a tap. `shared` from the tap on: the promise may never settle. */
+  /** `j`'s files to the share sheet, straight from a tap. `shared` from the tap on: the promise may never settle. */
   function share(j) {
     j.shared = true; j.note = null;
-    const over = () => { if (job !== j) return; job = null; if (exportSheet()) close(); };
-    navigator.share({ files: [j.file] }).then(over, (e) => {
-      if (e?.name !== 'AbortError') { download(j.file, j.file.name); over(); return; }
+    const over = () => { if (j.many) { dropDone(); $('helloDone').hidden = true; } if (job !== j) return; job = null; if (exportSheet()) close(); };
+    navigator.share({ files: j.files }).then(over, (e) => {
+      if (e?.name !== 'AbortError') { if (j.many) zipDown(j.files); else download(j.files[0], j.files[0].name); over(); return; }
       j.shared = false;   // closed without saving: still to save
       if (job === j && !open) tellReady(j);
     });
@@ -913,11 +972,11 @@ export function initUI2(api) {
 
   // --- a bottom sheet over a scrim: Escape, a tap outside, the cross or a pull down on its head close it; the focus goes in and back
   function close() {
-    if (!open) return;
+    if (!open || (job?.running && job.many)) return;   // a roll's sheet stays to its end
     const o = open; open = null;
     o.classList.remove('in'); setTimeout(() => o.remove(), 220);
     o.back?.focus?.({ preventScroll: true });
-    if (o.dataset.sheet === EXPORT && !job?.running && !job?.file) { job = job?.prev ?? null; if (job) tellReady(job); }   // an error, seen: the next Esporta starts clean
+    if (o.dataset.sheet === EXPORT && !job?.running && !job?.files) { job = job?.prev ?? null; if (job) tellReady(job); }   // an error, seen: the next Esporta starts clean
     if (job?.running) pill.sync();   // the export goes on: the pill takes over its progress
   }
   function sheet(title, html, init) {
@@ -996,10 +1055,13 @@ export function initUI2(api) {
     has: visible, openTool, name: (id) => SHORT[id] || labelOf(id), modified,
     renderDefault: api.renderDefault,
   });
+  let told = '';   // what to say of a roll once its first photo is open
   let hinted = !!store.get('fcf_hint');
   return {
     /** Another photo, opened in the state `start`: what was moved while it developed is the first undo step. */
-    photoLoaded(start) { begin({ hist: [start], at: 0 }); commit(); mascot.reset(); },
+    photoLoaded(start) { begin({ hist: [start], at: 0 }); commit(); mascot.reset(); if (told) { pill.note(told, { action: 'Ok' }); told = ''; } },
+    /** Photos picked together (app.js openRoll): one is about to open. */
+    roll(files) { picked = files; told = `${files.length} foto: scegli il look su questa, poi Esporta`; },
     // Libreria (lib/library.js): each photo keeps its own undo history
     history: () => { flush(); return { hist, at }; },
     setHistory: begin,
@@ -1084,9 +1146,9 @@ body.ui2 #empty .btn { position: relative; min-height: 52px; min-width: 200px; d
 #empty #helloFilm { width: 100%; max-width: 560px; margin: 4px 0; transition: opacity .2s; } #helloFilm[inert] { opacity: .45; }
 body.u2desk #empty #helloFilm { max-width: 1360px; }
 /* Riprendi (resume.js): the last photo, in place of the words */
-#helloResume:not([hidden]) { display: flex; align-items: center; gap: 4px; width: min(calc(100% - 40px), 380px); } #helloResume .u2go { margin: 0; padding: 8px 14px 8px 8px; min-width: 0; flex: 1; }
+:is(#helloResume, #helloDone):not([hidden]) { display: flex; align-items: center; gap: 4px; width: min(calc(100% - 40px), 380px); } :is(#helloResume, #helloDone) .u2go { margin: 0; padding: 8px 14px 8px 8px; min-width: 0; flex: 1; }
 #helloResume img { width: 52px; height: 52px; border-radius: 9px; object-fit: cover; flex: none; } #helloResume span { min-width: 0; } #helloResume i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#empty:has(#helloResume:not([hidden])) > p:not(.fine) { display: none; }
+body.u2desk #helloMany { display: none !important; } #empty:has(#helloResume:not([hidden])) > p:not(.fine) { display: none; }
 /* photos in the Libreria's index, none open yet: the column has the films already, the strip the photos */
 body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbon) #empty .lbhint { display: none; } /* desktop: every film in sight */
 #helloFilm .u2films { justify-content: safe center; }
@@ -1326,7 +1388,7 @@ body.u2desk .u2modal.in .u2sheet { transform: translateY(50%); opacity: 1; } bod
 .u2go svg { width: 26px; height: 26px; flex: none; }
 .u2go b { display: block; font-size: 16px; } .u2go i { display: block; font-style: normal; font-size: 13px; opacity: .8; }
 .u2gopri { background: var(--accent); border-color: var(--accent); color: #1a1307; }
-.u2go:disabled { opacity: .45; }
+.u2go:disabled { opacity: .45; } .u2rolling :is(.u2sl, .u2sheet > .u2go) { display: none; } /* a roll at work: only how far it is, and Ferma */
 .u2prog { margin-top: 14px; } .u2later { font-size: 13px; color: var(--muted); margin-top: 8px; } .u2st { font-size: 15px; color: var(--fg); margin-bottom: 8px; min-height: 17px; }
 .u2bar { height: 8px; border-radius: 4px; background: #2f2a25; overflow: hidden; } .u2bar i { display: block; height: 100%; width: 3%; background: var(--accent); transition: width .3s; }
 .u2hx { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }

@@ -10,6 +10,14 @@ export const store = {
   set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; } catch { return false; } },
 };
 
+/** `name` as it is, or numbered (foto_2.jpg) when `names` (a Set, which gets it) has it already: files saved together. */
+export function uniqueName(names, name) {
+  let nm = name, k = 1;
+  while (names.has(nm)) nm = name.replace(/(\.jpg)$/, `_${++k}$1`);
+  names.add(nm);
+  return nm;
+}
+
 /** The control under `t` (an event's target) takes the keys as text: no shortcut there. Not the invisible switch every button carries on
  * top (ui2.js tapTicks): a click leaves the focus on it, and it silenced every shortcut (6.13). */
 export const isTyping = (t) => !!t.closest?.('input:not([type=range], .u2hx), textarea, select, [contenteditable]');

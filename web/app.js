@@ -28,6 +28,7 @@ import { tiltRuler } from './lib/ruler.js';
 import { hyperToneMap, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
+import { developRoll } from './lib/roll.js';
 import { initLibrary } from './lib/library.js';
 import { initResume } from './lib/resume.js';
 import { gritOf } from './lib/grit.js';
@@ -1514,7 +1515,46 @@ $('reseed').addEventListener('click', () => {
   drawOverlays();
 });
 /** Photos picked or dropped: the desktop's Libreria takes them all, else the first is opened (the one-photo app). */
-const addFiles = (files) => { if (lib && DESK.matches) lib.add(files); else if (files[0]) loadPhoto(files[0]); };
+const addFiles = (files) => { if (lib && DESK.matches) lib.add(files); else if (files.length > 1 && ui2) openRoll(files); else if (files[0]) loadPhoto(files[0]); };
+/** Several photos picked together on the phone: the first that opens is shown, to choose the look of them all on (ui2.js, Esporta). */
+async function openRoll(files) {
+  ui2.roll(files);
+  for (const f of files) {
+    const seq = loadSeq + 1;
+    await loadPhoto(f);
+    if (photo?.file === f || loadSeq !== seq) return;   // open, or another photo asked for meanwhile
+  }
+}
+let rolling = false;   // exportRoll at work: the photos it opens are not the last one worked on (resume.js)
+/** Every one of `files` exported with what the controls say now (`hooks`: roll.js at, stopped), each with its own exposure, frame of the
+ * picture and, where they are Auto's, scanner keys, as any photo opened after this one gets them. Then this photo is back as it was. */
+async function exportRoll(files, hooks) {
+  await landed();
+  if (!photo || exporting || loadingPhoto) return { done: [], failed: files.map((f) => f.name) };
+  const { scanKeys } = photo, was = { file: photo.file, ...ui2.history(), state: UI2_SNAPSHOT() }, auto = scanAutoOn() && keysAreAuto();
+  const show = async (f) => { if (photo.file !== f) await loadPhoto(f, auto); return photo.file === f; };
+  rolling = true;
+  try {
+    let out;
+    await quietly(async () => {   // no preview of the photos passing by: only the export's own render
+      out = await developRoll(files, { ...hooks, show, exportFull });
+      if (photo.file === was.file) return false;
+      await reopen(was); photo.scanKeys = scanKeys;
+      return true;
+    });
+    return out;
+  } finally { rolling = false; }
+}
+/** Open `r.file` with its edits and its undo ({ file, state, hist, at }). */
+async function reopen(r) {
+  const ok = await quietly(async () => {   // its settings render once, with the photo
+    await loadPhoto(r.file, false);
+    if (photo?.file !== r.file) return false;
+    await ui2Restore(r.state);
+    return photo.file === r.file;
+  });
+  if (ok && photo.file === r.file) ui2.setHistory({ hist: r.hist, at: r.at });
+}
 $('pick').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; addFiles(fs); });
 // the desktop's layout (index.html body.desk) and library (the phone's picker stays one photo)
 const desk = () => { document.body.classList.toggle('desk', DESK.matches); $('pick').multiple = UI2 && DESK.matches; };
@@ -1615,7 +1655,7 @@ if (UI2) {
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepAbove changes with it
     cropGrid: (on) => cropUI.guide(on),
-    landed, exportFull, exportKey, photoName,
+    landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   // on the phone the panel's height changes with the tool (Raddrizza / Ritaglia): a fitted photo follows it in Trasforma (next frame:
@@ -1631,17 +1671,9 @@ if (UI2) {
 }
 if (UI2) {
   resume = initResume($('helloResume'), {
-    photo: () => photo, steady: () => !(loadingPhoto || renderHold || landing || restoring || exporting),
+    photo: () => photo, steady: () => !(rolling || loadingPhoto || renderHold || landing || restoring || exporting),
     edits: () => ({ ...ui2.history(), state: UI2_SNAPSHOT() }), log,
-    async open(r) {
-      const ok = await quietly(async () => {   // its settings render once, with the photo
-        await loadPhoto(r.file, false);
-        if (photo?.file !== r.file) return false;
-        await ui2Restore(r.state);
-        return photo.file === r.file;
-      });
-      if (ok && photo.file === r.file) ui2.setHistory({ hist: r.hist, at: r.at });
-    },
+    open: reopen,
   });
 }
 $('exportIG').addEventListener('click', () => exportFull(true));

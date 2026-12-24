@@ -80,6 +80,24 @@ const val = (id) => document.getElementById(id).value;
     await p.click('.u2t[data-t=grain]'); await p.waitForTimeout(260); await p.click('[data-step="1"]'); await p.waitForTimeout(800); await p.setInputFiles('#pick', { name: 'rotta.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('non una foto') }); await p.waitForTimeout(800);
     const still = await p.evaluate(() => !document.getElementById('u2undo').disabled && !document.getElementById('export').disabled); ok('a file that does not open leaves the undo of the photo on screen', still, 'Annulla or Esporta off'); await p.context().close();
   };
+  const roll = async () => {   // photos picked together: each file is the one it gives alone, a broken one is named, the first photo comes back as it was, and a page closed before Salva still has them
+    const c = await browser.newContext({ ...PHONE, serviceWorkers: 'block' }), dir = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'roll-')), at = (n, data) => { const f = `${dir}/${n}`; fs.writeFileSync(f, data); return f; };   // on the disk: one date, one grain
+    const start = async () => { const p = await c.newPage(); p.setDefaultTimeout(40000); p.on('pageerror', (e) => errs.push(e.message)); await p.addInitScript(() => { localStorage.setItem('fcf_hint', '1'); navigator.canShare = () => true;
+      navigator.share = async ({ files }) => { const o = []; for (const f of files) o.push([f.name, ...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer())).slice(0, 6)].join(' ')); window.__shared = o; }; });
+    await p.goto(`${baseUrl}?preview=256`); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); return p; };
+    const still = async (p) => { for (let n = 0; n < 4;) { await p.waitForTimeout(150); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } };
+    const share = async (p, b) => { await p.evaluate(() => { window.__shared = null; }); await p.click(b); await p.waitForFunction(() => window.__shared); return p.evaluate(() => window.__shared); };
+    const state = (p) => p.evaluate(() => [...['stock', 'ev', 'grain'].map((i) => document.getElementById(i).value), document.getElementById('u2undo').disabled].join());
+    const small = Buffer.from(await browser.newContext().then(async (x) => { const q = await x.newPage(), s = await q.evaluate(async (d) => { const b = await createImageBitmap(await (await fetch(d)).blob(), { resizeWidth: 420 }), k = new OffscreenCanvas(b.width, b.height); k.getContext('2d').drawImage(b, 0, 0); const u = new Uint8Array(await (await k.convertToBlob({ type: 'image/jpeg' })).arrayBuffer()); let t = ''; for (const v of u) t += String.fromCharCode(v); return btoa(t); }, `data:image/jpeg;base64,${buffer.toString('base64')}`); await x.close(); return s; }), 'base64');
+    const files = [at('a.jpg', small), at('rotta.jpg', 'non una foto'), at('b.jpg', small)];
+    let p = await start(); const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles(files); await still(p);
+    await p.evaluate(() => { const e = document.getElementById('stock'); e.value = 'kodak_ektar_100'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(400); await still(p); const was = await state(p);
+    await p.click('#u2export'); await p.click('#u2roll'); await p.waitForSelector('#u2share.u2gopri'); const said = await p.evaluate(() => document.getElementById('u2st').textContent), got = await share(p, '#u2share'), is = await state(p);
+    ok('a roll: the two good ones, the broken one named', got.length === 2 && /rotta\.jpg/.test(said), `${got.length}, ${said}`); ok('the first photo is back as it was', was === is, `${is}, not ${was}`); await p.close();
+    p = await start(); await p.waitForSelector('#u2done'); const again = await share(p, '#u2done'); ok('a page closed before Salva still has them', again.join() === got.join(), again.join());
+    await p.setInputFiles('#pick', files[2]); await still(p); await p.click('#u2export'); await p.click('#u2full'); await p.waitForSelector('#u2share.u2gopri'); const alone = await share(p, '#u2share'); ok('a photo of a roll is the one it gives alone', alone[0] === got[1], `${alone[0]}, not ${got[1]}`);
+    await c.close(); fs.rmSync(dir, { recursive: true });
+  };
   const resume = async () => {   // iOS closes the page: the photo, its edits and its undo are offered at the next start, to the byte
     const c = await browser.newContext({ ...PHONE, serviceWorkers: 'block' });
     const start = async () => { const p = await c.newPage(); p.setDefaultTimeout(40000); p.on('pageerror', (e) => errs.push(e.message)); await p.addInitScript(() => localStorage.setItem('fcf_hint', '1')); await p.goto(`${baseUrl}?preview=256`); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); return p; };
@@ -99,7 +117,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await roll();
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

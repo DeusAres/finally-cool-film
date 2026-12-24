@@ -18,7 +18,7 @@
 // Incolla take the same part of it, the look (ui2.js lookOf, user 2026-12-06): no exposure (user: "non vogliamo alzare o
 // abbassare la luminosità inconsapevolmente"), no Raddrizza, crop or quarter turn: the photo's own. On a photo never opened they wait as a patch, applied once it is decoded: the thumbnail
 // with the look is made in the background for the patched photos in view (one at a time, Libreria only).
-import { DESK, store, isTyping, sleep } from './util.js';
+import { DESK, store, isTyping, sleep, uniqueName } from './util.js';
 import { APP, pickFolder, folders, listFolder, fileOf } from './android.js';
 import { readRating } from './exif.js';
 import { loadPresets } from './presets.js';
@@ -429,9 +429,7 @@ export function initLibrary(api) {
         let got = null;
         await api.exportFull(false, (blob, name) => { got = { blob, name }; });
         if (!got) continue;   // the export failed: its error is on the status line
-        let nm = got.name, k = 1;
-        while (names.has(nm)) nm = got.name.replace(/(\.jpg)$/, `_${++k}$1`);
-        names.add(nm); ok++;
+        const nm = uniqueName(names, got.name); ok++;
         if (ts.length === 1) { single = { blob: got.blob, name: nm }; continue; }
         if (!zip) { zip = zipWriter(); part++; }
         await zip.add(nm, got.blob);

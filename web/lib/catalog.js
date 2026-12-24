@@ -47,3 +47,17 @@ export async function lastPhoto() {
     return file && edit ? { file, ...edit } : null;
   } catch { return null; }
 }
+
+// The JPEGs of a roll developed together (roll.js) until they are saved, in a database of their own for the same reason.
+const roll = database('fcf-roll', (db) => db.createObjectStore('done', { autoIncrement: true }));   // the Files
+/** Keep the finished `file` (`first`: a new roll, the last one's go) and give back the stored copy, whose bytes are on the disk and not
+ * in the page's memory; the file itself where the browser keeps nothing. */
+export async function keepDone(file, first) {
+  try {
+    if (first) await dropDone();
+    const key = await roll('done', 'readwrite', (s) => s.put(file));
+    return await roll('done', 'readonly', (s) => s.get(key)) ?? file;
+  } catch { return file; }
+}
+export const allDone = () => roll('done', 'readonly', (s) => s.getAll()).catch(() => []);
+export const dropDone = () => roll('done', 'readwrite', (s) => s.clear()).catch(() => {});

@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.29**: **Telefono: più foto insieme, un look per tutte, un solo salvataggio.**
+  - «Più foto insieme» nella schermata iniziale: scegli il look sulla prima, poi Esporta > «Tutte e 10 le foto». Con una foto già aperta: Esporta > «Altre foto con questo look».
+  - Ogni foto tiene la sua esposizione (e il suo Auto dello scanner, se acceso). Alla fine un solo «Salva nelle Foto»; la foto di partenza torna com'era, con i suoi Annulla.
+  - Una foto che non si apre viene saltata e detta per nome. «Ferma» tiene quelle già pronte. Se la pagina si chiude a metà, le foto già pronte si salvano al riavvio.
 - **v6.28**: **Auto dello scanner e Bordo a formato: i difetti trovati provandoli a fondo.**
   - Auto riconosce notti e tramonti anche nelle foto JPEG e HEIC, dai dati di scatto: il nero resta nero. Se il file non li ha, decide solo dall'immagine, come prima.
   - Auto dice cosa ha fatto con parole normali: «Su questa foto ho aperto le ombre e schiarito i mezzi toni».
