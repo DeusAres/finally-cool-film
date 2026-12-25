@@ -1032,9 +1032,10 @@ function showPreview({ turned = 0, later = false } = {}) {
   drawHistogram(before);
   shownCrop = viewCrop(); dissolve = MOTION.large;
   if (turned) { pic.turned(turned); if (!$('cropUI').hidden) enter($('cropUI'), { dur: MOTION.large }); }
+  else if (pic.waiting()) return;   // its thumbnail is on its way there (Libreria)
   else if (first) pic.appear();
   else if (later) pic.wait();
-  else if (!pic.waiting()) pic.dissolve(MOTION.quick);
+  else pic.dissolve(MOTION.quick);
 }
 
 // ---------- transform: quarter turns ----------
