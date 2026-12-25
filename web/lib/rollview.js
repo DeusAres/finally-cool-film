@@ -61,7 +61,7 @@ export function initRoll(api) {
   }
   const add = Object.assign(document.createElement('button'), { className: 'u2fr add', innerHTML: `${svg('save')}<span>Aggiungi</span>` });
   add.onclick = () => ui.pickMany(append);
-  /** The sheet, its panel, the header's words; the picker's strip. */
+  /** The sheet, its panel, the header's words. */
   function paint() {
     const n = items.length, it = items[cur];
     items.forEach(paintCell);
@@ -78,15 +78,6 @@ export function initRoll(api) {
       k.querySelectorAll('button').forEach((b) => { b.disabled = it !== live; });
     }
     q('#u2dropit').disabled = n < 2; q('#u2openit').disabled = !!it.dead;
-    drawStrip();
-  }
-  /** The picker's black strip: the photos as the film leaves them, the one in hand first in sight. */
-  let stripBox = null;
-  function drawStrip() {
-    if (!stripBox?.isConnected) return;
-    const srcs = items.map((it) => it.src ?? '');
-    if (stripBox.children.length !== srcs.length) stripBox.innerHTML = srcs.map(() => '<i></i>').join('');
-    [...stripBox.children].forEach((el, i) => { const bg = srcs[i] ? `url(${srcs[i]})` : ''; if (el.style.backgroundImage !== bg) el.style.backgroundImage = bg; el.classList.toggle('ls', !!items[i].wide); });
   }
 
   // ---------- one photo at a time ----------
@@ -264,9 +255,9 @@ export function initRoll(api) {
   addEventListener('pointerdown', () => { touched = performance.now(); }, { capture: true });
   addEventListener('pointermove', (e) => { if (e.buttons) touched = performance.now(); }, { capture: true, passive: true });
   const soon = (ms = 0) => { clearTimeout(timer); timer = setTimeout(pump, ms); };
-  /** The next thumbnail to develop, those in sight first; only where thumbnails are looked at (the sheet, the picker). */
+  /** The next thumbnail to develop, those in sight first; only on the sheet (the picker has its own developments, peek.js). */
   async function pump() {
-    if (busy || DESK.matches || document.hidden || !(seen() || ui.picking())) return;
+    if (busy || DESK.matches || document.hidden || !seen() || ui.picking()) return;
     const r = grid.getBoundingClientRect(), inSight = (it) => { const c = it.cell.getBoundingClientRect(); return c.bottom > r.top && c.top < r.bottom; };
     const todo = items.filter(wants), it = todo.find(inSight) ?? todo[0];
     if (!it) return;
@@ -320,9 +311,8 @@ export function initRoll(api) {
   for (const k of box.querySelectorAll('.u2k3 button')) k.onclick = () => { ui.step(k.parentElement.dataset.id, +k.dataset.d); paint(); };
   q('#u2openit').onclick = open; q('#u2dropit').onclick = drop;
   q('.u2msc').onclick = () => { const t = q('.u2msc').dataset.tool; open(); if (t) ui.openTool(t); };
-  for (const b of q('.u2rec').children) b.onclick = () => ui.openPicker();
-  ui.roll({ sheet, go, step, forAll, offer, append, seen, count: () => items.length, wake: soon,
-    strip: (host) => { stripBox = host; drawStrip(); }, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
+  [...q('.u2rec').children].forEach((b, i) => { b.onclick = () => ui.openPicker(i ? 'scan' : 'films'); });
+  ui.roll({ sheet, go, step, forAll, offer, append, seen, count: () => items.length, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
   return {
     start, rendered, kept, reopen, cur: () => cur,
     onChange: (fn) => { changed = fn; },

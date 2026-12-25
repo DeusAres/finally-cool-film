@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.2**: **Scelta della pellicola: la foto grande, le etichette sotto come una ghiera.**
+  - La foto resta in mano a mezzo schermo e cambia mentre giri: le etichette scorrono, quella al centro si apre, e quando si ferma è scelta. Le anteprime si preparano da sole, dalla più vicina; con più foto si passa all'altra con un dito di lato.
+  - Le pellicole sono per marca: Kodak, Fujifilm, Ilford, Altre in alto saltano alla loro prima.
+  - Sotto si passa tra Pellicola, Scanner e Preset, dal nome o scorrendo di lato; gli scanner sono etichette anche loro.
+  - Computer: passando il mouse su un'etichetta la foto la mostra.
 - **v7.1**: **Pellicole: si scorrono col dito, si applicano quando lo alzi.**
   - La fascia sotto il dito si apre e le altre le fanno posto. Finché tieni il dito giù non si sviluppa niente; se esci dalla lista resta la pellicola di prima.
 - **v7.0**: **Interfaccia nuova: il rullino come un provino a contatto, le pellicole come etichette.**

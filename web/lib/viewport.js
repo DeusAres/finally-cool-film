@@ -45,7 +45,8 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
     zoom = v.width / view.width; panX = v.left + v.width / 2 - r.left - r.width / 2; panY = v.top + v.height / 2 - r.top - r.height / 2;
   }
 
-  const fitToScreen = ({ smooth = false } = {}) => { if (active()) gliding(smooth, fit); };
+  /** The whole photo in sight; `change()`: gives the stage another room first, and the photo goes from where it was in the old one. */
+  const fitToScreen = ({ smooth = false, change = null } = {}) => { if (active()) gliding(smooth, () => { change?.(); fit(); }); else change?.(); };
   function fit() {
     stage.classList.remove('zoomed');
     const r = stage.getBoundingClientRect(), m = margins(), side = m.film ? 0 : PAD_X;   // a film's frame goes to the edges (drawing E6)

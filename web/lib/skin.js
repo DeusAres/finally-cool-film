@@ -55,8 +55,8 @@ body.u2roll:not(.u2desk) header { height: 52px; } body.u2roll:not(.u2desk) :is(#
 
 /* --- the roll (rollview.js, drawing E1): the look of all, the contact sheet on black, the photo in hand */
 #u2roll { display: none; } body.u2roll:not(.u2desk):not(.u2picking) #u2roll { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-/* behind the sheet and the picker the photo keeps its place, unseen: it is developed and measured there */
-body:is(.u2roll, .u2picking):not(.u2desk) #stage { position: fixed; inset: var(--stt, 0px) 0 var(--stb, 30%); visibility: hidden; pointer-events: none; } body.u2home #stage { background: none; } body.u2home #was { visibility: visible; } body.u2roll:not(.u2desk):not(.u2picking) #u2 { display: none; }
+/* behind the sheet the photo keeps its place, unseen: it is developed and measured there */
+body.u2roll:not(.u2desk):not(.u2picking) #stage { position: fixed; inset: var(--stt, 0px) 0 var(--stb, 30%); visibility: hidden; pointer-events: none; } body.u2home #stage { background: none; } body.u2home #was { visibility: visible; } body.u2roll:not(.u2desk):not(.u2picking) #u2 { display: none; }
 .u2rec { border-radius: var(--r); overflow: hidden; } .u2rec button { flex: 1; min-width: 0; height: 100%; border: 0; background: var(--key); color: var(--fg); display: flex; align-items: center; gap: 12px; padding: 0 14px; text-align: left; font: 600 16px/1.2 ${FONT}; cursor: pointer; }
 .u2rec button:first-child { background: var(--label); color: #14110F; } .u2rec button:last-child { border-left: 1px solid #D4D8D7; } .u2rec span { flex: 1; min-width: 0; } .u2rec small { display: block; font-weight: 450; font-size: 13px; margin-bottom: 1px; } .u2rec b { display: block; font-weight: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .u2rec svg { flex: none; width: 18px; height: 18px; } .u2rec button:last-child small { color: var(--muted); }
 #u2roll .u2rec { display: flex; flex: none; height: 60px; margin: 2px 12px 12px; }
@@ -141,7 +141,7 @@ body.ui2 #badge { top: 14px; background: var(--film); color: #F0F2F1; border-rad
 
 body.ui2:not(.u2desk) #u2pill { top: calc(56px + env(safe-area-inset-top)); } body.u2desk #u2pill { top: 78px; }
 /* over the last band or the sheet's last row, not over what is being looked at */
-body.u2picking:not(.u2desk) #u2pill { top: auto; bottom: calc(66px + max(8px, var(--sab))); } body.u2roll:not(.u2desk):not(.u2picking) #u2pill { top: auto; bottom: calc(190px + max(12px, var(--sab))); }
+body.u2picking:not(.u2desk) #u2pill { top: calc(72px + env(safe-area-inset-top)); } body.u2picking:not(.u2desk) #stage { background: var(--film); } body.u2roll:not(.u2desk):not(.u2picking) #u2pill { top: auto; bottom: calc(190px + max(12px, var(--sab))); }
 
 /* --- Trasforma's blocks, segments, swatches, menus */
 .u2tr { padding: 0 12px; } .u2tr .tilthead label { font-size: 16px; font-weight: 650; } .u2tr .iconbtn { box-shadow: inset 0 0 0 1.5px var(--line); } .u2tr .iconbtn:active { background-color: var(--seg); }
@@ -213,7 +213,6 @@ body.u2desk .u2sheet { border: 0; border-radius: 12px; }
 body.ui2.u2side .u2slot { flex: none; } body.ui2.u2side #u2 { border-left: 1px solid var(--line); }
 /* and the roll in two: the sheet, its panel beside it; the picker beside the photo; every control over the whole screen; the welcome's two buttons in a row */
 body.u2side.u2roll:not(.u2picking) #u2roll { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template: "sheet rec" auto "sheet pan" minmax(0, 1fr) / minmax(0, 1fr) 360px; } body.u2side .u2sheetg { grid-area: sheet; } body.u2side #u2roll .u2rec { grid-area: rec; } body.u2side .u2pan { grid-area: pan; }
-body.u2side.u2picking #stage { position: relative; inset: auto; visibility: visible; } body.u2side.u2picking .u2pstrip { display: none; }
 body.ui2.u2side .u2allsheet .u2sheet { left: 0; width: auto; margin: 0; }
 body.ui2.u2side #empty { flex-flow: row wrap; justify-content: center; align-content: safe center; gap: 8px 12px; } body.u2side #empty > :is(h2, .fine) { flex: 0 0 100%; margin: 0; text-align: center; } body.u2side #empty #helloFilm { flex: 0 0 min(100% - 32px, 640px); max-width: none; height: 132px; min-height: 0; } body.ui2.u2side #empty .btn { flex: 0 1 314px; min-height: 48px; }
 `;

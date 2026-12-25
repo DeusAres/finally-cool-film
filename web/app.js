@@ -30,6 +30,7 @@ import { tiltRuler } from './lib/ruler.js';
 import { hyperToneMap, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
+import { initPeek } from './lib/peek.js';
 import { developRoll } from './lib/roll.js';
 import { initLibrary } from './lib/library.js';
 import { initResume } from './lib/resume.js';
@@ -645,12 +646,12 @@ async function render() {
         const was = pic.waiting() ? null : wholeRect(view.getBoundingClientRect(), shownCrop);
         viewport.rest(); sizeView();
         if (was) viewport.glide(was, wholeRect(viewport.rect(), viewCrop()));
-      } else if (fade && !showingBefore) pic.keep();
+      } else if (fade && !showingBefore && !peek.up()) pic.keep();   // (the bands' preview is what is on screen, and fades itself)
       shownCrop = viewCrop();
       if (!low) dissolve = 0;
       if (frameLayer.dataset.key && frameLayer.dataset.key !== frameKey()) drawOverlays();   // a stock of the other kind: its film around it
       if (!showingBefore && low) drawReduced(img);
-      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); roll?.rendered(photo); resume?.changed(); pic.dissolve(fade || MOTION.standard); }
+      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); roll?.rendered(photo); resume?.changed(); peek.rendered(s); pic.dissolve(fade || MOTION.standard); }
       const t2 = performance.now(), ms = (v) => Math.round(v);
       status(`${r.w}×${r.h} · ${ms(t2 - t0)} ms (${hit ? 'cache' : 'render'} ${ms(t1 - t0)} · display ${ms(t2 - t1)})${gpu ? '' : ' CPU'}`);
       // a reduced step names its slider and scale (4.76: which slider is slow, from the user's log)
@@ -805,7 +806,7 @@ function beforeImage() {
 }
 function showBefore(on) {
   if (on === showingBefore || (on && !photo?.after)) return;
-  showingBefore = on; pic.drop();
+  showingBefore = on; pic.drop(); peekLayer.style.visibility = on ? 'hidden' : '';
   $('badge').style.display = on ? 'block' : 'none';
   loupe.show(!on);   // the tiles are the render's
   drawOverlays();
@@ -821,7 +822,9 @@ compare.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- zoom & pan (lib/viewport.js) ----------
 const CROP_GAP = 16;
-const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
+const peekLayer = Object.assign(document.createElement('div'), { id: 'peek' });
+view.after(peekLayer);
+const viewport = initViewport({ stage, view, layers: [view, peekLayer, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
   margins: () => frameM, active: () => !!photo, movers: [$('wrap'), $('cropUI')], onChange: () => { cropUI.place(); scheduleLoupe(); pic.moved(); },
   still: () => showingBefore,   // a finger holding the original (ui2.js) does not drag it away
   // Ritaglia: a handle sits on the box's corner; half of its 44 px reach stays off the phone's panel (a choice)
@@ -1019,7 +1022,7 @@ async function adoptPhoto(p) {
 function sizeView() {
   const { w, h } = outFrame(photo.preview.w, photo.preview.h);
   view.width = w; view.height = h;
-  view.style.width = w + 'px'; view.style.height = h + 'px';
+  for (const l of [view, peekLayer]) { l.style.width = w + 'px'; l.style.height = h + 'px'; }
   loupe.size();
   drawOverlays();
   fitToScreen();
@@ -1029,7 +1032,7 @@ function sizeView() {
 function showPreview({ turned = 0, later = false } = {}) {
   const first = view.style.display !== 'block';
   if (!first) { pic.keep(); viewport.rest(); }
-  frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
+  peek.drop(); frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
   loupe.sync(null); dropFullFrame();   // and its full-resolution frame and tiles
   view.style.display = 'block'; $('tools').hidden = false;
   const away = () => { $('empty').style.display = 'none'; };
@@ -1646,6 +1649,34 @@ async function developThumb(it) {
   }
 }
 
+// ---------- the bands' previews (lib/peek.js): the photo on screen as another film or scanner leaves it ----------
+// PEEK_PX: long side. The phone gives the photo about half its height beside the bands (~1000 of an iPhone's px): a little soft while it turns, a
+// third of the preview's time to develop (a choice).
+const PEEK_PX = 800, PEEK_Q = 0.9;
+const autoKeysOn = () => scanAutoOn() && (keysAreAuto() || AUTO_KEYS.every((id) => +$(id).value === 0));   // as withScanAuto: the keys are looked for again
+const peek = initPeek({ host: peekLayer, free: () => gpu && photo && idle(), log,
+  key: () => { const u = ui(); if (autoKeysOn()) for (const id of AUTO_KEYS) delete u[id]; return JSON.stringify([frameGen, u, viewCrop(), autoKeysOn()]); },
+  async develop({ film: id, scanner: sc }) {
+    if (!await fetchProfile(id) || !idle()) return null;
+    rendering = true;   // held as by a render, as developThumb
+    let img;
+    try {
+      const p = { ...photo, auto: NO_AUTO, inv: null }, pv = p.preview, s = { u: ui(), crop: viewCrop(), film: id, scanner: sc, photo: p, auto: NO_AUTO, inv: null };
+      prepareScanner(s.u.ev, s.u, s); s.auto = p.auto; s.inv = p.inv;
+      if (autoKeysOn() && !neutralScan(sc)) Object.assign(s.u, (await trialKeys(s, await sceneEv100(p))).keys);
+      const o = outFrame(pv.w, pv.h, s.crop), k = Math.min(1, PEEK_PX / Math.max(o.w, o.h));
+      const frame = { ...pv, w: Math.round(pv.w * k), h: Math.round(pv.h * k) }, r = outFrame(frame.w, frame.h, s.crop);
+      img = new ImageData(r.w, r.h, { colorSpace: OUT_SPACE });
+      syncEngine(s, { region: { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h }, filmCache: false });
+      await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), s);
+    } finally { rendering = false; if (dirty) render(); }
+    const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+    c.getContext('2d', { colorSpace: OUT_SPACE }).putImageData(img, 0, 0);
+    const blob = await new Promise((done) => c.toBlob(done, 'image/jpeg', PEEK_Q));
+    c.width = c.height = 0;   // its memory now (iOS)
+    return blob;
+  } });
+
 let rolling = false;   // exportRoll at work: the photos it opens are not the last one worked on (resume.js)
 /** Every photo of the roll exported with its own settings (`hooks`: lib/roll.js at, stopped); then the one on screen is back as it was. */
 async function exportRoll(hooks) {
@@ -1768,7 +1799,7 @@ if (UI2) {
     snapshot: UI2_SNAPSHOT, restore: ui2Restore,
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
-    cropGrid: (on) => cropUI.guide(on), fit: () => fitToScreen(), library: () => lib,
+    cropGrid: (on) => cropUI.guide(on), fit: (how) => fitToScreen(how), peek, library: () => lib,
     format: (id, v) => FORMAT[id](v, photo?.preview.raw?.light),
     landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },

@@ -60,12 +60,12 @@ const val = (id) => document.getElementById(id).value;
   const scanAuto = async () => {   // the scanner's Auto stays on for the next photo, says what it did, and off gives the keys back
     const u = await open(PHONE), { p } = u, keys = () => p.evaluate(() => ['labD', 'labGrad', 'labHi', 'labLo', 'htHi', 'htLo'].map((i) => document.getElementById(i).value).join()), said = () => p.evaluate(() => document.querySelector('.u2tool[data-id=scan] .u2say').textContent);
     const settle = async () => { await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(200); };
-    await p.setInputFiles('#pick', photo); await settle(); await p.click('#u2look'); await p.waitForTimeout(400); await p.click('[data-scan=scanFrontier]'); await settle();
+    await p.setInputFiles('#pick', photo); await settle(); await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=scan]'); await p.click('.u2pkscans [data-scan=scanFrontier]'); await settle();
     await p.click('.u2sauto'); await settle(); const a = await said(); ok('the scanner\'s Auto says what it did', /^(Su questa foto ho |Questa foto era già a posto)/.test(a), a);
     await p.setInputFiles('#pick', file('b.jpg')); await settle(); const b = await said(); ok('and does it on the next photo', /^(Su questa foto ho |Questa foto era già a posto)/.test(b), b);
     await p.evaluate(() => { const e = document.getElementById('matRatio'); e.value = '0.5625'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(500);
     const r = await p.evaluate(() => [document.getElementById('matLayer').getBoundingClientRect().bottom, document.querySelector('#u2').getBoundingClientRect().top].map(Math.round)); ok('a 9:16 sheet is seen whole above the panel', r[0] <= r[1] + 1, r.join());
-    await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
+    await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=scan]'); await p.click('.u2pkauto .u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
   };
   const slider = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg'));
@@ -147,7 +147,10 @@ const val = (id) => document.getElementById(id).value;
   const seen = async () => {   // on to photos whose thumbnail is not there yet: each is on screen once it is developed
     const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), file('b.jpg'), file('c.jpg')]); await u.quiet();
     const out = []; await p.click('#u2openit'); for (let i = 0; i < 2; i++) { await p.click('#u2next'); await p.waitForTimeout(300); await u.quiet(); out.push(await p.evaluate(() => getComputedStyle(document.getElementById('wrap')).visibility)); }
-    ok('a photo opened before its thumbnail is on screen', out.every((v) => v === 'visible'), out.join()); await p.context().close();
+    ok('a photo opened before its thumbnail is on screen', out.every((v) => v === 'visible'), out.join());
+    // the picker's previews are of the photo in hand: another one, with another film, is not under the last one's
+    await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pkbar [data-tab=Ilford]'); await p.waitForTimeout(600); await u.quiet(); await p.click('.u2pkgo.prev'); await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(2500);
+    const other = await p.evaluate(() => [document.getElementById('stock').value, document.querySelectorAll('#peek img').length, document.querySelector('.u2pkbar .on').dataset.tab].join()); ok('from the picker to another photo: its film, no preview left over it', other === 'kodak_gold_200,0,Kodak', other); await p.context().close();
   };
   const unsaved = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg')); await u.quiet();

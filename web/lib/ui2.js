@@ -21,7 +21,7 @@ import { allDone, dropDone } from './catalog.js';
 import { zipWriter } from './zip.js';
 import { MOTION, MOTION_CSS, enter, leave, swap, morph, pullDown, glow, reflow, reduced } from './motion.js';
 import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
-import { filmPicker, bandList, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
+import { filmPicker, filmWheel, STOCK_IDS, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
 import { CHAR, WIDTH, scaleHTML, stretch } from './scale.js';
 import { SKIN_CSS, TONES, toneChosen, chooseTone, setTone } from './skin.js';
 
@@ -321,6 +321,7 @@ export function initUI2(api) {
     clearTimeout(stepTimer); stepTimer = 0;   // a step still to commit was the last photo's
     era++; want = 0; walking = half = false;
     ({ hist, at } = h);
+    if (picking()) picked0 = hist[at];   // another of the roll's, from the picker
     syncUndo(); moved(); draw(false);
   }
   $('u2undo').onclick = () => go(-1);
@@ -654,7 +655,11 @@ export function initUI2(api) {
   let picked0 = null;   // the edit state it was opened on
   let forSheet = null;   // a choice made in it may still be landing after Fatto (a film takes a render): { sheet: every photo's, not only the opened one's }; null: nothing on its way
   const picker = filmPicker(document.querySelector('.u2pkbar'), $('u2pk'), {
-    value: () => $('stock').value, choose: chooseFilm, done: () => closePicker(),
+    film: { value: () => $('stock').value, choose: chooseFilm },
+    scan: { value: () => SCANS.find((b) => $(b).getAttribute('aria-checked') === 'true'), choose: chooseScan },
+    done: () => closePicker(), hold: (on) => api.peek.hold(on),
+    aim: (x) => api.peek.aim({ film: x?.film ?? $('stock').value, scanner: x?.scan ? SCAN_KIND[x.scan] : scannerNow() }),
+    page: (id) => api.peek.open(() => (id === 'films' ? STOCK_IDS.map((film) => ({ film, scanner: scannerNow() })) : id === 'scan' ? SCANS.map((b) => ({ film: $('stock').value, scanner: SCAN_KIND[b] })) : [])),
     scanner: (host) => { host.innerHTML = sliderPane('scan'); wireOne(host.firstElementChild, 'scan'); },
     presets: (host) => { const typed = host.querySelector('.u2pname')?.value ?? '', y = host.querySelector('.u2plist')?.scrollTop ?? 0; host.innerHTML = presetsPane(); wirePresets(host); host.querySelector('.u2pname').value = typed; host.querySelector('.u2plist').scrollTop = y; },
   });
@@ -664,32 +669,51 @@ export function initUI2(api) {
     if (!tools.hidden) pill.developing();
     syncDock();
   }
-  const strip = document.createElement('div'); strip.className = 'u2pstrip'; $('u2pk').prepend(strip);
-  /** The stage stays where it is, unseen, under the sheet and the picker (skin.js): the photo in it needs no fit for them, and can go back from there. */
+  /** Likewise for a scanner: its own button of the page applies it (app.js). */
+  function chooseScan(b) { $(b).click(); haptic(); pill.developing(); }
+  // the roll's other photos, from the picker: the two arrows on the photo, or a finger across it
+  $('stage').insertAdjacentHTML('beforeend', `<button class="u2pkgo prev overlay" aria-label="Foto prima">${svg('left')}</button><button class="u2pkgo next overlay" aria-label="Foto dopo">${svg('right')}</button>`);
+  const pkGo = [...document.querySelectorAll('.u2pkgo')], another = (d) => { picker.settle(); roll.go(d); };
+  pkGo.forEach((b, i) => { b.onclick = () => another(i ? 1 : -1); });
+  {
+    const SWIPE_PX = 50;   // shorter, or more down than across: not a change of photo (a choice, as the gestures of a gallery)
+    let from = null;
+    $('stage').addEventListener('touchstart', (e) => { const t = e.touches[0]; from = picking() && !DESK.matches && e.touches.length === 1 && !$('stage').classList.contains('zoomed') ? [t.clientX, t.clientY] : null; }, { passive: true });
+    $('stage').addEventListener('touchend', (e) => {
+      if (!from) return;
+      const t = e.changedTouches[0], dx = t.clientX - from[0], dy = t.clientY - from[1]; from = null;
+      if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > 2 * Math.abs(dy)) { const b = pkGo[dx < 0 ? 1 : 0]; if (document.body.classList.contains('u2many') && !b.disabled) b.click(); }
+    }, { passive: true });
+  }
+  /** The stage stays where it is, unseen, under the sheet (skin.js): the photo in it needs no fit for it, and can go back from there. */
   function keepStage() {
     const r = $('stage').getBoundingClientRect(), s = document.body.style;
-    if (DESK.matches || onSheet() || picking() || tools.hidden) return;
+    if (DESK.matches || onSheet() || tools.hidden) return;
     s.setProperty('--stt', `${r.top}px`); s.setProperty('--stb', `${innerHeight - r.bottom}px`);
   }
   addEventListener('resize', () => { for (const k of ['--stt', '--stb']) document.body.style.removeProperty(k); });
   function openPicker(tab) {
     if (tools.hidden) return;
     if (picking()) { picker.show(tab); return; }
+    if (DESK.matches && tab === 'scan') tab = 'films';   // both in its card
     fine(false); flush(); picked0 = hist[at]; forSheet = { sheet: onSheet() };
-    keepStage(); document.body.classList.add('u2picking'); syncCrop(); syncTone();
-    roll?.strip(strip); roll?.wake();
-    picker.show(tab); enter($('u2pk'), { from: DESK.matches ? 'top' : 'bottom', by: 40 }); haptic();
+    syncCrop();
+    const change = () => { document.body.classList.add('u2picking'); syncTone(); };
+    if (DESK.matches) change(); else { api.fit({ smooth: !onSheet(), change }); if (onSheet()) enter($('wrap')); }
+    picker.show(tab, true); picker.aimed(); enter($('u2pk'), { from: DESK.matches ? 'top' : 'bottom', by: 40 }); haptic();
   }
   function closePicker() {
     if (!picking()) return;
-    document.body.classList.remove('u2picking'); syncCrop(); syncTone();
-    if (!DESK.matches && !onSheet()) { api.fit(); enter(u2, { from: 'bottom', by: 40 }); }
+    picker.settle(); api.peek.close();   // Fatto while the bands still turn: the one in the middle
+    const change = () => { document.body.classList.remove('u2picking'); syncCrop(); syncTone(); };
+    if (DESK.matches || onSheet()) change(); else { api.fit({ smooth: true, change }); enter(u2, { from: 'bottom', by: 40 }); }
+    roll?.wake();
     syncDock(); showChip(false); haptic();
     const mine = forSheet, from = picked0, my = era;
     api.landed().then(() => { if (forSheet !== mine) return; forSheet = null; if (my === era && !mine.sheet) roll?.offer(from, hist[at]); });
   }
   $('u2look').onclick = () => openPicker(); $('u2prev').onclick = () => roll.go(-1); $('u2next').onclick = () => roll.go(1); $('u2back').onclick = () => { fine(false); roll.sheet(); haptic(); };
-  for (const b of $('u2rec').children) b.onclick = () => (picking() ? closePicker() : openPicker());
+  [...$('u2rec').children].forEach((b, i) => { b.onclick = () => (picking() ? closePicker() : openPicker(i ? 'scan' : 'films')); });
   addEventListener('pointerdown', (e) => { if (DESK.matches && picking() && !e.target.closest('#u2pk, #u2rec')) closePicker(); }, { capture: true });
   function syncNav() { document.querySelectorAll('.u2nav button').forEach((b) => { const on = b.dataset.g === group; b.classList.toggle('on', on); b.setAttribute('aria-current', on); }); }
   document.querySelectorAll('.u2nav button').forEach((b) => b.onclick = () => {
@@ -802,7 +826,7 @@ export function initUI2(api) {
     const worn = loadPresets().find(wears), sauto = scannerNow() === 'none' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`;
     const [grid, tilt, ...others] = Object.keys(TR_NAMES);
     sheet('Tutti i comandi', `${part('Base', cell('stock', 'Pellicola', filmOf($('stock').value).short) + cells(toolsOf('base')) + cell('presets', 'Preset', worn?.name ?? 'nessuno'))}
-      ${part('Scanner', cell('stock', 'Scanner', SCANNER_NAME[scannerNow()]) + cells(toolsOf('scanner').filter((id) => id !== 'scan')), sauto)}
+      ${part('Scanner', cell('scan', 'Scanner', SCANNER_NAME[scannerNow()]) + cells(toolsOf('scanner').filter((id) => id !== 'scan')), sauto)}
       ${part('Trasforma', cells([grid, tilt]) + cell('rotL', 'Ruota 90°', 'a sinistra') + cell('rotR', 'Ruota 90°', 'a destra') + cells(others))}
       ${part('Effetti', cells(toolsOf('effects')))}`, (s) => {
       s.classList.add('u2allsheet'); s.querySelector('.u2sheet').classList.add('u2light');
@@ -812,7 +836,7 @@ export function initUI2(api) {
       const a = s.querySelector('.u2sauto'); if (a) a.onclick = () => { close(); scanAuto(); };
       s.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
         const t = b.dataset.go; close();
-        if (t === 'stock') openPicker(); else if (t === 'presets') openPicker('presets'); else if (t === 'rotL' || t === 'rotR') $(t).click(); else pickTool(t);
+        if (t === 'stock') openPicker('films'); else if (t === 'scan' || t === 'presets') openPicker(t); else if (t === 'rotL' || t === 'rotR') $(t).click(); else pickTool(t);
       });
     });
   };
@@ -1058,15 +1082,14 @@ export function initUI2(api) {
   {
     const shelf = $('helloFilm'), booting = () => { shelf.inert = /^(Caricamento|Errore avvio)/.test(st.textContent); };
     shelf.classList.add('u2bands');
-    const bands = bandList(shelf, { value: () => $('stock').value, choose: chooseFilm });
-    new ResizeObserver(() => bands.mark(true)).observe(shelf);   // the chosen one in sight as the welcome takes its size
+    filmWheel(shelf, { value: () => $('stock').value, choose: chooseFilm });
     new MutationObserver(booting).observe(st, { childList: true }); booting();
     syncEmpty(); syncExport();
   }
   // a new photo: the history starts again from its state
   // --- the mascot (mascot.js): advice on the rendered frame, a tap on it opens the tool
   function openTool(id) {
-    if (id === 'stock' || (id === 'scan' && !DESK.matches)) { openPicker(); return; }
+    if (id === 'stock' || (id === 'scan' && !DESK.matches)) { openPicker(id === 'scan' ? 'scan' : 'films'); return; }
     const g = GROUPS.find((x) => x.tools.includes(id))?.id;
     if (!g || !visible(id)) return;
     if (!DESK.matches) { closePicker(); pickTool(id); return; }
@@ -1104,7 +1127,7 @@ export function initUI2(api) {
     place(i, n, all) {
       $('u2count').textContent = all ? nPhotos(n) : n > 1 ? `${i + 1} di ${n}` : '';
       saves.phone = all && n > 1 ? `Salva ${n}` : 'Salva'; saySave();
-      $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; $('u2forall').hidden = n < 2;
+      $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; pkGo[0].disabled = $('u2prev').disabled; pkGo[1].disabled = $('u2next').disabled; $('u2forall').hidden = n < 2;
     },
     /** Desktop: `n` photos on the sheet. */
     counted(n) { saves.desk = n > 1 ? `${EXPORT} ${n}` : EXPORT; saySave(); $('u2forlook').hidden = n < 2; },

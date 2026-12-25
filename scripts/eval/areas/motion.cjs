@@ -9,6 +9,7 @@ const PHONE = { viewport: { width: 393, height: 659 }, isMobile: true, hasTouch:
 const JUMP_PX = 3;      // what an interruption may move at once (rounding, a slightly different shape), not seen as a jump (a choice)
 const MID_MS = 60;      // into a motion: on its way, far from both ends
 const LAYOUTS = 3;      // layouts a whole transition may cost after it has started: what leaves is taken away, a message is said (a choice)
+const PEEKS_MS = 6000;   // the first previews of the films, on this container's software GPU (~0.3 s each, measured)
 let bad = 0, done = 0;
 const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(`  ${name}${seen === '' ? '' : `: ${seen}`}`); } };
 
@@ -88,18 +89,31 @@ const watch = () => {
   ok('a tap on a pane still coming in', await p.evaluate(() => +M.$('#ev').value) > ev0);
   await p.evaluate(() => M.end()); ok('tools: at rest', !(r = await u.rest()), r); await u.quiet();
 
-  // the bands: the picker comes up over the photo; a band tapped while it still does is taken; closed at once and opened again
-  await p.evaluate(() => { M.$('#u2look').click(); M.at(100); }); await u.touch('touchStart', [100, 400]); await u.touch('touchEnd');
-  const taken = await p.evaluate(() => M.$('#stock').value); ok('a band tapped while the bands come up', taken !== 'kodak_gold_200', taken);
+  // the bands: the picker comes up under the photo; a band tapped while it still does is taken; closed at once and opened again
+  const W = '#u2pk [data-page=films]';
+  const wheel = () => p.evaluate((W) => { const l = [...document.querySelectorAll(`${W} .u2band`)], f = M.box(W), mid = (f[1] + f[3]) / 2; return { film: M.$('#stock').value, open: l.filter((x) => +x.style.getPropertyValue('--w') > 0.5).map((x) => x.dataset.film).join(), middle: l.find((x) => { const r = x.parentElement.getBoundingClientRect(); return r.top <= mid && r.bottom > mid; })?.dataset.film, tab: M.$('.u2pkbar .on')?.dataset.tab, over: document.querySelectorAll('#peek img').length, status: M.$('#status').textContent, x: (f[0] + f[2]) / 2, y: f[3] - 30 }; }, W);
+  const say = (s) => `${s.film}, open ${s.open}, middle ${s.middle}, ${s.tab}, over ${s.over}`;
+  await p.evaluate(() => { M.$('#u2look').click(); M.at(100); }); const w0 = await wheel(); await u.touch('touchStart', [100, w0.y]); await u.touch('touchEnd');
+  const taken = await p.evaluate(() => M.$('#stock').value); ok('a band tapped while the bands come up', taken !== w0.film, taken);
   await p.evaluate(() => { M.$('#u2pkdone').click(); M.$('#u2look').click(); M.$('#u2pkdone').click(); M.$('#u2look').click(); }); await p.evaluate(() => M.end()); await u.quiet(); ok('bands: at rest', !(r = await u.rest()), r);
-  ok('the chosen one in sight, the tallest', await p.evaluate(() => { const l = [...document.querySelectorAll('#u2pk .u2band')], on = l.find((b) => b.getAttribute('aria-checked') === 'true'), b = M.box(on), f = M.box('#u2pk .u2bands'); return l.every((x, i) => x === on || (l[i + 1] ? M.box(l[i + 1])[1] : 1e9) - M.box(x)[1] < (l[l.indexOf(on) + 1] ? M.box(l[l.indexOf(on) + 1])[1] : 1e9) - M.box(on)[1] || !l[i + 1]) && b[1] >= f[1] - 1 && b[3] <= f[3] + 1; }));
-  // a finger slides over them: the one under it opens, nothing is developed until it leaves; off the list, nothing changes
-  const bands = () => p.evaluate(() => { const l = [...document.querySelectorAll('#u2pk .u2band')]; return { film: M.$('#stock').value, open: l.filter((x) => +x.style.getPropertyValue('--w') > 0.9).map((x) => x.dataset.film).join(), at: l.map((x) => { const r = M.box(x); return [x.dataset.film, r[1] + 20]; }) }; });
-  const b0 = await bands(), ys = Object.fromEntries(b0.at), [from, over, to] = ['kodak_ultramax_400', 'kodak_ektar_100', 'fujifilm_c200'].map((f) => ys[f]);
-  await u.touch('touchStart', [100, from]); for (let y = from; y <= over; y += 12) await u.touch('touchMove', [100, y]); await u.touch('touchMove', [100, over]); await p.waitForTimeout(500); const b1 = await bands();
-  ok('a finger over the bands opens the one under it and chooses nothing', b1.open === 'kodak_ektar_100' && b1.film === b0.film, `${b1.open}, ${b1.film}`);
-  await u.touch('touchMove', [100, to]); await u.touch('touchEnd'); const b2 = await bands(); ok('the one it leaves is chosen', b2.film === 'fujifilm_c200' && b2.open === 'fujifilm_c200', `${b2.film}, ${b2.open}`); ok('and settles', !(r = await u.rest()), r); await u.quiet();
-  await u.touch('touchStart', [100, from]); await u.touch('touchMove', [100, over]); await u.touch('touchMove', [100, 5]); await u.touch('touchEnd'); const b3 = await bands(); ok('let go off the list: as it was', b3.film === 'fujifilm_c200' && b3.open === 'fujifilm_c200', `${b3.film}, ${b3.open}`);
+  const w1 = await wheel(); ok('the chosen one open in the middle', w1.open === w1.film && w1.middle === w1.film, say(w1));
+  ok('the photo has the more of the screen, large', await p.evaluate(() => { const s = M.box('#stage'), v = M.box('#view'); return s[3] - s[1] > innerHeight * 0.45 && (v[2] - v[0] > innerWidth * 0.9 || v[3] - v[1] > (s[3] - s[1]) * 0.8); }));
+  // the wheel turned by a finger: the photo as each film leaves it, nothing chosen or rendered whole until it stops; the maker follows
+  await p.waitForFunction(() => !document.querySelector('#status').textContent.startsWith('Sviluppo')); await p.waitForTimeout(PEEKS_MS); const w2 = await wheel();
+  await u.touch('touchStart', [w2.x, w2.y]); for (let i = 1; i <= 20; i++) { await u.touch('touchMove', [w2.x, w2.y - 9 * i]); await p.waitForTimeout(16); } await p.waitForTimeout(500); const w3 = await wheel();
+  ok('a finger turns the bands: the photo as the one in the middle, and chooses nothing', w3.open !== w2.open && w3.over === 1 && w3.film === w2.film && w3.status === w2.status, say(w3));
+  await u.touch('touchEnd'); await p.waitForTimeout(700); await u.quiet(); await p.waitForTimeout(400); const w4 = await wheel();
+  ok('let go: the one it stops on is chosen', w4.film === w4.open && w4.film === w4.middle && w4.film !== w2.film && !w4.over, say(w4)); ok('and settles', !(r = await u.rest()), r);
+  await p.click('.u2pkbar [data-tab=Fujifilm]'); await p.waitForTimeout(700); await u.quiet(); const w5 = await wheel(); ok('a maker: its first film', w5.film === 'fujifilm_c200' && w5.middle === w5.film && w5.tab === 'Fujifilm', say(w5));
+  await p.click('.u2pkbar [data-tab=Altre]'); await p.evaluate(() => M.$('#u2pkdone').click()); ok('Fatto while they turn: the one asked for', (await wheel()).film === 'harman_phoenix_200', (await wheel()).film); await u.quiet();
+  // the scanner beside them: by its name, or a finger sideways
+  await p.evaluate(() => M.$('#u2look').click()); await u.rest(); await p.waitForTimeout(300);
+  const page = () => p.evaluate(() => M.$('.u2pktabs .on').dataset.tab + Math.round(M.$('.u2pklist').scrollLeft / innerWidth)), w6 = await wheel();
+  await p.click('.u2pktabs [data-tab=scan]'); await p.waitForTimeout(700); ok('the scanner by its name', await page() === 'scan1', await page()); const chosen = (await wheel()).film;
+  for (const [way, to] of [[1, 'films0'], [-1, 'scan1'], [1, 'films0']]) {
+    const x = way > 0 ? 60 : 330, y = w6.y - 60; await u.touch('touchStart', [x, y]); for (let i = 1; i <= 12; i++) { await u.touch('touchMove', [x + way * 22 * i, y]); await p.waitForTimeout(16); } await u.touch('touchEnd'); await p.waitForTimeout(900);
+    ok('a finger sideways changes page and chooses nothing: ' + to, await page() === to && (await wheel()).film === chosen && await p.evaluate(() => document.getElementById('scanNone').getAttribute('aria-checked')) === 'true', `${await page()}, ${(await wheel()).film}`);
+  }
   await p.evaluate(() => M.$('#u2pkdone').click()); ok('the bands away: at rest', !(r = await u.rest()), r);
 
   // a sheet: open, closed, open; the app under it at once
