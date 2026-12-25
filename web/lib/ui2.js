@@ -230,6 +230,7 @@ export function initUI2(api) {
     const on = tools.hidden, was = document.body.classList.contains('u2empty');
     document.body.classList.toggle('u2empty', on);
     if (!was || on) return;
+    draw(false);   // the film chosen on the welcome is on its chip from the first moment
     coverSync(); $('fit').click();   // the photo was fitted to a stage without the panel
     if (!DESK.matches && !SIDE.matches) enter(u2, { from: 'bottom' });
   };
