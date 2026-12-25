@@ -114,7 +114,7 @@ body.u2fine:not(.u2desk) .u2row .u2track { margin: 0 14px 0 28px; height: 46px; 
 body.ui2:not(.u2desk) .u2track::before, body.ui2:not(.u2desk) :is(.u2fill, .u2zero) { display: none; }
 .u2ticks { position: absolute; inset: 0 14px; pointer-events: none; } body.u2desk .u2ticks { display: none; }
 .u2ticks i { position: absolute; left: calc(var(--at) * 100%); top: 4px; width: 1.5px; height: 9px; margin-left: -.75px; background: var(--muted); opacity: .75; } .u2ticks .mj { height: 13px; opacity: 1; } .u2ticks .df { width: 3px; margin-left: -1.5px; height: 16px; background: var(--fg); opacity: 1; }
-.u2ticks em { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); font: 500 12px/1.25 ${FONT}; color: var(--muted); white-space: nowrap; }
+.u2ticks em { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); font: 500 12px/1.25 ${FONT}; color: var(--muted); white-space: nowrap; } .u2ticks em[hidden] { display: none; }
 body.ui2:not(.u2desk) .u2row .u2range { height: 48px; } body.ui2:not(.u2desk) .u2row .u2range::-webkit-slider-runnable-track { height: 48px; }
 body.ui2:not(.u2desk) .u2row .u2range::-webkit-slider-thumb { height: 48px; margin: 0; border-radius: 0; box-shadow: none; background: linear-gradient(var(--accent) 0 0) 50% 4px / 3px 26px no-repeat; }
 /* the strip: five tools a turn, Tutti always there */

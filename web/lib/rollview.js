@@ -155,12 +155,16 @@ export function initRoll(api) {
     if (live) { ui.flush(); stow(); }
     items = files.map(itemOf); cur = 0;
     hold(null); body.classList.toggle('u2roll', files.length > 1); ui.screen(); paint();
-    if (edited || before.items.length > 1) ui.note(files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto', { action: 'Torna a prima', run: () => { stow(); ({ items, cur } = before); body.classList.toggle('u2roll', before.was); ui.screen(); paint(); const i = cur; cur = -1; bring(i); } });
-    const mine = items;
+    const mine = items, back = () => { stow(); ({ items, cur } = before); body.classList.toggle('u2roll', before.was); ui.screen(); };
     for (let i = 0; i < mine.length; i++) {   // the first that opens
-      if (await bring(i)) { settle(mine, live.hist[0]); paint(); soon(); return; }
+      if (await bring(i)) {
+        settle(mine, live.hist[0]); paint(); soon();
+        if (edited || before.items.length > 1) ui.note(files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto', { action: 'Torna a prima', run: () => { const i = before.cur; back(); cur = -1; bring(i); } });
+        return;
+      }
       if (items !== mine || cur !== i) return;
     }
+    if (before.items.length) { back(); if (api.live()?.file === items[cur].file) live = items[cur]; paint(); soon(); }   // none does: what was here stays
   }
   /** More photos at the end: the look of the one in hand. */
   function append(files) {

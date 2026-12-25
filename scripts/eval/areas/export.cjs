@@ -46,10 +46,10 @@ const moveAll = () => {
     await p.evaluate(() => document.querySelector('.u2x')?.click()); await p.waitForTimeout(260); return p.evaluate(() => window.__shared);
   };
   // the crop: the same file from Ritaglia as from Base; and with everything moved meanwhile
-  await p.setInputFiles('#pick', big); await u.quiet(); await p.click('.u2nav [data-g=scanner]'); await p.waitForTimeout(330); await p.click('[data-scan=scanFrontier]'); await u.quiet(); await u.set({ htHi: 5, htLo: 5, dust: 0.3, frame: 3 }); await u.quiet();
-  await p.click('.u2nav [data-g=transform]'); await p.waitForTimeout(330); await p.click('.u2t[data-t=crop]'); await p.waitForTimeout(260); await p.click('[data-crop-format="2"]'); await u.quiet();
+  await p.setInputFiles('#pick', big); await u.quiet(); await p.click('#u2look'); await p.waitForTimeout(330); await p.click('[data-scan=scanFrontier]'); await u.quiet(); await p.click('#u2pkdone'); await p.waitForTimeout(330); await u.set({ htHi: 5, htLo: 5, dust: 0.3, frame: 3 }); await u.quiet();
+  await p.click('.u2t[data-t=crop]'); await p.waitForTimeout(260); await p.click('[data-crop-format="2"]'); await u.quiet();
   const crop = await save(), [w, h] = crop.size.split('x').map(Number); ok('exported from Ritaglia: the crop', Math.abs(w - h) <= 2, crop.size);
-  await p.click('.u2nav [data-g=base]'); await u.quiet(); const base = await save(); ok('the same file from Ritaglia as from Base', crop.sha === base.sha, `${crop.size} ${crop.sha}, ${base.size} ${base.sha}`);
+  await p.click('.u2t[data-t=ev]'); await u.quiet(); const base = await save(); ok('the same file from Ritaglia as from Base', crop.sha === base.sha, `${crop.size} ${crop.sha}, ${base.size} ${base.sha}`);
   const moved = await save(() => p.evaluate(moveAll)); ok('what moves during an export does not change it', moved.sha === base.sha, `${moved.size} ${moved.sha}, not ${base.size} ${base.sha}`);
   // the format of the Bordo: the whole picture on a sheet of 4:5, no wider than it need be (the frame off, no width: it touches the sides)
   await p.setInputFiles('#pick', big); await u.quiet(); await u.set({ frame: 0, borderPct: 0, matRatio: '0.8' }); await u.quiet();
@@ -71,7 +71,7 @@ const moveAll = () => {
 
   // a film's profile that never comes (weak signal) holds nothing else: a preset asks for one; the undo and the export after it go on without
   u = await open({ ...PHONE, serviceWorkers: 'block' }, 256, async (c) => { await c.route(/portra_160/, () => new Promise(() => {})); await c.addInitScript(() => localStorage.setItem('fcf_presets', JSON.stringify([{ name: 'P', ver: 2, v: { vibrance: 50 }, film: 'kodak_portra_160', scanner: 'none' }]))); });
-  p = u.p; const at = () => p.evaluate(() => [document.getElementById('vibrance').value, document.getElementById('stock').value].join()), wear = async () => { await p.click('.u2nav [data-g=presets]'); await p.waitForTimeout(330); await p.click('.u2papply'); await p.waitForTimeout(400); };
+  p = u.p; const at = () => p.evaluate(() => [document.getElementById('vibrance').value, document.getElementById('stock').value].join()), wear = async () => { await p.click('#u2look'); await p.click('.u2pkbar [data-tab=presets]'); await p.waitForTimeout(330); await p.click('.u2papply'); await p.waitForTimeout(400); await p.click('#u2pkdone'); await p.waitForTimeout(330); };
   await p.setInputFiles('#pick', small); await u.quiet(); await p.click('.u2t[data-t=grain]'); await p.waitForTimeout(260); await p.click('[data-step="1"]'); await p.waitForTimeout(700); await wear(); await p.click('#u2undo'); await p.waitForTimeout(2500); ok('a profile that never comes: Annulla works', await at() === '0,kodak_gold_200', await at());
   await wear(); const got = await save(); ok('a profile that never comes: the export too', got.size !== 'no file', got.sha); await p.context().close();
 

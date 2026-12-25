@@ -22,7 +22,7 @@ const shortReach = (reach) => [...document.querySelectorAll('header button, #u2 
   return [[-d, 0], [d, 0], [0, -d], [0, d]].some(([dx, dy]) => { const h = document.elementFromPoint(x + dx, y + dy); return !h || !e.contains(h); });
 }).map((e) => `${e.id || e.getAttribute('aria-label') || e.textContent.trim()} ${Math.round(e.offsetWidth)}x${Math.round(e.offsetHeight)}`);
 /** Names and values wider than their box. */
-const cutText = () => [...document.querySelectorAll('#u2 .u2t span, #u2 .u2seg button, #u2 .u2name, #u2 .u2val, #printAll')].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.trim());
+const cutText = () => [...document.querySelectorAll('#u2 .u2t span:not(.v), #u2 .u2seg button, #u2 .u2name, #u2 .u2val, #printAll')].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.trim());
 const boxOf = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
 /** Every animation frame from now on: the film frame lies around the image on the canvas (window.__off: the sizes when it did not). */
 const watchFrame = async () => {
@@ -55,7 +55,7 @@ const watchFrame = async () => {
       quiet: async () => { for (let n = 0, t = Date.now(); n < 2;) { if (Date.now() - t > 60000) throw new Error('never quiet: ' + await p.evaluate(() => document.getElementById('status').textContent)); await p.waitForTimeout(200); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } },
       touch: (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) }),
       // the desktop's groups are tabs; the phone has one strip: a group's first tool, or the picker for the presets
-      group: async (g) => { if (!view.hasTouch) await p.click(`.u2nav [data-g=${g}]`); else if (g === 'presets') await p.click('#u2pre'); else await p.click(`.u2t[data-t=${{ base: 'ev', scanner: 'labD', transform: 'grid', effects: 'texture' }[g]}]`); await p.waitForTimeout(330); },
+      group: async (g) => { if (await p.locator('#u2pkdone').isVisible()) { await p.click('#u2pkdone'); await p.waitForTimeout(330); } if (!view.hasTouch) await p.click(`.u2nav [data-g=${g}]`); else if (g === 'presets') { await p.click('#u2look'); await p.click('.u2pkbar [data-tab=presets]'); } else await p.click(`.u2t[data-t=${{ base: 'ev', scanner: 'labD', transform: 'grid', effects: 'texture' }[g]}]`); await p.waitForTimeout(330); },
       tool: async (t) => { await p.click(`.u2t[data-t=${t}]`); await p.waitForTimeout(330); },
     };
   };
@@ -72,9 +72,9 @@ const watchFrame = async () => {
   ok('no render times on the photo', !(await u.vis('#status')) && !/ms/.test(await u.pill()));
   await u.group('transform'); await u.tool('tilt'); await p.click('#rotR'); await u.quiet();   // upright: it runs on under the panel
   ok('a quarter turn', await p.evaluate(() => { const v = document.getElementById('view'); return v.width < v.height; }));
-  // a strip that goes on past the edge shows it: a chip lies across it
-  const hidden = await p.evaluate(() => { const s = document.querySelector('#u2 .u2tools'), e = s.getBoundingClientRect().right; return s.scrollWidth > s.clientWidth && ![...s.children].some((c) => { const r = c.getBoundingClientRect(); return r.left + r.width / 3 < e && r.right > e; }); });
-  ok('the strip goes on and nothing shows it', !hidden);
+  // the strip turns five by five and shows no sixth (the drawing): what it holds, Tutti lists
+  await p.click('#u2all'); await p.waitForTimeout(330); const lost = await p.evaluate(() => { const all = [...document.querySelectorAll('.u2cell')].map((e) => e.dataset.go); return [...document.querySelectorAll('#u2 .u2t')].map((e) => e.dataset.t).filter((t) => !all.includes(t)); });
+  ok('Tutti: every tool of the strip', !lost.length, lost.join()); { const s2 = await p.evaluate(shortReach, REACH); ok('Tutti: finger reach', !s2.length, s2.join(', ')); } await p.click('.u2x'); await p.waitForTimeout(260);
   // every tool: reach, whole words, the same thing in the same place; and looking at the tools renders nothing
   await u.group('base'); await u.quiet();   // out of Trasforma: the output frame again
   const places = {}, n0 = await p.evaluate(() => document.getElementById('status').textContent);
@@ -87,11 +87,10 @@ const watchFrame = async () => {
       places[s] ??= at; ok(`${t}: ${s} out of its place`, places[s] === at, `${at}, not ${places[s]}`);
     }
   }
-}
   ok('going through the tools renders nothing', await p.evaluate(() => document.getElementById('status').textContent) === n0);
   // a slider: the photo in full while it moves; steps are one undo; Azzera
   await u.group('base'); await u.tool('ev');
-  const ev0 = await u.val('ev'), track = await u.box('.u2range'), thumb = track.l + 14 + (ev0 + 3) / 6 * (track.w - 28), y = track.t + track.h / 2;
+  const ev0 = await u.val('ev'), track = await u.box('.u2range'), [lo, hi] = await p.evaluate(() => { const r = document.querySelector('.u2range'); return [+r.min, +r.max]; }), thumb = track.l + 14 + (ev0 - lo) / (hi - lo) * (track.w - 28), y = track.t + track.h / 2;
   await p.mouse.move(thumb, y); await p.mouse.down(); await p.mouse.move(thumb + 15, y, { steps: 3 }); await p.waitForTimeout(250); await p.mouse.move(thumb + 25, y, { steps: 3 });
   { const v = await u.box('#view'), q = await u.box('#u2'); ok('dragging, the whole photo is in sight', v.t >= 0 && v.b <= q.t && v.h > 200, JSON.stringify([v, q])); }
   await p.mouse.up(); await p.waitForTimeout(100);
@@ -100,6 +99,9 @@ const watchFrame = async () => {
   ok('three steps', same(await u.val('ev'), ev1 + 0.3), await u.val('ev'));
   await p.click('#u2undo'); await u.quiet(); ok('one undo takes the run of steps', same(await u.val('ev'), ev1), await u.val('ev'));
   await p.click('.u2reset'); await u.quiet(); ok('Azzera', same(await u.val('ev'), ev0) && !(await u.vis('.u2reset')));
+  // the scale shows a stretch: held at its end it runs on, to the slider's own
+  await u.touch('touchStart', [thumb, y]); await u.touch('touchMove', [thumb + 30, y]); await u.touch('touchMove', [track.r - 2, y]); await p.waitForTimeout(4000); await u.touch('touchEnd'); await p.waitForTimeout(200); ok('held at the end, the scale runs to +3', same(await u.val('ev'), 3), await u.val('ev'));
+  await p.click('#u2undo'); await u.quiet(); ok('and is one undo', same(await u.val('ev'), ev0), await u.val('ev'));
   await p.click('.u2ask'); ok('Cosa fa', await u.vis('.tip')); await p.touchscreen.tap(180, 150); await p.waitForTimeout(50); ok('Cosa fa closes', !(await u.vis('.tip'))); await p.waitForTimeout(350);   // else the next touch is a double tap's second
   // the photo under a finger: held, the original; moved, a pan, and Adatta to come back
   await u.touch('touchStart', [170, 150]); await p.waitForTimeout(500); ok('a held photo shows the original', await u.vis('#badge')); await u.touch('touchEnd'); await p.waitForTimeout(80); ok('until it is let go', !(await u.vis('#badge')));
@@ -156,10 +158,11 @@ const watchFrame = async () => {
   await u.tool('dust'); await p.waitForTimeout(260); await p.click(own); const m1 = await marks(); await p.click(own); const m2 = await marks(); ok('Mescola turns the dust on, then moves it', m1 !== 0 && m2 !== 0 && m1 !== m2 && await p.evaluate(() => document.getElementById('dust').value) === '0.27', `${m1} ${m2}`);
   await p.click('#u2undo'); await p.waitForTimeout(300); await u.quiet(); const m3 = await marks(); ok('Annulla brings the marks back', m3 === m1, `${m3}, not ${m1}`);
   await p.click('.u2tool:not(.u2out) .u2reset'); await u.group('base');
-  // a sheet: the focus in and back, pulled down; the histogram put away and back
+  // a sheet: the focus in and back, pulled down; the histogram, from fine adjustment, stays until it is turned off
   await p.click('#u2menu'); await p.waitForTimeout(260); ok('the focus goes into the sheet', await p.evaluate(() => !!document.activeElement.closest('.u2sheet')));
   const grab = await u.box('.u2grab'); await drag(u, [100, grab.t + 20], [0, 110]); await u.touch('touchEnd'); await p.waitForTimeout(260); ok('pulled down, it closes and gives the focus back', !(await u.vis('.u2modal')) && await p.evaluate(() => document.activeElement.id) === 'u2menu');
-  await p.click('#histo'); ok('the histogram away', !(await u.vis('#histo'))); await p.click('#u2hist'); ok('and back', await u.vis('#histo'));
+  ok('no histogram until asked', !(await u.vis('#histo'))); await p.click('.u2tool:not(.u2out) .u2val'); await p.click('#u2finehist'); ok('the histogram', await u.vis('#histo')); short = await p.evaluate(shortReach, REACH); ok('fine adjustment: finger reach', !short.length, short.join(', '));
+  await p.click('.u2tool:not(.u2out) .u2fback'); await p.waitForTimeout(330); ok('and it stays with the tools', await u.vis('#histo')); await p.click('.u2tool:not(.u2out) .u2val'); await p.click('#u2finehist'); ok('until it is turned off', !(await u.vis('#histo'))); await p.click('.u2tool:not(.u2out) .u2fback'); await p.waitForTimeout(330);
   // an export with its sheet closed, dust and the film's frame on it: the file is still there to save
   await p.evaluate(() => { for (const [id, v] of [['dust', 0.3], ['frame', 3]]) { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); } });
   await p.evaluate(() => { navigator.canShare = () => true; navigator.share = async (d) => { window.__shared = d.files[0].size; }; });
@@ -170,7 +173,7 @@ const watchFrame = async () => {
   await p.setInputFiles('#pick', { name: 'rotto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('no') }); await p.waitForFunction(() => !document.getElementById('u2pill').hidden && !document.querySelector('#u2pill.busy')); ok('a broken file, in Italian', /non si apre/.test(await u.pill()), await u.pill());
   await p.click('#u2pill'); ok('the log lies over the message', await p.evaluate(() => { const r = document.getElementById('u2pill').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + 10)?.closest('#logPanel'); })); await p.keyboard.press('Escape'); ok('Escape closes the log', !(await u.vis('#logPanel')));
   await p.setInputFiles('#pick', { name: 'rotto.dng', mimeType: '', buffer: Buffer.from('49492a00ffffff7f0000', 'hex') }); await p.waitForFunction(() => /raw/.test(document.getElementById('u2pill').textContent), null, { timeout: 5000 }).catch(() => {}); ok('a broken raw, in Italian', /raw è rovinato/.test(await u.pill()), await u.pill());
-  await p.setInputFiles('#pick', photo); await u.quiet(); await p.waitForTimeout(200); ok('a good one takes the message away', await u.pill() === '', await u.pill());
+  await p.setInputFiles('#pick', photo); await u.quiet(); await p.waitForTimeout(200); ok('a good one takes the message away, and offers what it replaced', /^(Aperta un.altra foto.*)?$/.test(await u.pill()), await u.pill());
   // the narrowest screens: the page as wide as the window, the header, a slider's row and a sheet inside it
   for (const width of [320, 344]) {
     await p.setViewportSize({ width, height: 568 }); await p.waitForTimeout(300); const wide = () => p.evaluate((w) => (innerWidth !== w || document.documentElement.scrollWidth > w ? [`page ${innerWidth}`] : []).concat([...document.querySelectorAll('header button, #u2 .u2tool button, .u2x')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > w).map((e) => e.id || e.className)), width);
@@ -185,10 +188,10 @@ const watchFrame = async () => {
 
   // ---------- phone, reduced motion: nothing slides, blurs or breathes
   u = await open(PHONE, { reducedMotion: 'reduce', hint: true }); p = u.p;
-  await p.evaluate(() => { window.__moved = []; const a = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (k.some((f) => (f.transform && !/^none$|\(0px\)/.test(f.transform) && f.transform !== 'matrix(1, 0, 0, 1, 0, 0)') || /blur\((?!0)/.test(f.filter ?? ''))) window.__moved.push(this.className || this.id); return a.call(this, k, o); }; });
+  await p.evaluate(() => { window.__moved = []; const a = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (k.some((f) => (f.transform && !/^none$|\(0px\)/.test(f.transform) && f.transform !== 'matrix(1, 0, 0, 1, 0, 0)') || (f.translate && !/^none$|^0px( 0px)?$/.test(f.translate)) || (f.scale && !/^(none|1)$/.test(f.scale)) || /blur\((?!0)/.test(f.filter ?? ''))) window.__moved.push(this.className || this.id); return a.call(this, k, o); }; });
   await p.setInputFiles('#pick', photo); await p.waitForTimeout(150); const busy = await p.evaluate(() => document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations === Infinity).length); await u.quiet();
   ok('the first photo tells the gesture', /Tieni il dito/.test(await u.pill()), await u.pill());
-  await u.group('scanner'); await u.group('base'); await u.tool('grain');
+  await u.group('scanner'); await u.group('presets'); await u.group('base'); await u.tool('grain');
   const moved = await p.evaluate(() => window.__moved); ok('reduced motion: nothing slides', !busy && !moved.length, `${busy} endless, ${moved.join()}`); await p.context().close();
 
   // ---------- desktop
