@@ -39,6 +39,7 @@ const TIPS = {
   frame: 'Il bordo della pellicola attorno alla foto: nero sottile, carrier limato o la striscia intera coi fori. La Polvere ci finisce sopra; il Bordo colorato va fuori.',
   // File / Trasforma
   quality: 'La qualità del JPEG quando esporti. Più alta = file più grande.',
+  borderPct: 'Il bordo attorno alla foto, in percentuale del suo lato lungo. È anche nella foto salvata.',
   border: 'Aggiunge una cornice bianca alla foto esportata.',
   tilt: 'Raddrizza la foto fino a 45°, ritagliando i bordi.',
   cropLabel: 'Trascina gli angoli del riquadro per ritagliare, o il riquadro per spostarlo; scegli un formato qui sotto. Fuori da Trasforma la foto diventa il ritaglio. Doppio tocco: foto intera.',

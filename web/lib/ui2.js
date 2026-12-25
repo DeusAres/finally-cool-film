@@ -97,7 +97,7 @@ const I = {
   halfdisc: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
   movie: '<rect x="2.5" y="4.5" width="19" height="14" rx="2"/><rect x="4.5" y="6.5" width="7" height="5" rx="1"/><path d="M9 21h6"/>',
   sheet: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
-  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   minus: '<path d="M6 12h12"/>',
@@ -120,7 +120,7 @@ const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'te
 // Vignettatura's button: how its corners darken (falloff), three places of a slider that did nothing with no vignette on (6.21). A value in
 // between (an older photo or preset) keeps it and reads as the nearest.
 const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
-export const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+export const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
 // (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (the tilt dial's 10 px per tick);
@@ -347,7 +347,7 @@ export function initUI2(api) {
   const labelOf = (id) => (id in NAMED ? NAMED[id] : rowOf(id).querySelector('label').textContent.trim());
   const valueOf = (id) => (id === 'borderPct' ? $('borderOut') : $(id).nextElementSibling)?.textContent ?? '';
   const sayOf = (id, v) => (id === 'borderPct' ? `${num(v)}${v ? '%' : ''}` : api.format(id, v));
-  const baseOf = (id) => (id === 'borderPct' ? 0 : api.baseOf(id));
+  const baseOf = (id) => (id === 'borderPct' ? +$(id).defaultValue : api.baseOf(id));
   const modified = (id) => id !== 'scan' && (Math.abs(+$(id).value - baseOf(id)) > 1e-9 || (id in PART && modified(PART[id])));
   const edgeAt = () => Math.round(+$('falloff').value * (EDGES.length - 1));
   let group = 'base', sel = { base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
@@ -439,7 +439,7 @@ export function initUI2(api) {
       <button class="u2psave">Salva questo look</button></div>
       <div class="u2plist">${list.length ? list.map((p, i) => {
     const film = filmCard(p.film), on = wears(p);
-    return `<div class="u2pitem${on ? ' on' : ''}" style="--label:${film.label}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><span><b>${esc(p.name)}</b><small>${esc(film.name)}${p.scanner ? ` · ${SCANNER_NAME[p.scanner] ?? ''}` : ''}</small></span>${on ? svg('check') : ''}</button>
+    return `<div class="u2pitem${on ? ' on' : ''}" style="--label:${film.label}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><span><b>${esc(p.name)}</b><small>${esc(filmOf(p.film).short)}${p.scanner ? ` · ${SCANNER_NAME[p.scanner] ?? ''}` : ''}</small></span>${on ? svg('check') : ''}</button>
         <button class="u2pdel" data-i="${i}" aria-label="Elimina ${esc(p.name)}">${svg('trash')}</button></div>`;
   }).join('')
         : '<div class="u2pempty">Un preset è un look da riusare: pellicola, scanner, effetti, bordo e cornice. Regola la foto, dai un nome e salva.</div>'}</div></div>`;
@@ -471,9 +471,12 @@ export function initUI2(api) {
   const onSheet = () => document.body.classList.contains('u2roll');
   const transforming = () => group === 'transform' && !picking() && !onSheet();
   const editsCrop = () => transforming() && CROP_EDIT.includes(sel.transform);
+  const MATTED = ['border', 'frame'];
   const syncCrop = () => {
     document.body.classList.toggle('u2trans', transforming());
-    api.cropGrid(transforming()); api.cropEditing(editsCrop());
+    const matted = MATTED.includes(sel.transform);   // Bordo and Cornice are about the outside: nothing drawn over the photo (E6, E7)
+    document.body.classList.toggle('u2matted', transforming() && matted);
+    api.cropGrid(transforming() && (DESK.matches || !matted)); api.cropEditing(editsCrop());
   };
 
   // Preset: save the current Scanner + Effetti tools under the typed name; a tap on a name applies it (one undo step),
@@ -1123,17 +1126,6 @@ body.ui2 .chip { display: inline-flex; align-items: center; min-height: 44px; pa
 body.ui2 #zoomLabel { position: static; margin-left: 7px; font-size: 12px; color: var(--soft); }
 body.ui2 #stage:not(.zoomed) #fit { display: none; } body.u2desk #stage:not(.zoomed) #fit { display: inline-flex; }
 body.ui2 #badge { top: 10px; z-index: 26; padding: 7px 14px; border-radius: 20px; background: var(--accent); color: #1a1307; font-weight: 600; }
-.u2float { width: 44px; height: 44px; display: none; place-items: center; border: 1px solid #ffffff2e; border-radius: 50%; background: rgb(23 21 19 / .82); color: var(--fg); padding: 0; }
-.u2float svg { width: 20px; height: 20px; }
-/* the histogram, 88 x 32 in a finger's 44 px chip: where the channels meet it is white, a bright block on the photo's corner; dimmed to
-   a light grey (70 %, a choice by eye) it reads and does not call. A message at the top takes its place */
-body.ui2:not(.u2desk) #stage:has(#u2pill:not([hidden])) :is(#histo, #u2hist) { visibility: hidden; }
-body.ui2:not(.u2desk) #histo { top: 10px; right: 10px; width: 100px; height: 44px; padding: 6px; background: rgb(23 21 19 / .72); border-radius: 10px; pointer-events: auto; filter: brightness(.7); }
-#u2hist { top: 10px; right: 10px; }
-body.u2nohist:not(.u2desk):not(.u2empty) #u2hist { display: grid; } body.u2nohist:not(.u2desk) #histo { display: none !important; }
-/* Trasforma: the whole photo stands above the panel, in all the room there is (a portrait had a third of the width between the chips and the histogram) */
-body.u2trans:not(.u2desk) :is(#compare, #histo, #u2hist, #u2mascot) { display: none !important; }
-@media (prefers-reduced-motion: reduce) { body.ui2:not(.u2desk) #u2mascot canvas { transition: none; } }
 /* the welcome (index.html #empty) */
 body.ui2.u2empty:not(.lbon) #u2 { display: none; }
 body.ui2 #empty { justify-content: safe center; gap: 14px; overflow-y: auto; padding: 16px 0 calc(20px + env(safe-area-inset-bottom)); touch-action: pan-y; }

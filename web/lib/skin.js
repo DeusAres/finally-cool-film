@@ -66,9 +66,9 @@ body:is(.u2roll, .u2picking):not(.u2desk) #stage { position: fixed; inset: 0 0 3
 .u2fr.cur::after { content: ""; position: absolute; left: -3px; top: -5px; width: calc(100% + 6px); height: calc(100% - 10px); z-index: 2; background: ${PENCIL} center / 100% 100% no-repeat; pointer-events: none; }
 .u2fr.add { grid-column: span 2; min-height: 96px; margin: 0 3px 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px; border: 1.5px dashed #777F83; border-radius: 4px; padding: 0; color: #E6E8E7; } .u2fr.add svg { width: 22px; height: 22px; } .u2fr.add:nth-child(4n) { grid-column: 1 / -1; min-height: 64px; }
 .u2pan { flex: none; padding: 9px 14px max(12px, var(--sab)); } .u2pt { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 32px; font-size: 16px; } .u2pt b { font-weight: 650; white-space: nowrap; }
-.u2msc { display: flex; align-items: center; gap: 6px; min-width: 0; height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; font-size: 14px; color: #3C4448; text-align: left; } .u2msc[hidden] { display: none; } .u2msc canvas { flex: none; width: 32px; height: 32px; image-rendering: pixelated; } .u2msc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u2msc { display: flex; align-items: center; gap: 6px; min-width: 0; height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; font-size: 14px; color: #3C4448; text-align: left; } .u2msc[hidden] { display: none; } .u2msc canvas { flex: none; width: 24px; height: 24px; margin: 0 4px; image-rendering: pixelated; } .u2msc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .u2keys { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; } .u2kn { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 5px; line-height: 16px; } .u2k3 { display: flex; height: 46px; align-items: center; background: var(--key); border-radius: var(--r); }
-.u2k3 button { width: 46px; height: 46px; display: grid; place-items: center; border: 0; background: none; color: var(--fg); padding: 0; } .u2k3 button:disabled { color: var(--off); } .u2k3 svg { width: 20px; height: 20px; } .u2k3 b { flex: 1; text-align: center; font: 600 16px ${MONO}; }
+.u2k3 button { width: 46px; height: 46px; display: grid; place-items: center; border: 0; background: none; color: var(--fg); padding: 0; } .u2k3 button:disabled { color: var(--off); } .u2k3 svg { width: 22px; height: 22px; } .u2k3 b { flex: 1; text-align: center; font: 600 16px ${MONO}; }
 .u2two { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 10px; } .u2two .u2sec { padding: 0 4px; }
 
 /* --- the opened photo's panel (drawings E3): the film's line, the tool in hand, five tools and Tutti */
@@ -78,12 +78,12 @@ body.ui2:not(.u2desk) #u2 { padding-bottom: var(--sab); }
 .u2look { flex: 1; min-width: 0; height: 44px; border: 0; background: none; color: var(--fg); display: flex; align-items: center; justify-content: center; gap: 6px; font: 600 15.5px ${FONT}; }
 .u2look span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .u2look svg { flex: none; width: 16px; height: 16px; }
 .u2lb .u2ib { flex: none; } body:not(.u2many) :is(#u2prev, #u2next) { visibility: hidden; }
-body.ui2:not(.u2desk) .u2slot { height: 92px; } .u2page { padding-top: 0; } body.u2trans:not(.u2desk) .u2slot { height: 148px; } body.ui2:not(.u2desk) .u2tool { height: auto; }
+body.ui2:not(.u2desk) .u2slot { height: 92px; } .u2page { padding-top: 0; } body.u2trans:not(.u2desk) .u2slot { height: 148px; } body.u2trans.u2matted:not(.u2desk) .u2slot { height: auto; } body.u2matted:not(.u2desk) .u2page { position: relative; } body.ui2:not(.u2desk) .u2tool { height: auto; }
 body.ui2:not(.u2desk) .u2nav { display: none; }
 /* the histogram, once asked for (E5) */
 body.ui2:not(.u2desk):not(.u2histo) #histo { display: none !important; } body.u2histo:not(.u2desk) #histo { position: static; box-sizing: border-box; width: calc(100% - 24px); height: 46px; margin: 4px 12px 0; padding: 4px 0 0; background: var(--film); border: 0; border-radius: 4px; filter: none; pointer-events: none; }
 /* fine adjustment (E5): the same tool, its value large over the scale; what was the strip says two more things */
-.u2finebar { display: none; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px 8px; } .u2finebar:has(#u2forall[hidden]) { grid-template-columns: 1fr; } #u2forall[hidden] { display: none; }
+.u2finebar { display: none; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px max(2px, 8px - var(--sab)); } .u2finebar:has(#u2forall[hidden]) { grid-template-columns: 1fr; } #u2forall[hidden] { display: none; }
 .u2fback { display: none; }
 body.u2fine:not(.u2desk) :is(.u2lb, .u2dock) { display: none; } body.u2fine:not(.u2desk) .u2finebar { display: grid; } body.u2fine:not(.u2desk) .u2slot { height: 142px; }
 .u2sec { height: 44px; border: 1.5px solid var(--fg); border-radius: var(--r); background: none; color: var(--fg); font: 600 15px ${FONT}; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; } .u2sec svg { width: 20px; height: 20px; flex: none; }
@@ -124,12 +124,12 @@ body.ui2:not(.u2desk) .u2row .u2range::-webkit-slider-thumb { height: 48px; marg
 .u2dock .u2t, #u2all { height: 54px; display: flex; flex-direction: column; align-items: center; padding: 7px 0 0; gap: 5px; border: 0; border-radius: 0; background: none; font: 500 12px/1.2 ${FONT}; letter-spacing: -.01em; color: var(--muted); white-space: nowrap; } #u2all { border-left: 1px solid var(--line); color: var(--fg); font-weight: 600; }
 :is(.u2dock .u2t, #u2all) svg { width: 23px; height: 23px; } .u2dock .u2t.on { color: var(--fg); font-weight: 650; background: none; }
 .u2t .v { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.u2t.mod::after { background: var(--accent); top: 4px; width: 6px; height: 6px; }
+body.ui2 .u2dock .u2t::after { display: none; }
 /* 360 px phones: "Vignettatura" whole beside its button (measured) */
 @media (max-width: 374px) { .u2dock .u2t { font-size: 11px; } body.ui2:not(.u2desk) .u2row { column-gap: 5px; } body.ui2:not(.u2desk) .u2row .u2name, body.ui2:not(.u2desk) .u2ask span { font-size: 15px; } body.ui2:not(.u2desk) .u2row .u2val { min-width: 48px; font-size: 16px; } body.ui2:not(.u2desk) .u2row .u2reset { font-size: 13px; } body.ui2:not(.u2desk) .u2auto { padding: 0 8px; } }
 
 /* --- over the photo */
-body.ui2 .chip, .u2float { border: 0; border-radius: var(--r); background: var(--chip); color: #F0F2F1; } body.ui2 #zoomLabel { color: #C9CED1; } body.ui2 .chip { font-weight: 600; font-size: 14px; }
+body.ui2 .chip { border: 0; border-radius: var(--r); background: var(--chip); color: #F0F2F1; } body.ui2 #zoomLabel { color: #C9CED1; } body.ui2 .chip { font-weight: 600; font-size: 14px; }
 /* the photo stands clean (E3): the original is a held finger, Adatta is there only while it is zoomed; the desktop has its A/B */
 body.ui2 #tools { bottom: 10px; right: 10px; } body.ui2:not(.u2desk) :is(#compare, #u2mascot) { display: none !important; }
 #u2hold { position: absolute; inset: 4px 7px; width: calc(100% - 14px); height: calc(100% - 8px); object-fit: contain; } body.u2holding #wrap { visibility: hidden; }
@@ -154,6 +154,7 @@ body.u2picking:not(.u2desk) #u2pill { top: auto; bottom: calc(66px + max(8px, va
 body.ui2:not(.u2desk) .u2tr[data-tr=border] :is(.tilthead, #borderRuler) { display: none; } .matrow, .u2tr .frameopts:not([hidden]) { height: 56px; }
 body.ui2:not(.u2desk) .u2tr .cornice { row-gap: 0; padding-top: 8px; } body.ui2:not(.u2desk) .cornice #frameChips button { font-size: 13.5px; padding: 0 4px; min-height: 44px; } body.ui2:not(.u2desk) .cornice #filedRow { padding-top: 6px; }
 .matfmt { position: relative; display: flex; align-items: center; height: 44px; padding-left: 8px; border-radius: var(--r); background: var(--seg); font: 550 13px ${FONT}; white-space: nowrap; } .u2tr .matfmt .u2menu { background-color: transparent !important; padding-left: 4px; }
+body.ui2:not(.u2desk) .u2tr #printAll { width: 62px; padding: 0 4px; white-space: normal; } body.ui2:not(.u2desk) .u2tr #holeSwatches { flex: none; }
 
 /* --- sheets: the header is the title, one main action */
 .u2scrim { background: var(--veil); } .u2sheet { background: var(--bg); border: 0; border-radius: 14px 14px 0 0; color: var(--fg); } .u2hdl { background: var(--line); } .u2sheet h2 { font-size: 21px; font-weight: 650; letter-spacing: -.02em; } .u2x { color: var(--fg); }

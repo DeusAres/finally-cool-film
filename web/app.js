@@ -798,7 +798,7 @@ function showBefore(on) {
   $('badge').style.display = on ? 'block' : 'none';
   loupe.show(!on);   // the tiles are the render's
   drawOverlays();
-  if (!photo?.after) return;   // let go while the next photo opens: its first render draws itself (it stayed on ORIGINALE)
+  if (!photo?.after) return;   // let go while the next photo opens: its first render draws itself (the Originale label stayed)
   const img = on ? beforeImage() : photo.after;
   ctx.putImageData(img, 0, 0);
   drawHistogram(img);
