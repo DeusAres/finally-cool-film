@@ -84,7 +84,7 @@ const watch = () => {
   still('a tool changed during a slide', await jump(p, 'M.box(window.pane)', `M.$('.u2t[data-t=temp]').click()`));
   // a tap on what is still sliding in is taken: real touches, nothing waited for
   await p.evaluate(() => M.$('.u2t[data-t=ev]').click()); await p.evaluate(() => M.at(110));
-  const ev0 = await p.evaluate(() => +M.$('#ev').value), plus = await p.evaluate(() => M.box('.u2tool:not(.u2out) [data-step="1"]'));
+  const ev0 = await p.evaluate(() => +M.$('#ev').value), plus = await p.evaluate(() => M.box('.u2page:not(.u2out) [data-step="1"]'));
   await p.touchscreen.tap((plus[0] + plus[2]) / 2, (plus[1] + plus[3]) / 2);
   ok('a tap on a pane still coming in', await p.evaluate(() => +M.$('#ev').value) > ev0);
   await p.evaluate(() => M.end()); ok('tools: at rest', !(r = await u.rest()), r); await u.quiet();

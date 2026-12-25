@@ -10,11 +10,11 @@ import { initPill, exportSays, exportedSays, PILL_CSS } from './pill.js';
 import { tipText, bindTip, showTip } from './tips.js';
 import { download } from './encoder.js';
 import { initMascot } from './mascot.js';
-import { tiltRuler } from './ruler.js';
+import { tiltRuler, wheelOf } from './ruler.js';
 import { MAT_RATIOS } from './mat.js';
 import { autoDid } from './scanauto.js';
 import { FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
-import { onThumbDoubleTap, FORMAT } from './sliders.js';
+import { onThumbDoubleTap, FORMAT, WORDS, stepOf } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
 import { TOUCH_SLOP_PX } from './viewport.js';
 import { allDone, dropDone } from './catalog.js';
@@ -22,7 +22,6 @@ import { zipWriter } from './zip.js';
 import { MOTION, MOTION_CSS, enter, leave, swap, morph, pullDown, glow, reflow, reduced } from './motion.js';
 import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
 import { filmPicker, filmWheel, STOCK_IDS, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
-import { CHAR, WIDTH, scaleHTML, stretch } from './scale.js';
 import { SKIN_CSS, TONES, toneChosen, chooseTone, setTone } from './skin.js';
 
 const $ = (id) => document.getElementById(id);
@@ -120,7 +119,6 @@ const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'te
 // Vignettatura's button: how its corners darken (falloff), three places of a slider that did nothing with no vignette on (6.21). A value in
 // between (an older photo or preset) keeps it and reads as the nearest.
 const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
-const EDGE_MS = 90;     // a scale held at its end: a step this often, Esposizione's whole way in under 4 s (a choice)
 export const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
@@ -404,14 +402,7 @@ export function initUI2(api) {
     haptic(); pill.developing();
     api.scanAuto.toggle().then(() => { if (!DESK.matches && api.scanAuto.applied()) pill.note(scanSaid()); });
   }
-  const views = {};   // phone: the stretch of a long scale on screen, by tool: { base, view }
-  const viewOf = (id, v) => {
-    if (DESK.matches) return $(id);
-    const base = baseOf(id), was = views[id]?.base === base ? views[id].view : null, view = stretch($(id), base, v, was);
-    views[id] = { base, view };
-    return view;
-  };
-  const ticksOf = (id, view) => scaleHTML(view, baseOf(id), (v) => sayOf(id, v));
+  const canvases = {};   // phone: each wheel's canvas, kept: a pane is written anew at every edit
   function sliderPane(id) {
     if (id === 'scan') {
       const on = (b) => $(b).getAttribute('aria-checked') === 'true', cur = SCANS.filter($).find(on);
@@ -419,13 +410,13 @@ export function initUI2(api) {
       <div class="u2seg" role="radiogroup" aria-label="Scanner">${SCANS.filter($).map((b) => `<button role="radio" aria-checked="${on(b)}" data-scan="${b}" class="${on(b) ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div>
       <div class="u2sayrow"><button class="u2sauto" aria-pressed="${api.scanAuto.on()}"${cur === 'scanNone' ? ' disabled' : ''}>Auto</button><p class="u2say">${api.scanAuto.applied() && cur !== 'scanNone' ? scanSaid() : tipText(cur) || ''}</p></div></div>`;
     }
-    const el = $(id), name = labelOf(id), view = viewOf(id, +el.value);
+    const el = $(id), name = labelOf(id);
     // the tool's own button, between the steps
     const own = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : id === 'vignette' ? '<button class="u2auto"><span></span></button>'
       : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
     // name, value and Azzera on a line, the scale under it between one step back and one on (skin.js .u2row); the desktop's: name | slider | value
     return `<div class="u2tool u2row${GROUPS.some((g) => sel[g.id] === id) ? ' act' : ''}" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
-      <div class="u2track"><span class="u2ticks" aria-hidden="true">${ticksOf(id, view)}</span><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${view.min}" max="${view.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
+      <div class="u2track">${DESK.matches ? '' : '<div class="u2dial" aria-hidden="true"></div>'}<span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${stepOf(el)}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
       <span class="u2val" role="button" tabindex="0" title="Regolazione fine">${valueOf(id)}</span>
       <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span aria-hidden="true">${name}</span></button>
         <button class="u2step" data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button>
@@ -548,32 +539,15 @@ export function initUI2(api) {
     const r = q('.u2range');
     if (!r) return;
     const el = $(id), min = +el.min, max = +el.max, base = baseOf(id);
-    const step = +el.step || (max - min) / 100, stepped = (max - min) / step <= 12;   // a stepped slider ticks at each step
+    const step = stepOf(el), stepped = (max - min) / step <= 12;   // a stepped slider ticks at each step
     const track = q('.u2track'), steps = [...t.querySelectorAll('[data-step]')], a = q('.u2auto'), at01 = (v) => (max > min ? (v - min) / (max - min) : 0);
-    // the scale goes on under the mark: `put` a value wherever it is; `follow` it (never under the finger: it would run)
-    const show = (v) => { const w = viewOf(id, v); if (+r.min !== w.min || +r.max !== w.max) { r.min = w.min; r.max = w.max; q('.u2ticks').innerHTML = ticksOf(id, w); } };
-    const put = (v) => { show(v); r.value = v; };
-    // held at an end of the stretch, the scale runs on by itself
-    let run = 0;
-    const running = () => {
-      const v = +r.value, d = v >= +r.max && v < max ? 1 : v <= +r.min && v > min ? -1 : 0;
-      if (!r.dataset.held || !d) { clearInterval(run); run = 0; return; }
-      run ||= setInterval(running, EDGE_MS);
-      const next = +(v + d * step).toFixed(4), w = viewOf(id, next), lo = d > 0 ? next - (w.max - w.min) : next;
-      views[id].view = { ...w, min: +lo.toFixed(4), max: +(lo + w.max - w.min).toFixed(4) };
-      r.min = views[id].view.min; r.max = views[id].view.max; r.value = next; q('.u2ticks').innerHTML = ticksOf(id, views[id].view); r.oninput();
-    };
-    // no name under the mark
-    const clear = () => {
-      if (DESK.matches) return;
-      const at = (+r.value - r.min) / (r.max - r.min), wide = q('.u2ticks').clientWidth || WIDTH;   // not on screen yet (a photo of the roll before Apri): the narrowest
-      for (const e of q('.u2ticks').querySelectorAll('em')) e.hidden = Math.abs(e.parentElement.style.getPropertyValue('--at') - at) * wide < e.textContent.length * CHAR / 2 + 3;
-    };
+    const put = (v) => { r.value = v; };
+    let wheel = null, turning = false;   // phone: the wheel, over the slider it moves (ruler.js); turning: by a finger, or running on after it
     // the filled part of the track: from the base value to the thumb
     const sync = () => {
       const v = at01(+el.value), z = at01(base);
       track.style.setProperty('--z', z); track.style.setProperty('--a', Math.min(v, z)); track.style.setProperty('--b', Math.max(v, z));
-      r.setAttribute('aria-valuetext', valueOf(id)); clear();
+      r.setAttribute('aria-valuetext', valueOf(id)); wheel?.sync();
       steps[0].disabled = +el.value <= min; steps[1].disabled = +el.value >= max;
       if (id === 'vignette') { a.disabled = +el.value === 0; a.firstElementChild.textContent = EDGES[edgeAt()][1]; a.setAttribute('aria-label', `Bordo della vignettatura: ${EDGES[edgeAt()][1].toLowerCase()}`); }
     };
@@ -593,11 +567,8 @@ export function initUI2(api) {
       sync();
       const chip = dock.querySelector(`.u2t[data-t="${id}"]`);
       if (chip) { chip.classList.toggle('mod', modified(id)); chip.querySelector('.v').textContent = modified(id) ? valueOf(id) : ''; }
-      if (r.dataset.held) { if (!run) running(); } else { show(v); clear(); }
     };
-    r.addEventListener('pointerdown', () => { r.dataset.held = '1'; });
-    r.addEventListener('touchcancel', () => { if (r.dataset.held) r.onchange(); });   // the system took the finger (a call, a gesture): no change event comes
-    r.onchange = () => { delete r.dataset.held; show(+r.value); clear(); el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
+    r.onchange = () => { el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
     // (once: a double click on the thumb is also a thumb double tap)
     const reset = () => { if (!modified(id)) return; flush(); if (id in PART) $(PART[id]).value = baseOf(PART[id]); put(base); r.oninput(); commit(); haptic(); };
     // one step of the slider's own: the precision a finger on the track does not have
@@ -616,6 +587,10 @@ export function initUI2(api) {
     // name too, as in the classic UI (app.js: onThumbDoubleTap and the label's dblclick)
     r.ondblclick = reset; q('.u2name').ondblclick = reset;
     onThumbDoubleTap(r, reset);
+    if (!DESK.matches) {
+      wheel = tiltRuler(q('.u2dial'), r, null, { ...wheelOf(Math.round((max - min) / step), step, WORDS.has(id)), step, home: base, origin: base, canvas: canvases[id] ??= document.createElement('canvas'),
+        tickLabel: (v) => sayOf(id, v).replace(/,0+(?=\D*$)| K$/, ''), onReset: reset, onDrag: (on) => { if (turning && !on) r.onchange(); turning = on; } });
+    }
     t.classList.toggle('mod', modified(id));
     sync();
     if (id === 'ev' && a) a.onclick = () => { $('auto').click(); haptic(); };   // the app redraws and commits once it has measured
@@ -754,8 +729,8 @@ export function initUI2(api) {
       tiltRuler($(dial), inp, $('frameOut'), { fmt: filedFmt, tickLabel: (d) => num(+d.toFixed(2)), tick, big, px, snap: tick / 2, home: home * 100 });
       inp.addEventListener('input', () => { store.set(`fcf_${inp.id}`, inp.value); syncF(); });
     }
-    const pct = (v) => (v ? `${num(+v.toFixed(2))}%` : 'off');
-    tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => (d ? `${d}` : 'off'), tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
+    const pct = (v) => (v ? `${num(+v.toFixed(2))}%` : '0');
+    tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => `${d}`, tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
     // a row of swatches and a free picker for the colour input `inp`; returns its sync (the chosen one marked)
     const swatchRow = (sw, inp, list, hex = null) => {
       sw.className = 'u2sws';
@@ -1137,7 +1112,7 @@ export function initUI2(api) {
     says: (id, v) => api.format(id, v),
     /** One step of slider `id`, as its − / + (the sheet's own). */
     step(id, d) {
-      const el = $(id), v = Math.min(+el.max, Math.max(+el.min, +(+el.value + d * (+el.step || 1)).toFixed(4)));
+      const el = $(id), v = Math.min(+el.max, Math.max(+el.min, +(+el.value + d * stepOf(el)).toFixed(4)));
       if (v === +el.value) return;
       el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
       haptic(); commitSoon(); draw(false);

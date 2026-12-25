@@ -43,7 +43,7 @@ export function initRoll(api) {
 
   // ---------- drawing ----------
   const evOf = (it) => { const { state, autoEv, off = 0 } = shown(it); return state?.v.ev ?? (autoEv === undefined ? null : autoEv + off); };
-  const ownEv = (it) => { const ev = evOf(it), { autoEv } = shown(it); return ev !== null && autoEv !== undefined && Math.abs(ev - autoEv) > 0.05 ? FORMAT.ev(+ev) : ''; };
+  const ownEv = (it) => { const ev = evOf(it), { autoEv } = shown(it); return ev !== null && autoEv !== undefined && Math.abs(ev - autoEv) > 0.05 ? FORMAT.ev(+ev, { autoEv }) : ''; };
   function cellOf(it) {
     it.cell = document.createElement('button');
     it.cell.className = 'u2fr'; it.cell.setAttribute('role', 'option');

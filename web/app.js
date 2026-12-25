@@ -1549,7 +1549,9 @@ function status(msg, action = '', say = '') { const el = $('status'); el.dataset
 const DUST_RESEED = 0.27;   // Mescola with Polvere off turns it on at this amount (the default before v3.33)
 const AUTO_EV_MIN = -2, AUTO_EV_MAX = 2.5;   // Auto's exposure range, see autoSetup
 const OVERLAY_ONLY = new Set(['dust', 'frame']);   // drawn as layers: no engine render
-function syncOutputs() { for (const id of Object.keys(FORMAT)) $(id).nextElementSibling.textContent = FORMAT[id](+$(id).value, photo?.preview.raw?.light); }
+/** What the shown values count from (sliders.js FORMAT). */
+const shownOf = () => ({ light: photo?.preview.raw?.light, autoEv: photo?.autoEv });
+function syncOutputs() { for (const id of Object.keys(FORMAT)) $(id).nextElementSibling.textContent = FORMAT[id](+$(id).value, shownOf()); }
 
 for (const id of Object.keys(FORMAT)) {
   const update = () => {
@@ -1798,7 +1800,7 @@ if (UI2) {
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on), fit: (how) => fitToScreen(how), peek, library: () => lib,
-    format: (id, v) => FORMAT[id](v, photo?.preview.raw?.light),
+    format: (id, v) => FORMAT[id](v, shownOf()),
     landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });

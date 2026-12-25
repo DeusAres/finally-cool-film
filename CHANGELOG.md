@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.3**: **I cursori sono una rotella, e partono tutti da 0.**
+  - Telefono: il segno resta fermo al centro e la scala gli scorre sotto, come una rotella vista di taglio. Se la lasci mentre gira va avanti un poco; due tocchi per azzerare. Anche Raddrizza e Bordo.
+  - I valori partono da 0 o da 1×: Esposizione conta da quella automatica della foto, Grana da quella della pellicola (1× era 2,20×). Le foto e i preset già fatti non cambiano. La temperatura resta in kelvin.
+  - Ghiera delle pellicole: tra un colpo e l'altro non si prepara più niente.
 - **v7.2.2**: **Ghiera: mentre gira non si crea più niente.**
   - Le anteprime restano pronte su tele fisse; prima ogni etichetta attraversata decomprimeva di nuovo una foto, e più scorrevi veloce più memoria si accumulava.
   - Le etichette che passano in un lampo non cambiano la foto: cambia da quella su cui rallenti. Le anteprime si liberano quando chiudi la scelta.

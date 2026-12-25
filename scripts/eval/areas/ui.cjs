@@ -91,18 +91,24 @@ const watchFrame = async () => {
   ok('going through the tools renders nothing', await p.evaluate(() => document.getElementById('status').textContent) === n0);
   // a slider: the photo in full while it moves; steps are one undo; Azzera
   await u.group('base'); await u.tool('ev');
-  const ev0 = await u.val('ev'), track = await u.box('.u2range'), [lo, hi] = await p.evaluate(() => { const r = document.querySelector('.u2range'); return [+r.min, +r.max]; }), thumb = track.l + 14 + (ev0 - lo) / (hi - lo) * (track.w - 28), y = track.t + track.h / 2;
-  await p.mouse.move(thumb, y); await p.mouse.down(); await p.mouse.move(thumb + 15, y, { steps: 3 }); await p.waitForTimeout(250); await p.mouse.move(thumb + 25, y, { steps: 3 });
+  const ev0 = await u.val('ev'), track = await u.box('.u2dial'), mid = track.l + track.w / 2, y = track.t + track.h / 2, said = () => p.evaluate(() => document.querySelector('.u2tool:not(.u2out) .u2val').textContent);
+  ok('Esposizione starts from 0, the Auto of the photo', await said() === '0', await said());
+  await p.mouse.move(mid, y); await p.mouse.down(); await p.mouse.move(mid - 25, y, { steps: 3 }); await p.waitForTimeout(250); await p.mouse.move(mid - 45, y, { steps: 3 }); await p.waitForTimeout(120);   // the wheel: turned to the left, more
   { const v = await u.box('#view'), q = await u.box('#u2'); ok('dragging, the whole photo is in sight', v.t >= 0 && v.b <= q.t && v.h > 200, JSON.stringify([v, q])); }
   await p.mouse.up(); await p.waitForTimeout(100);
-  const ev1 = await u.val('ev'); ok('the slider moved', ev1 > ev0);
+  const ev1 = await u.val('ev'); ok('the wheel turned', ev1 > ev0 && await said() === `+${(ev1 - ev0).toFixed(1).replace('.', ',')}`, `${ev1}, ${await said()}`);
   for (let i = 0; i < 3; i++) await p.click('[data-step="1"]');
   ok('three steps', same(await u.val('ev'), ev1 + 0.3), await u.val('ev'));
   await p.click('#u2undo'); await u.quiet(); ok('one undo takes the run of steps', same(await u.val('ev'), ev1), await u.val('ev'));
   await p.click('.u2reset'); await u.quiet(); ok('Azzera', same(await u.val('ev'), ev0) && !(await u.vis('.u2reset')));
-  // the scale shows a stretch: held at its end it runs on, to the slider's own
-  await u.touch('touchStart', [thumb, y]); await u.touch('touchMove', [thumb + 30, y]); await u.touch('touchMove', [track.r - 2, y]); await p.waitForTimeout(4000); await u.touch('touchEnd'); await p.waitForTimeout(200); ok('held at the end, the scale runs to +3', same(await u.val('ev'), 3), await u.val('ev'));
-  await p.click('#u2undo'); await u.quiet(); ok('and is one undo', same(await u.val('ev'), ev0), await u.val('ev'));
+  // let go moving, it runs on and stops by itself, one undo in all; turned past its end it stays there
+  const turn = async (from, by, n) => { await u.touch('touchStart', [from, y]); for (let i = 1; i <= n; i++) { await u.touch('touchMove', [from + by * i / n, y]); await p.waitForTimeout(12); } };
+  await turn(mid + 60, -90, 7); await u.touch('touchEnd'); const left = +(ev0 + 90 / 90).toFixed(1);   // 90 px of finger are 1 EV (ruler.js wheelOf)
+  await p.waitForTimeout(900); await u.quiet(); const ran = await u.val('ev'); await p.waitForTimeout(300); ok('let go moving, the wheel runs on, and stops', ran > left && same(await u.val('ev'), ran), `${left}, ${ran}, ${await u.val('ev')}`);
+  await p.click('#u2undo'); await u.quiet(); ok('in one undo', same(await u.val('ev'), ev0), await u.val('ev'));
+  for (let i = 0; i < 3; i++) { await turn(track.r - 10, -track.w + 20, 8); await u.touch('touchEnd'); await p.waitForTimeout(500); } await u.quiet(); ok('turned past its end: the last value', same(await u.val('ev'), 3), await u.val('ev'));
+  for (let i = 0; i < 2; i++) { await p.touchscreen.tap(mid, y); await p.waitForTimeout(80); } await u.quiet(); ok('a double tap on it: Azzera', same(await u.val('ev'), ev0), await u.val('ev')); await p.waitForTimeout(400);
+  await p.click('#u2undo'); await u.quiet(); while (!same(await u.val('ev'), ev0)) { await p.click('#u2undo'); await u.quiet(); }
   await p.click('.u2ask'); ok('Cosa fa', await u.vis('.tip')); await p.touchscreen.tap(180, 150); await p.waitForTimeout(50); ok('Cosa fa closes', !(await u.vis('.tip'))); await p.waitForTimeout(350);   // else the next touch is a double tap's second
   // the photo under a finger: held, the original; moved, a pan, and Adatta to come back
   await u.touch('touchStart', [170, 150]); await p.waitForTimeout(500); ok('a held photo shows the original', await u.vis('#badge')); await u.touch('touchEnd'); await p.waitForTimeout(80); ok('until it is let go', !(await u.vis('#badge')));
@@ -114,7 +120,7 @@ const watchFrame = async () => {
   await u.touch('touchStart', [170, 150]); await u.touch('touchMove', [174, 153]); await p.waitForTimeout(450); await u.touch('touchMove', [210, 190]); ok('holding the original does not drag it', await u.vis('#badge') && await at() === rest);
   await p.evaluate(() => dispatchEvent(new Event('blur'))); ok('the window left: the original is let go', !(await u.vis('#badge'))); await u.touch('touchEnd');
   // a drag the system takes away is an undo step like any other
-  const e0 = await u.val('ev'); await u.touch('touchStart', [thumb, y]); for (const d of [10, 20, 30]) await u.touch('touchMove', [thumb + d, y]); await u.touch('touchCancel'); await p.waitForTimeout(100); const e1 = await u.val('ev');
+  const e0 = await u.val('ev'); await u.touch('touchStart', [mid, y]); for (const d of [15, 30, 45]) await u.touch('touchMove', [mid - d, y]); await u.touch('touchCancel'); await p.waitForTimeout(100); const e1 = await u.val('ev');
   await p.click('#u2undo'); await u.quiet(); ok('a drag taken away by the system can be undone', e1 > e0 && same(await u.val('ev'), e0), `${e0} ${e1} ${await u.val('ev')}`);
   // Trasforma: the whole photo above the panel in each tool; the crop; the frame around the image on the canvas, always
   await p.evaluate(watchFrame); await u.group('transform');

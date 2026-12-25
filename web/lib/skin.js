@@ -111,13 +111,10 @@ body.u2fine:not(.u2desk) .u2row .u2fback { display: grid; place-items: center; g
 body.u2fine:not(.u2desk) .u2row::before { inset: 44px 12px 0; } body.u2fine:not(.u2desk) .u2row :is(.u2auto) { display: none; }
 body.u2fine:not(.u2desk) .u2row .u2val { justify-content: center; font: 650 27px/1 ${FONT}; letter-spacing: -.03em; padding: 0 64px; margin-left: 14px; min-height: 52px; } body.u2fine:not(.u2desk) .u2row .u2step { height: 52px; width: 64px; } body.u2fine:not(.u2desk) .u2row .u2step svg { width: 26px; height: 26px; }
 body.u2fine:not(.u2desk) .u2row .u2track { margin: 0 14px 0 28px; height: 46px; }
-/* the scale: a tick every so many steps, longer where it is numbered, the film's own value the strong one; the red mark is the value */
 body.ui2:not(.u2desk) .u2track::before, body.ui2:not(.u2desk) :is(.u2fill, .u2zero) { display: none; }
-.u2ticks { position: absolute; inset: 0 14px; pointer-events: none; } body.u2desk .u2ticks { display: none; }
-.u2ticks i { position: absolute; left: calc(var(--at) * 100%); top: 4px; width: 1.5px; height: 9px; margin-left: -.75px; background: var(--muted); opacity: .75; } .u2ticks .mj { height: 13px; opacity: 1; } .u2ticks .df { width: 3px; margin-left: -1.5px; height: 16px; background: var(--fg); opacity: 1; }
-.u2ticks em { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); font: 500 12px/1.25 ${FONT}; color: var(--muted); white-space: nowrap; } .u2ticks em[hidden] { display: none; }
-body.ui2:not(.u2desk) .u2row .u2range { height: 48px; } body.ui2:not(.u2desk) .u2row .u2range::-webkit-slider-runnable-track { height: 48px; }
-body.ui2:not(.u2desk) .u2row .u2range::-webkit-slider-thumb { height: 48px; margin: 0; border-radius: 0; box-shadow: none; background: linear-gradient(var(--accent) 0 0) 50% 4px / 3px 26px no-repeat; }
+/* the slider itself is under its wheel (ruler.js), for the keyboard and the screen reader */
+body.ui2:not(.u2desk) .u2row .u2range { position: absolute; inset: 0; height: 100%; opacity: 0; pointer-events: none; } .u2track:has(.u2range:focus-visible) { outline: 2px solid var(--fg); outline-offset: 1px; border-radius: var(--r); }
+.u2dial.dial { height: 100%; border-radius: 4px; } body.ui2[data-tone="white"] .dial { --rim: #14171a38; --shine: #fff0; }
 /* the strip: five tools a turn, Tutti always there */
 .u2dock { flex: none; display: flex; height: 62px; padding: 6px 6px 0; } body.u2desk .u2dock { display: none; }
 .u2dock .u2tools { flex: 5; min-width: 0; gap: 0; padding: 0; scroll-padding: 0; -webkit-mask: none; scroll-snap-type: x mandatory; } .u2dock #u2all { flex: 1; min-width: 0; }
@@ -145,7 +142,7 @@ body.u2picking:not(.u2desk) #u2pill { top: calc(72px + env(safe-area-inset-top))
 
 /* --- Trasforma's blocks, segments, swatches, menus */
 .u2tr { padding: 0 12px; } .u2tr .tilthead label { font-size: 16px; font-weight: 650; } .u2tr .iconbtn { box-shadow: inset 0 0 0 1.5px var(--line); } .u2tr .iconbtn:active { background-color: var(--seg); }
-.u2tr :is(#tiltRuler, #borderRuler, #neroRuler, #filedRuler) { background: var(--key); border-radius: var(--r); } .u2tr #tiltRuler { height: 56px; margin-top: 4px; }
+.u2tr .dial { background: var(--key); border-radius: var(--r); } .u2tr #tiltRuler { height: 56px; margin-top: 4px; }
 .u2tr output, .u2tr .tilthead output:is(#tiltOut, #cropOut, #frameOut) { color: var(--fg); font-family: inherit; font-size: 14px; font-weight: 600; } .u2tr output.on { color: var(--accent) !important; }
 .u2seg { background: var(--seg); border-radius: var(--r); padding: 3px; margin: 0; } .u2seg button { color: var(--fg); border-radius: 4px; font: 550 15px ${FONT}; } .u2seg button.on { background: var(--segon); color: var(--fg); }
 /* swatches: a 26 px dot in a finger's 44, ringed when chosen (E6) */

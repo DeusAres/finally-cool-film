@@ -3,7 +3,7 @@
 // it (app.js), and it goes.
 import { MOTION, enter, leave } from './motion.js';
 
-const STILL_MS = 160;    // the bands have stopped on one (a choice: longer than between two steps of a slow turn): what is missing may be developed
+const STILL_MS = 300;    // the bands have stopped on one (a choice: longer than between two flicks, user 2026-12-25): what is missing may be developed
 const DWELL_MS = 50;     // a band passed faster than this is not shown: the eye could not see it, and the phone has less to do (a choice)
 const KEEP = 20;         // previews kept: every film with one scanner and the scanners of one, ~1 MB each (lib/films.js has 17)
 const LATER_MS = 120;    // and it is looked at again this often while the engine is taken (a choice)
