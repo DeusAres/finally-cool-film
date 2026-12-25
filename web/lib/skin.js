@@ -204,6 +204,9 @@ body.u2desk .u2nav button.on { color: var(--fg); font-weight: 650; box-shadow: i
 body.u2desk .u2page { padding: 0 0 12px; scrollbar-color: var(--off) transparent; } body.u2desk .u2list .u2tr { padding: 6px 0 8px; } body.u2desk :is(.u2pnew, .u2plist) { padding-left: 0; padding-right: 0; }
 body.u2desk #u2forlook:not([hidden]) { display: flex; flex: none; font-size: 14px; }
 body.u2desk #compare { display: none; }
+.u2list .u2acts > * { white-space: nowrap; } .u2list .u2row.act .u2acts > .u2reset:disabled { display: none; } body.u2desk .u2pri { white-space: nowrap; }
+body.u2desk .matrow { flex-wrap: wrap; height: auto; padding: 4px 0 4px 5px; } body.u2desk .matrow .matfmt { margin-left: -5px; }
+@media (max-width: 1240px) { body.u2desk:not(.u2empty) header h1 { font-size: 0; gap: 0; margin-right: 14px; } body.u2desk .u2head { padding-left: 12px; } }   /* the header has no room for the name too */
 body.u2desk .u2sheet { border: 0; border-radius: 12px; }
 /* on its side: the panel is a column, what is left of it stays empty under the strip */
 body.ui2.u2side .u2slot { flex: none; } body.ui2.u2side #u2 { border-left: 1px solid var(--line); }

@@ -217,8 +217,14 @@ const watchFrame = async () => {
   const file = p.waitForEvent('download').catch(() => null); await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2ig'); ok('Instagram downloads', /_ig.*\.jpg$/.test((await file)?.suggestedFilename() ?? ''));
   await p.waitForTimeout(1300); ok('and the sheet closes', !(await u.vis('.u2modal')));
   const two = require('fs').readFileSync(photo); await p.setInputFiles('#pick', [1, 2].map((n) => ({ name: `foto${n}.jpg`, mimeType: 'image/jpeg', buffer: two }))); await p.waitForTimeout(800);
-  ok('more photos: the Libreria', await u.vis('#lbgrid') && await p.locator('#lbgrid .lbc').count() === 3, await p.locator('#lbgrid .lbc').count()); await p.waitForTimeout(1200);
+  ok('more photos: all on the sheet beside the photo', await u.vis('#lbstrip') && !(await u.vis('#lbgrid')) && await p.locator('#lbstrip .lbc').count() === 3 && /^3 foto$/.test(await p.textContent('#lball')) && /3$/.test(await p.textContent('#u2export')), await p.locator('#lbstrip .lbc').count());
+  await p.click('#lball'); await p.waitForTimeout(1200); ok('the title opens the Libreria', await u.vis('#lbgrid') && await p.locator('#lbgrid .lbc').count() === 3);
   await p.click('#lbseg [data-v=dev]'); await p.waitForTimeout(400); const cur = () => p.evaluate(() => document.querySelector('#lbstrip .cur')?.title), c0a = await cur(); await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(400); await u.quiet().catch(() => {}); ok('an arrow after a click on Sviluppo: the photo before', await cur() !== c0a, await cur()); await p.waitForTimeout(600);
+  // Usa queste correzioni per tutte, and its Annulla: the other photos take the look, their exposure stays theirs
+  await u.group('base'); await u.quiet(); await p.locator('#u2 [data-id=vibrance] .u2range').focus(); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); const vib = await u.val('vibrance');
+  await p.click('#u2forlook'); await p.waitForTimeout(400); ok('for all: every other photo is marked', await p.locator('#lbstrip .lbc.ed').count() === 3, await p.locator('#lbstrip .lbc.ed').count());
+  await p.click('#u2pill button'); await p.waitForTimeout(300); ok('and its Annulla takes it back', await p.locator('#lbstrip .lbc.ed').count() === 1, await p.locator('#lbstrip .lbc.ed').count());
+  await p.click('#u2forlook'); await p.waitForTimeout(300); await p.locator('#lbcap button:enabled').first().click(); await p.waitForTimeout(500); await u.quiet().catch(() => {}); ok('the next photo opens with it', vib > 0 && same(await u.val('vibrance'), vib), `${await u.val('vibrance')}, not ${vib}`); await p.waitForTimeout(600);
   await p.reload(); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); await p.waitForTimeout(600); ok('the Libreria after a reload', await p.locator('#lbgrid .lbc').count() === 3);
 
   await browser.close();
