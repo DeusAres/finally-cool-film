@@ -3,9 +3,10 @@
 // desktop (a card under the header's button) and the roll; and the same bands alone on the welcome (bandList).
 import { FILMS, filmCard } from './films.js';
 import { enter, reduced } from './motion.js';
+import { DESK } from './util.js';
 
 const GRAIN_NAMES = ['finissima', 'fine', 'media', 'marcata', 'grossa'];   // by films.js filmCard's step
-const TABS = [['color', 'Colore'], ['bw', 'Bianco e nero'], ['presets', 'Preset']];
+const TABS = [['color', 'Colore'], ['bw', 'Bianco e nero'], ['presets', 'Preset']], DESK_TABS = [['all', 'Pellicole'], ['presets', 'Preset']];   // the desktop's card holds all seventeen (D3)
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 /** The name on a stock's band: with its speed, where the short one does not say it (C200, Pro 400H do). */
@@ -59,17 +60,18 @@ export function syncLookBar(bar, film, scanner) {
 /** The whole picker: its tabs and Fatto in `bar`, the bands (or the presets) and the scanner in `body`. `api`: { value, choose: as bandList's;
  * scanner(host), presets(host): draw that part in `host`, now; done(); refit(): the photo has another room }. Returns { show(tab), sync() }. */
 export function filmPicker(bar, body, api) {
-  bar.innerHTML = `<div class="u2seg" role="tablist" aria-label="Look">${TABS.map(([id, name]) => `<button role="tab" data-tab="${id}">${name}</button>`).join('')}</div><button class="u2ib u2pri" id="u2pkdone">Fatto</button>`;
+  bar.innerHTML = `<div class="u2seg" role="tablist" aria-label="Look"></div><button class="u2ib u2pri" id="u2pkdone">Fatto</button>`;
   body.insertAdjacentHTML('beforeend', '<div class="u2pklist"></div><div class="u2pkscan"></div>');
   const list = body.querySelector('.u2pklist'), scan = body.lastElementChild;
   let tab = null, bands = null;
-  function show(t = filmCard(api.value()).kind) {
-    const dir = tab ? Math.sign(TABS.findIndex(([id]) => id === t) - TABS.findIndex(([id]) => id === tab)) : 0;
+  function show(t = DESK.matches ? 'all' : filmCard(api.value()).kind) {
+    const tabs = DESK.matches ? DESK_TABS : TABS, at = (x) => tabs.findIndex(([id]) => id === x), dir = tab && at(tab) >= 0 ? Math.sign(at(t) - at(tab)) : 0;
+    if (bar.dataset.tabs !== String(tabs.length)) { bar.dataset.tabs = tabs.length; bar.firstElementChild.innerHTML = tabs.map(([id, name]) => `<button role="tab" data-tab="${id}">${name}</button>`).join(''); }
     tab = t;
     bar.querySelectorAll('[data-tab]').forEach((b) => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
     const box = document.createElement('div');
     box.className = t === 'presets' ? 'u2pkpre' : `u2bands ${t}`; list.replaceChildren(box);
-    if (t === 'presets') { bands = null; api.presets(box); } else bands = bandList(box, { ...api, kind: t });
+    if (t === 'presets') { bands = null; api.presets(box); } else bands = bandList(box, { ...api, kind: t === 'all' ? null : t });
     if (dir) enter(box, { from: dir > 0 ? 'right' : 'left', by: 40 });
     api.scanner(scan);
   }
@@ -101,9 +103,11 @@ body.ui2.u2picking:not(.u2desk) header { height: 58px; padding: 0 12px 8px; } bo
 body.ui2.u2picking:not(.u2desk) #u2 { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; } body.ui2.u2picking:not(.u2desk) #u2 > * { display: none; } body.u2picking #u2 > #u2pk { display: flex; } body.ui2.u2picking:not(.u2desk) #u2pk { flex: 1; }
 .u2pkscan .u2tool { height: auto; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; } body:not(.u2desk) .u2pkscan .u2tool { padding-bottom: max(8px, var(--sab)); } .u2pkscan .u2top { display: none; }
 .u2pkscan .u2seg { margin: 0; } .u2pkscan .u2sayrow { display: contents; } .u2pkscan .u2sauto { grid-row: 1; grid-column: 2; height: 50px; border-width: 0; padding: 0 14px; } .u2pkscan .u2say { display: none; }
-/* desktop: a card under the header's button, over the photos on the left, the photo in sight */
-body.u2desk #u2pk { position: fixed; z-index: 45; top: 72px; left: 16px; width: 400px; max-height: calc(100dvh - 88px); background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 12px 40px rgb(0 0 0 / .35); overflow: hidden; }
-body.u2desk #u2pk .u2pkbar { display: flex; padding: 10px 12px; } body.u2desk .u2band { flex-basis: 40px; } body.u2desk .u2band b { font-size: 20px; } body.u2desk .u2band[aria-checked="true"] { flex-basis: 60px; } body.u2desk .u2band[aria-checked="true"] b { font-size: 29px; } .u2band:hover { filter: brightness(1.05); }
+/* desktop: a card over the sheet, the photo in sight (D3). The bands: the window's height less what the card has around them (273 px: its top 113, 24 under it, tabs, scanner,
+   gaps), shared by sixteen and the chosen one, up to the drawing's 36 and 48 */
+body.u2desk #u2pk { position: fixed; z-index: 45; top: 113px; left: 20px; width: clamp(280px, calc(32.6vw - 20px), 450px); max-height: calc(100dvh - 137px); box-sizing: border-box; padding: 10px; gap: 8px; background: var(--card2); border-radius: var(--r); box-shadow: 0 0 0 2px var(--fg); }
+body.u2desk #u2pk .u2pkbar { display: flex; } body.u2desk #u2pkdone { display: none; } body.u2desk .u2pkbar .u2seg button { font-size: 15px; } body.u2desk .u2pkscan .u2tool { padding: 0; }
+body.u2desk #u2pk .u2band { flex: 1 0 min(36px, calc((100dvh - 273px) / 17.4)); } body.u2desk #u2pk .u2band b { font-size: 19px; } body.u2desk #u2pk .u2band[aria-checked="true"] { flex-grow: 1.3; flex-basis: min(48px, calc((100dvh - 273px) / 13)); } body.u2desk #u2pk .u2band[aria-checked="true"] b { font-size: 28px; } body.u2desk #u2pk .u2band :is(small, svg) { display: none; } .u2band:hover { filter: brightness(1.05); }
 /* presets: bands too, by the film each one puts on (drawing E2c) */
 .u2pkpre { display: flex; flex-direction: column; min-height: 0; } .u2pre { padding: 0; gap: 0; } .u2pnew { padding: 10px 12px; }
 .u2pname { border: 0; border-radius: var(--r); background: var(--key); font-family: inherit; font-size: 16px; } .u2pname::placeholder { color: var(--muted); } .u2psave { background: none; color: var(--fg); border: 1.5px solid var(--fg); border-radius: var(--r); font: 600 15px var(--font); padding: 0 14px; white-space: nowrap; }

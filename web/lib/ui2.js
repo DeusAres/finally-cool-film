@@ -179,12 +179,10 @@ export function initUI2(api) {
   // header: open / menu, undo, redo, Esporta
   const ib = (id, icon, label, extra = '') => `<button class="u2ib" id="${id}" aria-label="${label}" title="${label}"${extra}>${svg(icon)}</button>`;
   document.querySelector('header').insertAdjacentHTML('beforeend', `<div class="u2rec" id="u2rec">${LOOK_BAR}</div><div class="u2head">
-    ${ib('u2open', 'open', 'Apri foto')}${ib('u2back', 'sheet', 'Il rullino')}<span id="u2count"></span>${ib('u2menu', 'more', 'Altro', ' aria-haspopup="dialog"')}
-    <button class="u2ib" id="u2light"></button>
-    ${ib('u2movie', 'movie', 'Modalità Movie: tutto a destra, spazio libero a sinistra')}
+    ${ib('u2back', 'sheet', 'Il rullino')}<span id="u2count"></span>${ib('u2menu', 'more', 'Altro', ' aria-haspopup="dialog"')}
+    <div class="u2seg" id="u2light" role="radiogroup" aria-label="Fondo della foto"><button role="radio" data-tone="white">Fondo chiaro</button><button role="radio" data-tone="dark">Scuro</button></div>
     ${ib('u2undo', 'undo', 'Annulla')}${ib('u2redo', 'redo', 'Ripeti')}
     <button class="u2ib u2pri" id="u2export" aria-label="Esporta" aria-haspopup="dialog">${svg('share')}<span>Esporta</span></button></div><div class="u2pkbar"></div>`);
-  $('u2open').onclick = () => $('pick').click();
   // the panel: the film and scanner on the photo, the tool in hand, every tool in a strip (phone) or the groups as tabs (desktop); fine
   // adjustment's own two buttons; the picker, in place of them all
   controls.insertAdjacentHTML('beforebegin', `<div id="u2">
@@ -192,6 +190,7 @@ export function initUI2(api) {
     <div class="u2slot" id="u2slot"></div>
     <div class="u2dock"><div class="u2tools" role="toolbar" aria-label="Strumenti"></div><button id="u2all">${svg('menu')}<span>Tutti</span></button></div>
     <div class="u2finebar"><button class="u2sec" id="u2finehist">${svg('histo')}<span>Istogramma</span></button><button class="u2sec" id="u2forall">Usa per tutte</button></div>
+    <button class="u2sec" id="u2forlook" hidden>Usa queste correzioni per tutte</button>
     <div id="u2pk"></div>
     <nav class="u2nav" aria-label="Strumenti">${GROUPS.map((g) => `<button data-g="${g.id}">${svg(g.icon)}<span>${g.name}</span></button>`).join('')}</nav></div>`);
   const slot = $('u2slot');
@@ -224,24 +223,19 @@ export function initUI2(api) {
   new MutationObserver(syncExport).observe($('export'), { attributes: true, attributeFilter: ['disabled'] });
   // Movie (desktop; user, 2026-11-11): the photo and the column move to the right, the left of the window stays empty for
   // picture-in-picture windows (a film playing while editing). The photo refits on its own (app.js observes #stage's size).
-  const movie = (on) => { document.body.classList.toggle('u2movie', on); $('u2movie').setAttribute('aria-pressed', on); store.set('fcf_movie', on ? '1' : '0'); };
+  const movie = (on) => { document.body.classList.toggle('u2movie', on); store.set('fcf_movie', on ? '1' : '0'); };
   movie(store.get('fcf_movie') === '1');
-  $('u2movie').onclick = () => movie(!document.body.classList.contains('u2movie'));
-  // The ground the opened photo is judged on (user 2026-12-08): a tap cycles dark -> grey -> light, the panels with it (skin.js). The button shows
-  // the current one (moon, half disc, sun). The welcome is always light: there is no photo to judge.
+  // The ground the opened photo is judged on (user 2026-12-08): light, dark or grey, the panels with it (skin.js). The desktop's header has the
+  // first two (drawing D2), the ··· menu all three. The welcome is always light: there is no photo to judge.
   function syncTone() { setTone(tools.hidden || onSheet() || (picking() && !DESK.matches) ? 'white' : toneChosen()); }
   const tone = (id) => { chooseTone(id); syncTone(); syncLight(); };
-  const syncLight = () => {
-    const [, icon, name] = TONES.find(([id]) => id === toneChosen());
-    Object.assign($('u2light'), { innerHTML: svg(icon), title: `${name} (tocca per cambiare)` });
-    $('u2light').setAttribute('aria-label', `${name}: tocca per cambiare`);
-  };
+  const syncLight = () => { for (const b of $('u2light').children) { const on = b.dataset.tone === toneChosen(); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.onclick = () => tone(b.dataset.tone); } };
   syncTone(); syncLight();
-  $('u2light').onclick = () => { const k = TONES.findIndex(([id]) => id === toneChosen()); tone(TONES[(k + 1) % TONES.length][0]); };
 
   // --- the histogram, on the phone where Regolazione fine turned it on, and until it is turned off; A/B (desktop), Adatta with the zoom beside it
   const histogram = (on) => { document.body.classList.toggle('u2histo', on); store.set('fcf_histo', on ? '1' : null); $('u2finehist').setAttribute('aria-pressed', String(on)); };
   histogram(store.get('fcf_histo') === '1');
+  $('u2forlook').onclick = () => { flush(); api.library().useForAll(); };
   $('u2forall').onclick = () => { flush(); roll.forAll([sel[group], ...(PART[sel[group]] ? [PART[sel[group]]] : [])]); haptic(); };
   $('u2finehist').onclick = () => { histogram(!document.body.classList.contains('u2histo')); haptic(); };
   $('fit').append($('zoomLabel'));
@@ -252,20 +246,20 @@ export function initUI2(api) {
   cmp.onkeyup = (e) => { if (press(e)) hold(false); };
   cmp.addEventListener('blur', () => hold(false));
   $('fit').onkeydown = (e) => { if (press(e)) { e.preventDefault(); $('fit').click(); } };
-  // a still finger on the photo: the original, until it lifts (HOLD_MS: longer than a tap of the double tap, shorter than iOS's own
+  // a still finger (or the mouse's button) on the photo: the original, until it lifts (HOLD_MS: longer than a tap of the double tap, shorter than iOS's own
   // long press; a choice). One that moves pans, a second one zooms: neither starts it.
   const HOLD_MS = 350;
   let holdTimer = 0, holding = null;
   const endHold = () => { clearTimeout(holdTimer); if (holding?.on) hold(false); holding = null; };
   $('stage').addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch' || !e.isPrimary) { if (e.pointerType === 'touch') endHold(); return; }
+    if (!e.isPrimary || e.button > 0) { endHold(); return; }
     if (tools.hidden || e.target.closest('.overlay, #u2mascot, #u2pill, #empty') || editsCrop()) return;
     endHold();
     holding = { x: e.clientX, y: e.clientY, on: false };
     holdTimer = setTimeout(() => { holding.on = true; hold(true); haptic(); }, HOLD_MS);
   });
   $('stage').addEventListener('pointermove', (e) => { if (holding && !holding.on && Math.hypot(e.clientX - holding.x, e.clientY - holding.y) > TOUCH_SLOP_PX) endHold(); });
-  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, (e) => { if (e.pointerType === 'touch') endHold(); });
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, endHold);
   // the window left with O or the photo held (another app, a tab): the release never comes here
   const letGo = () => { endHold(); hold(false); };
   addEventListener('blur', letGo); document.addEventListener('visibilitychange', letGo);
@@ -428,7 +422,7 @@ export function initUI2(api) {
     const own = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : id === 'vignette' ? '<button class="u2auto"><span></span></button>'
       : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
     // name, value and Azzera on a line, the scale under it between one step back and one on (skin.js .u2row); the desktop's: name | slider | value
-    return `<div class="u2tool u2row" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
+    return `<div class="u2tool u2row${sel[groupOf(id)] === id ? ' act' : ''}" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
       <div class="u2track"><span class="u2ticks" aria-hidden="true">${ticksOf(id, view)}</span><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${view.min}" max="${view.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
       <span class="u2val" role="button" tabindex="0" title="Regolazione fine">${valueOf(id)}</span>
       <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span aria-hidden="true">${name}</span></button>
@@ -543,6 +537,9 @@ export function initUI2(api) {
   }
   // one tool's pane `t` (its title, value, reset, slider; or the scanner's segments)
   function wireOne(t, id) {
+    // desktop: the row in hand has its steps, Azzera and Cosa fa under it (D2)
+    const take = () => { if (!DESK.matches || !t.classList.contains('u2row')) return; sel[groupOf(id)] = id; for (const x of t.parentElement.children) x.classList.toggle('act', x === t); };
+    t.addEventListener('pointerdown', take); t.addEventListener('focusin', take);
     const q = (s) => t.querySelector(s);
     const sa = t.querySelector('.u2sauto'); if (sa) sa.onclick = scanAuto;
     t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { if (b.classList.contains('on')) return; $(b.dataset.scan).click(); haptic(); pill.developing(); });   // the app applies it and commits the undo step (app.js), as for a stock
@@ -651,6 +648,7 @@ export function initUI2(api) {
 
   // --- the picker (filmbands.js): the film, the scanner, the presets. Phone: the whole screen (drawings E2), the photos as each film leaves them
   // over the bands, its tabs in the header's place; desktop: a card under the header's button
+  document.addEventListener('pointerdown', (e) => { if (picking() && DESK.matches && !e.target.closest('#u2pk, #u2rec, #u2pill, .u2modal')) closePicker(); }, { capture: true });
   const picking = () => document.body.classList.contains('u2picking');
   let picked0 = null;   // the edit state it was opened on
   const picker = filmPicker(document.querySelector('.u2pkbar'), $('u2pk'), {
@@ -821,7 +819,7 @@ export function initUI2(api) {
   $('u2menu').onclick = () => {
     const update = $('ver').classList.contains('update'), line = /^\d+×\d+ · /.test(st.textContent) ? st.textContent : 'tempi e messaggi, utile se qualcosa non va';
     sheet('Altro', `${update ? go2('u2update', 'redo', 'Aggiorna', 'c’è una versione nuova', true) : ''}
-      ${tools.hidden || DESK.matches ? '' : `${go2('u2others', 'open', 'Apri altre foto', 'una o più, al posto di queste')}
+      ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto', 'dal computer, una o più')}${go2('u2lib', 'sheet', 'Libreria', 'tutte le foto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto', 'una o più, al posto di queste')}
       <div class="u2ground"><span>Fondo della foto</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
       ${tools.hidden ? '' : go2('u2resetall', 'reset', 'Azzera tutte le modifiche', 'torna alla pellicola com’è')}
       ${go2('u2log', 'log', 'Log tecnico', esc(line))}
@@ -829,7 +827,9 @@ export function initUI2(api) {
       <p class="u2credits">finally cool film ${esc($('ver').textContent.replace(/ · aggiorna.*/, ''))}<br>${document.querySelector('.credits')?.innerHTML || ''}</p>`, (s) => {
       const on = (id, fn) => { const b = s.querySelector('#' + id); if (b) b.onclick = fn; };
       on('u2update', () => $('ver').click());
-      on('u2others', () => { close(); pickMany(api.addFiles); });
+      on('u2others', () => { close(); if (DESK.matches) $('pick').click(); else pickMany(api.addFiles); });
+      on('u2lib', () => { close(); $('lball').click(); });
+      on('u2movie', () => { movie(!document.body.classList.contains('u2movie')); close(); });
       s.querySelectorAll('[data-tone]').forEach((b) => b.onclick = () => { tone(b.dataset.tone); haptic(); close(); });
       on('u2resetall', resetAll);
       on('u2log', () => { close(); const { action } = st.dataset; st.dataset.action = ''; st.click(); st.dataset.action = action ?? ''; });   // the log even when the line itself offers a reload
@@ -875,10 +875,10 @@ export function initUI2(api) {
   $('u2export').onclick = openExport;
   function openExport() {
     if ($('export').disabled && !job?.running) return;
-    const q = $('quality'), n = roll && !DESK.matches && roll.count() > 1 ? roll.count() : 0;
+    const q = $('quality'), many = DESK.matches ? api.library().count() : roll?.count() ?? 0, n = many > 1 ? many : 0;
     sheet(EXPORT, `<div class="u2sl"><div class="u2top"><span>Qualità JPEG</span><span class="u2val" id="u2q">${q.value}%</span></div>
         <div class="u2track"><span class="u2fill"></span><input type="range" id="u2qr" min="${q.min}" max="${q.max}" step="1" value="${q.value}" aria-label="Qualità JPEG"></div></div>
-      ${n ? go2('u2rollgo', 'photo', `Tutte e ${n} le foto`, 'ognuna con le sue correzioni', true) : ''}
+      ${n ? go2('u2rollgo', 'photo', `Tutte e ${n} le foto`, DESK.matches ? 'ognuna con le sue correzioni, in uno zip' : 'ognuna con le sue correzioni', true) : ''}
       ${go2('u2full', 'photo', n ? 'Solo questa foto' : 'Foto intera', 'risoluzione piena', !n)}
       ${go2('u2ig', 'ig', 'Instagram', '1080 × 1440 · 3:4, tutta la foto dentro')}
       ${n || DESK.matches ? '' : go2('u2more', 'open', 'Altre foto con questo look', 'le scegli e le salvi tutte insieme')}
@@ -893,7 +893,7 @@ export function initUI2(api) {
       s.querySelector('#u2qr').oninput = (e) => { q.value = e.target.value; q.dispatchEvent(new Event('input')); sync(); };
       s.querySelector('#u2full').onclick = () => run(false);
       s.querySelector('#u2ig').onclick = () => run(true);
-      s.querySelector('#u2rollgo')?.addEventListener('click', runRoll);
+      s.querySelector('#u2rollgo')?.addEventListener('click', () => { if (DESK.matches) { close(); api.library().exportAll(); } else runRoll(); });
       s.querySelector('#u2more')?.addEventListener('click', () => pickMany((fs) => { roll.append(fs); openExport(); if (roll.count() > 1) runRoll(); }));
       s.querySelector('#u2stop').onclick = () => { job.stop = true; syncJob(); };
       sync();
@@ -1083,12 +1083,15 @@ export function initUI2(api) {
     haptic();
   }
   const mascot = initMascot($('stage'), {
-    brief: () => (DESK.matches ? null : onSheet() ? roll?.advice : undefined),
+    brief: () => (DESK.matches ? (document.body.matches('.lbstrip:not(.u2movie)') ? api.library().hint : null) : onSheet() ? roll?.advice : undefined),
     scanner: scannerNow,
     has: visible, openTool, name: (id) => SHORT[id] || labelOf(id), modified,
     renderDefault: api.renderDefault,
   });
   let hinted = !!store.get('fcf_hint');
+  // the header's main button names how many photos it is for: the roll's (phone), the sheet's (desktop)
+  const saves = { phone: 'Salva', desk: EXPORT }, saySave = () => { $('u2export').querySelector('span').textContent = DESK.matches ? saves.desk : saves.phone; };
+  DESK.addEventListener('change', saySave);
   return {
     /** Another photo, opened in the state `start`: what was moved while it developed is the first undo step. */
     photoLoaded(start) { begin({ hist: [start], at: 0 }); commit(); mascot.reset(); },
@@ -1097,9 +1100,11 @@ export function initUI2(api) {
     /** Photo `i` of `n` in the header (`all`: the whole roll is on screen). */
     place(i, n, all) {
       $('u2count').textContent = all ? nPhotos(n) : n > 1 ? `${i + 1} di ${n}` : '';
-      $('u2export').querySelector('span').textContent = DESK.matches ? EXPORT : all && n > 1 ? `Salva ${n}` : 'Salva';
+      saves.phone = all && n > 1 ? `Salva ${n}` : 'Salva'; saySave();
       $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; $('u2forall').hidden = n < 2;
     },
+    /** Desktop: `n` photos on the sheet. */
+    counted(n) { saves.desk = n > 1 ? `${EXPORT} ${n}` : EXPORT; saySave(); $('u2forlook').hidden = n < 2; },
     /** The sheet came or went. */
     screen() { closePicker(); syncTone(); syncCrop(); if (!onSheet()) api.fit(); syncDock(); mascot.again(); },
     lookBar: (bar) => syncLookBar(bar, $('stock').value, SCANNER_NAME[scannerNow()]),
@@ -1139,7 +1144,7 @@ body.ui2 header h1 { flex: 1; font-size: 11px; }
 body.ui2:not(.u2desk) header { padding: 0 8px 0 6px; } body.u2empty:not(.u2desk) header { padding: 0 6px 0 16px; }
 body.ui2:not(.u2desk):not(.u2empty) header h1 { display: none; }
 body.ui2:not(.u2desk):not(.u2empty) .u2head { flex: 1; } body.ui2:not(.u2desk) #u2undo { margin-left: auto; }
-body.u2empty #u2open, body.u2empty #u2undo, body.u2empty #u2redo, body.u2empty #u2export, body.u2desk.u2empty #u2movie, body.u2empty #u2light { display: none; }
+body.u2empty #u2undo, body.u2empty #u2redo, body.u2empty #u2export, body.u2empty #u2light { display: none; }
 /* the keyboard's focus, the same everywhere */
 body.ui2 :is(button, [role=button], a, label):focus-visible, .u2range:focus-visible, .u2sl input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
 .u2sheet:focus { outline: none; }
@@ -1162,7 +1167,7 @@ body.ui2:not(.u2desk) #u2mascot:not(.alert):has(#u2bubble[hidden]) canvas { tran
 /* over the photo: chips of one kind, dark enough on a white sky; the zoom is written in the chip that undoes it, shown when there is a zoom */
 body.ui2 .chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 15px; background: rgb(23 21 19 / .82); border-color: #ffffff2e; }
 body.ui2 #zoomLabel { position: static; margin-left: 7px; font-size: 12px; color: var(--soft); }
-body.ui2 #stage:not(.zoomed) #fit { display: none; } body.u2desk #stage:not(.zoomed) #fit { display: inline-flex; }
+body.ui2 #stage:not(.zoomed) #fit { display: none; }
 body.ui2 #badge { top: 10px; z-index: 26; padding: 7px 14px; border-radius: 20px; background: var(--accent); color: #1a1307; font-weight: 600; }
 /* the welcome (index.html #empty) */
 body.ui2.u2empty:not(.lbon) #u2 { display: none; }
@@ -1302,7 +1307,6 @@ body.u2desk { grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 380px); g
   grid-template-areas: "head head" "stage u2"; }
 /* Movie: an empty column on the left (46 % of the window: the user's sketch, room for a PiP player), the photo and the panel on the right */
 body.u2desk.u2movie { grid-template-columns: minmax(0, 46vw) minmax(0, 1fr) clamp(320px, 25vw, 380px); grid-template-areas: "head head head" ". stage u2"; }
-#u2movie { display: none; } body.u2desk #u2movie { display: grid; } body.u2movie #u2movie { color: var(--accent); }
 body.u2desk.u2empty:not(.lbon) { grid-template-areas: "head head" "stage stage"; }
 /* a phone on its side (SIDE): the photo on the left, the phone's panel in a column on the right, clear of the notch and the corners */
 body.u2side { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "stage u2";

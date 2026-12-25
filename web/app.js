@@ -1755,7 +1755,7 @@ if (UI2) {
     snapshot: UI2_SNAPSHOT, restore: ui2Restore,
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
-    cropGrid: (on) => cropUI.guide(on), fit: () => fitToScreen(),
+    cropGrid: (on) => cropUI.guide(on), fit: () => fitToScreen(), library: () => lib,
     format: (id, v) => FORMAT[id](v, photo?.preview.raw?.light),
     landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
@@ -1778,7 +1778,7 @@ if (UI2) {
     snapshot: () => ui2.settling() ?? UI2_SNAPSHOT(), restore: ui2Restore, edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull, exporting: () => exporting, download, status,
-    landed, lookOf, quietly, prefetch,
+    landed, lookOf, quietly, prefetch, note: ui2.note, counted: ui2.counted,
     ...between,
   });
   roll = initRoll({

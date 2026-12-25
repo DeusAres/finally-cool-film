@@ -1,7 +1,7 @@
 // Libreria (desktop, UI 2; user 2026-12-06: "stile Lightroom, vista griglia, apri una foto e vedi sotto scorrevole le altre"):
 // many photos in one session. Two views: Libreria (a grid of every photo; the right-hand column holds the batch actions:
 // a preset, copy / paste of the settings, export, reset, on the selected photos or on all of them) and Sviluppo (the editor as
-// it was, with a filmstrip of the other photos under the photo). The index (catalog.js; user 2026-12-06, it was session only
+// it was, with a contact sheet of them all beside the photo). The index (catalog.js; user 2026-12-06, it was session only
 // until 4.66) keeps each photo's settings, rating and look thumbnail in this browser: after a reload the grid comes back with
 // them, and a photo is editable again once its file is found (its folder reopened, or the file added again).
 // Phones and portrait tablets (no DESK) keep the one-photo app: there the library is never shown.
@@ -28,6 +28,7 @@ import { isRaw } from './raw.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
 import { zipWriter, ZIP_PART_MAX } from './zip.js';
 import { MOTION, enter, reduced } from './motion.js';
+import { svg } from './ui2.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -57,14 +58,16 @@ const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[
 
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
- * shown photo; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
+ * shown photo; note(text, { action, run }): the pill; counted(n): how many photos there are; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
  * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js); landed(): once what was asked for on the photo is on it }. Returns { add(files), rendered(photo), active() }.
  */
 export function initLibrary(api) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
   document.querySelector('.u2head').insertAdjacentHTML('beforebegin', `<div class="lbseg" id="lbseg" hidden>
     <button data-v="lib" title="Libreria (G)">Libreria</button><button data-v="dev" title="Sviluppo (D)">Sviluppo</button></div>`);
-  document.body.insertAdjacentHTML('beforeend', `<div id="lbstrip" hidden></div>
+  document.body.insertAdjacentHTML('beforeend', `<section id="lbside" hidden aria-label="Le foto"><div class="lbhead"><button id="lball" title="Libreria (G)"></button><span></span></div><div id="lbstrip"></div>
+      <button class="u2msc" id="lbhint" hidden><canvas></canvas><span></span></button></section>
+    <div id="lbcap" hidden><button class="u2ib" aria-label="Foto prima">${svg('left')}</button><b></b><button class="u2ib" aria-label="Foto dopo">${svg('right')}</button><span>Tieni premuta la foto: originale</span></div>
     <section id="lbview" hidden><div class="lbbar" id="lbbar"></div><div class="lbgrid" id="lbgrid"></div></section>
     <aside id="lbcol" hidden></aside><div class="lbtoast" id="lbtoast"></div>`);
   const grid = $('lbgrid'), strip = $('lbstrip');
@@ -146,14 +149,17 @@ export function initLibrary(api) {
   }
   // a cell's picture: the look once rendered, else the original, else the file's name
   const picOf = (e) => e.look || e.thumb;
+  const wide = (c, img) => { const say = () => c.classList.toggle('ls', img.naturalWidth > img.naturalHeight); if (img.complete && img.naturalWidth) say(); else img.onload = say; };
   function paint(e) {
     for (const c of document.querySelectorAll(`[data-id="${e.id}"]`)) {
       const img = c.querySelector('img'), url = picOf(e);
       if (url && img.getAttribute('src') !== url) img.src = url;
+      if (url) wide(c, img);
       img.hidden = !url;
       c.classList.toggle('ed', edited(e)); c.classList.toggle('look', !!e.look); c.classList.toggle('off', offline(e));
       const p = c.querySelector('.lbp'); if (p) p.textContent = e.preset || '';
     }
+    head();
   }
 
   // ---------- star ratings: every file's, read once as it is added (the sort needs them all) ----------
@@ -205,9 +211,18 @@ export function initLibrary(api) {
   }
   function drawStrip() {
     const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
-    strip.innerHTML = vis.map((e) => cell(e, true)).join('');
+    strip.innerHTML = `${vis.map((e) => cell(e, true)).join('')}<button class="u2fr add">${svg('save')}<span>Aggiungi</span></button>`; head();
+    for (const c of strip.querySelectorAll('.lbc')) { const img = c.querySelector('img:not([hidden])'); if (img) wide(c, img); }
     observe(strip);
     strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+  /** What the sheet's title and the line under the photo say. */
+  function head() {
+    const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered(), n = entries.length, k = entries.filter(edited).length, i = vis.indexOf(cur);
+    $('lball').textContent = n === 1 ? '1 foto' : `${n} foto`; $('lbside').querySelector('.lbhead span').textContent = k ? `${k} ${k > 1 ? 'corrette' : 'corretta'}` : '';
+    const [prev, , next] = $('lbcap').children; $('lbcap').querySelector('b').textContent = `Foto ${i + 1} di ${vis.length}`; prev.disabled = i <= 0; next.disabled = i === vis.length - 1;
+    prev.hidden = next.hidden = vis.length < 2;
+    api.counted(n);
   }
   function marks() {   // selection / current / edited marks without a redraw (a click)
     for (const c of document.querySelectorAll('#lbgrid .lbc, #lbstrip .lbc')) {
@@ -216,6 +231,7 @@ export function initLibrary(api) {
       c.classList.toggle('sel', sel.has(e.id)); c.classList.toggle('cur', e === cur); c.classList.toggle('ed', edited(e));
     }
     const b = $('lbbar').querySelector('b'); if (b) b.textContent = `${sel.size} selezionate`;
+    head();
   }
   const cellAt = (t) => t.closest?.('.lbc');
   function pick(e, ev) {
@@ -229,7 +245,10 @@ export function initLibrary(api) {
   }
   grid.onclick = (ev) => { const c = cellAt(ev.target); if (c && entryOf(c)) pick(entryOf(c), ev); };
   grid.ondblclick = (ev) => { const c = cellAt(ev.target); if (c && entryOf(c)) { cur = entryOf(c); sel = new Set([cur.id]); anchor = cur; setView('dev'); } };
-  strip.onclick = (ev) => { const c = cellAt(ev.target); if (c) go(entryOf(c)); };
+  strip.onclick = (ev) => { if (ev.target.closest('.add')) { $('pick').click(); return; } const c = cellAt(ev.target); if (c) go(entryOf(c)); };
+  $('lball').onclick = () => setView('lib');
+  const step = (d) => { const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered(), e = vis[vis.indexOf(cur) + d]; if (e) go(e); return !!e; };
+  { const [prev, , next] = $('lbcap').children; prev.onclick = () => step(-1); next.onclick = () => step(1); }
 
   // ---------- open a photo in the editor ----------
   /** Keep the shown photo's settings and undo history (its decode stays in `e.photo`). */
@@ -367,16 +386,26 @@ export function initLibrary(api) {
 
   // ---------- batch actions (Libreria's column) ----------
   /** `patch` (a partial snapshot) onto each target: the shown photo at once (one undo step), the others kept for their open. */
-  async function applyAll(patch, msg) {
-    const ts = targets();
+  async function applyAll(patch, msg, ts = targets()) {
     for (const e of ts) {
       if (e === shown) { await api.restore(over(api.snapshot(), patch)); api.edited(); e.state = api.snapshot(); }
       else if (e.state) { e.state = over(e.state, patch); e.stale = true; }
       else e.patch = e.patch ? over(e.patch, patch) : patch;
       paint(e); save(e);
     }
-    toast(msg.replace('#', ts.length));
+    if (msg) toast(msg.replace('#', ts.length));
     drawGrid(); drawCol(); bgSoon();
+  }
+  /** The look of the photo on screen on every other one ("Usa queste correzioni per tutte"), and back from it. */
+  async function useForAll() {
+    const ts = entries.filter((e) => e !== shown), was = ts.map((e) => [e, e.state, e.patch, e.preset]);
+    await applyAll(api.lookOf(api.snapshot()), '', ts);
+    const now = ts.map((e) => [e.state, e.patch]);
+    api.note(`Look usato per ${ts.length > 1 ? `le altre ${ts.length} foto` : 'l’altra foto'}`, { action: 'Annulla', run: () => {
+      was.forEach(([e, state, patch, preset], i) => { if (e.state !== now[i][0] || e.patch !== now[i][1]) return; Object.assign(e, { state, patch, preset, stale: true }); paint(e); save(e); });
+      head();
+    } });
+    head();
   }
   function applyPreset(p) {
     return applyAll(api.lookOf(p), `${p.name}: applicato a # foto`).then(() => {
@@ -548,8 +577,8 @@ export function initLibrary(api) {
   function syncChrome() {
     const on = entries.length > 0 && DESK.matches;
     document.body.classList.toggle('lbon', on);
-    document.body.classList.toggle('lbstrip', on && entries.length > 1);
-    $('lbseg').hidden = !on; strip.hidden = !(on && entries.length > 1);
+    document.body.classList.toggle('lbstrip', on);
+    $('lbseg').hidden = $('lbside').hidden = $('lbcap').hidden = !on;
     if (!on && view === 'lib') setView('dev');
   }
   DESK.addEventListener('change', syncChrome);
@@ -562,10 +591,11 @@ export function initLibrary(api) {
     if (k === 'g' || k === 'G') setView('lib');
     else if (k === 'd' || k === 'D' || (k === 'Enter' && view === 'lib')) setView('dev');
     else if (k === 'ArrowRight' || k === 'ArrowLeft') {
+      if (view === 'dev') { if (step(k === 'ArrowRight' ? 1 : -1)) ev.preventDefault(); return; }
       const e = vis[vis.indexOf(cur) + (k === 'ArrowRight' ? 1 : -1)];
       if (!e) return;
       ev.preventDefault();
-      if (view === 'dev') go(e); else { pick(e, {}); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); }
+      pick(e, {}); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
     } else if ((k === 'Delete' || k === 'Backspace') && view === 'lib' && sel.size) {
       ev.preventDefault(); scope = 'sel'; remove();
     } else if ((ev.metaKey || ev.ctrlKey) && (k === 'a' || k === 'A') && view === 'lib') {
@@ -575,7 +605,7 @@ export function initLibrary(api) {
 
   /** Add photos (the picker, a folder, a drop; `dir`: the kept folder they come from): a photo already in the index without its
    * file gets it back (and its settings with it); one already there with its file is skipped (same name, size and date: the
-   * same file). One photo: straight to Sviluppo; several: Libreria. */
+   * same file). Straight to Sviluppo, the first of them if there was none open, with all of them on its sheet. */
   const add = async (files, dir = null) => { await restored; return addNow(files, dir); };
   async function addNow(files, dir = null) {
     let back = 0;
@@ -599,11 +629,12 @@ export function initLibrary(api) {
     syncChrome();
     const first = added.reduce((a, b) => (cmpName(b, a) < 0 ? b : a));
     if (!cur || fresh.length === 1) { cur = first; sel = new Set([first.id]); anchor = first; }
-    if (entries.length > 1 && fresh.length > 1) await setView('lib');
-    else await setView('dev');
+    await setView('dev');
   }
 
-  return { add, rendered, overlaid, active: () => document.body.classList.contains('lbon') };
+  return { add, rendered, overlaid, active: () => document.body.classList.contains('lbon'), count: () => entries.length, useForAll, hint: $('lbhint'),
+    /** Every photo, from Sviluppo's Esporta: the Libreria shows how far it is. */
+    exportAll() { scope = 'all'; filter = 'all'; setView('lib').then(exportAll); } };
 }
 
 /** The kept folders: the browser's (catalog.js, with their handles) or the Android app's ({ id, name }: Android keeps them). */
@@ -650,18 +681,22 @@ export async function thumbFromImage(img) {
 }
 
 const CSS = `
-/* Sviluppo with the other photos: a contact sheet on the photo's left (user 2026-12-24, the Provino); in Movie, whose left stays empty, a row
-   under the photo */
-body.u2desk.lbstrip:not(.u2movie) { grid-template-columns: clamp(232px, 24vw, 420px) minmax(0, 1fr) clamp(320px, 25vw, 380px); grid-template-areas: "head head head" "strip stage u2"; }
+/* Sviluppo (drawing D2, user 2026-12-24): the contact sheet on the photo's left, how many and how many edited over it, the advice under it; in Movie, whose left
+   stays empty, a row under the photo */
+body.u2desk.lbstrip:not(.u2movie) { grid-template-columns: clamp(300px, 32.6vw, 470px) minmax(0, 1fr) clamp(312px, 22.9vw, 330px); grid-template-rows: auto minmax(0, 1fr) 66px; grid-template-areas: "head head head" "strip stage u2" "strip cap u2"; }
 body.u2desk.u2movie.lbstrip { grid-template-rows: auto minmax(0, 1fr) ${STRIP_H}px; grid-template-areas: "head head head" ". stage u2" ". strip u2"; }
-#lbstrip { display: none; }
-body.u2desk.lbstrip #lbstrip:not([hidden]) { grid-area: strip; background: var(--film); scrollbar-width: thin; scrollbar-color: #565C61 transparent; }
-body.u2desk.lbstrip:not(.u2movie) #lbstrip:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px 8px; align-content: start; overflow-y: auto; padding: 10px; margin: 0 0 16px 16px; counter-reset: photo; }
-body.u2desk.lbstrip.u2movie #lbstrip:not([hidden]) { display: flex; gap: 6px; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; }
-#lbstrip .lbc { background: none; border: 0; border-radius: 0; padding: 0; } #lbstrip .lbc:hover { filter: brightness(1.12); } .u2movie #lbstrip .lbc { flex: none; width: 104px; height: 78px; }
-body:not(.u2movie) #lbstrip .lbc { aspect-ratio: auto; counter-increment: photo; } body:not(.u2movie) #lbstrip .lbpic { height: auto; aspect-ratio: 3 / 4; background: #050606; }
-body:not(.u2movie) #lbstrip .lbc::before { content: counter(photo); position: absolute; left: 2px; bottom: 0; font: 500 12px/20px ui-monospace, "JetBrains Mono", Menlo, monospace; color: #F0F2F1; } body:not(.u2movie) #lbstrip .lbc { padding-bottom: 20px; }
-#lbstrip .lbc.ed::after { content: ""; position: absolute; right: 4px; bottom: 7px; width: 7px; height: 7px; border-radius: 50%; background: #FF9C8E; } .u2movie #lbstrip .lbc.ed::after { bottom: auto; top: 6px; }
+#lbside, #lbcap { display: none; }
+body.u2desk.lbstrip #lbside:not([hidden]) { grid-area: strip; display: flex; flex-direction: column; min-height: 0; padding: 6px 0 20px 20px; }
+.lbhead { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px 12px; } #lball { border: 0; background: none; padding: 0; font: inherit; font-size: 21px; font-weight: 650; letter-spacing: -.02em; line-height: 26px; color: var(--fg); cursor: pointer; } .lbhead span { font-size: 15px; color: var(--muted); }
+#lbstrip { flex: 0 1 auto; min-height: 0; overflow-y: auto; background: var(--film); padding: 8px 5px 4px; display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 4px; align-content: start; counter-reset: photo; scrollbar-width: thin; scrollbar-color: #565C61 transparent; }
+#lbstrip .lbc { position: relative; background: none; border: 0; border-radius: 0; padding: 0 3px 22px; aspect-ratio: auto; counter-increment: photo; cursor: pointer; } #lbstrip .lbc:hover { filter: brightness(1.12); }
+#lbstrip .lbpic { height: auto; aspect-ratio: 3 / 4; background: #1D2022; } #lbstrip .lbpic img { width: 100%; height: 100%; object-fit: cover; } #lbstrip .lbc.ls .lbpic { background: #08090A; } #lbstrip .lbc.ls img { object-fit: contain; } #lbstrip .lbc.look .lbpic img { box-shadow: none; }
+#lbstrip .lbc::before { content: counter(photo); position: absolute; left: 6px; bottom: 0; font: 600 12px/22px "JetBrains Mono", ui-monospace, Menlo, monospace; color: #DFE3E2; }
+#lbstrip .lbc.ed::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 7px; height: 7px; border-radius: 50%; background: #FFB4A8; }
+body.u2desk .u2msc { height: auto; margin: 18px 0 0 4px; gap: 12px; font-size: 14.5px; line-height: 1.4; color: var(--fg); cursor: pointer; } body.u2desk .u2msc canvas { width: 32px; height: 32px; margin: 0; } body.u2desk .u2msc span { white-space: normal; }
+body.u2desk.lbstrip:not(.u2movie) #lbcap:not([hidden]) { grid-area: cap; display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; margin-top: 8px; font-size: 15px; } #lbcap b { font-weight: 650; } #lbcap span { font-size: 13.5px; color: var(--muted); margin-left: 14px; }
+body.u2desk.u2movie.lbstrip #lbside { padding: 0; } .u2movie :is(.lbhead, #lbside .u2msc, #lbstrip .add) { display: none !important; }
+.u2movie #lbstrip { flex: 1; display: flex; gap: 6px; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; } .u2movie #lbstrip .lbc { flex: none; width: 58px; padding: 0; } .u2movie #lbstrip .lbc::before { display: none; }
 /* Libreria: over the photo's area and the column (the editor stays laid out under it: no refit, no resize) */
 #lbview, #lbcol { display: none; }
 body.u2desk.lblib #lbview:not([hidden]) { grid-row: 2 / -1; grid-column: 1 / -2; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--bg); z-index: 20; }
@@ -669,7 +704,8 @@ body.u2desk.u2movie.lblib #lbview:not([hidden]) { grid-column: 2 / 3; }
 body.u2desk.lblib #lbcol:not([hidden]) { grid-row: 2 / -1; grid-column: -2 / -1; display: block; overflow-y: auto; background: var(--card); border-left: 1px solid var(--line);
   padding: 14px 16px 20px; z-index: 20; scrollbar-width: thin; }
 .lbseg { display: none; }
-body.u2desk.lbon .lbseg:not([hidden]) { display: flex; margin: 0 0 0 16px; background: var(--seg); border-radius: var(--r); padding: 3px; }
+/* the way back from the Libreria; into it: the sheet's title, G, the ··· menu */
+body.u2desk.lbon.lblib .lbseg:not([hidden]) { display: flex; margin: 0 0 0 16px; background: var(--seg); border-radius: var(--r); padding: 3px; }
 .lbseg button { border: 0; background: none; color: var(--fg); padding: 0 14px; height: 38px; border-radius: 4px; font-size: 14px; }
 .lbseg button.on { background: var(--segon); font-weight: 600; }
 body.u2desk.lbon header h1 { flex: none; }
@@ -686,7 +722,7 @@ body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2expor
   content-visibility: auto; contain-intrinsic-size: auto 170px; cursor: default; }
 .lbc:hover { background: var(--line); } .lbc.off .lbpic { opacity: .45; }
 .lbrelink { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 6px; color: var(--fg); } .lbc.sel { background: var(--segon); border-color: var(--fg); } .lbc.cur { outline: 2px solid var(--fg); outline-offset: -2px; }
-#lbstrip .lbc.cur { outline: 0; } #lbstrip .lbc.cur .lbpic { overflow: visible; } #lbstrip .lbc.cur .lbpic::after { content: ""; position: absolute; inset: -5px; background: ${PENCIL} center / 100% 100% no-repeat; }
+#lbstrip .lbc.cur { outline: 0; } #lbstrip .lbc.cur .lbpic { overflow: visible; } #lbstrip .lbc.cur { content-visibility: visible; z-index: 1; } #lbstrip .lbc.cur .lbpic::after { content: ""; position: absolute; inset: -5px -6px; background: ${PENCIL} center / 100% 100% no-repeat; }
 .lbpic { width: 100%; height: 100%; display: grid; place-items: center; position: relative; overflow: hidden; }
 .lbpic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .lbc.look .lbpic img { box-shadow: 0 0 0 2px var(--fg); }

@@ -13,7 +13,7 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
 // --- in the page
 /** Buttons in sight whose REACH px (up, down, left, right of the centre of what shows) are not all theirs; not those a strip has
  * scrolled half away. */
-const shortReach = (reach) => [...document.querySelectorAll('header button, #u2 button, #u2 .u2pick, #stage .chip, #stage button, #stage label.btn, #u2mascot canvas, #histo, .u2modal button')].filter((e) => {
+const shortReach = (reach) => [...document.querySelectorAll('header button, #u2 button, #u2 .u2pick, #stage .chip, #stage button, #stage label.btn, #u2mascot canvas, .u2modal button')].filter((e) => {
   const modal = document.querySelector('.u2modal'), r = e.getBoundingClientRect(), d = reach / 2 - 1;
   const clip = parseFloat(getComputedStyle(e).clipPath.split(' ')[2]) || 0, x = r.left + r.width / 2, y = r.top + (r.height - clip) / 2;   // the mascot's hidden part
   const strip = (e.closest('.u2bands, .u2tools, #cropFormats, #gridFormats') ?? document.body).getBoundingClientRect();
@@ -55,7 +55,7 @@ const watchFrame = async () => {
       quiet: async () => { for (let n = 0, t = Date.now(); n < 2;) { if (Date.now() - t > 60000) throw new Error('never quiet: ' + await p.evaluate(() => document.getElementById('status').textContent)); await p.waitForTimeout(200); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } },
       touch: (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) }),
       // the desktop's groups are tabs; the phone has one strip: a group's first tool, or the picker for the presets
-      group: async (g) => { if (await p.locator('#u2pkdone').isVisible()) { await p.click('#u2pkdone'); await p.waitForTimeout(330); } if (!view.hasTouch) await p.click(`.u2nav [data-g=${g}]`); else if (g === 'presets') { await p.click('#u2look'); await p.click('.u2pkbar [data-tab=presets]'); } else await p.click(`.u2t[data-t=${{ base: 'ev', scanner: 'labD', transform: 'grid', effects: 'texture' }[g]}]`); await p.waitForTimeout(330); },
+      group: async (g) => { if (await p.locator('#u2pkdone').isVisible()) { await p.click('#u2pkdone'); await p.waitForTimeout(330); } if (!view.hasTouch) await p.click(`.u2nav [data-g=${g}]`); else if (g === 'presets') { await p.click('.u2t[data-t=ev]'); await p.waitForTimeout(330); await p.click('#u2look'); await p.click('.u2pkbar [data-tab=presets]'); } else await p.click(`.u2t[data-t=${{ base: 'ev', scanner: 'labD', transform: 'grid', effects: 'texture' }[g]}]`); await p.waitForTimeout(330); },
       tool: async (t) => { await p.click(`.u2t[data-t=${t}]`); await p.waitForTimeout(330); },
     };
   };
