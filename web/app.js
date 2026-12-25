@@ -1651,30 +1651,28 @@ async function developThumb(it) {
 
 // ---------- the bands' previews (lib/peek.js): the photo on screen as another film or scanner leaves it ----------
 // PEEK_PX: long side. The phone gives the photo about half its height beside the bands (~1000 of an iPhone's px): a little soft while it turns, a
-// third of the preview's time to develop (a choice).
-const PEEK_PX = 800, PEEK_Q = 0.9;
+// sixth of the preview's pixels to develop (a choice).
+const PEEK_PX = 640;
+let peekPixels = null;   // where each is read back, the same memory for all of them
 const autoKeysOn = () => scanAutoOn() && (keysAreAuto() || AUTO_KEYS.every((id) => +$(id).value === 0));   // as withScanAuto: the keys are looked for again
 const peek = initPeek({ host: peekLayer, free: () => gpu && photo && idle(), log,
   key: () => { const u = ui(); if (autoKeysOn()) for (const id of AUTO_KEYS) delete u[id]; return JSON.stringify([frameGen, u, viewCrop(), autoKeysOn()]); },
-  async develop({ film: id, scanner: sc }) {
-    if (!await fetchProfile(id) || !idle()) return null;
+  async develop({ film: id, scanner: sc }, c) {
+    if (!await fetchProfile(id) || !idle()) return false;
     rendering = true;   // held as by a render, as developThumb
-    let img;
     try {
       const p = { ...photo, auto: NO_AUTO, inv: null }, pv = p.preview, s = { u: ui(), crop: viewCrop(), film: id, scanner: sc, photo: p, auto: NO_AUTO, inv: null };
       prepareScanner(s.u.ev, s.u, s); s.auto = p.auto; s.inv = p.inv;
       if (autoKeysOn() && !neutralScan(sc)) Object.assign(s.u, (await trialKeys(s, await sceneEv100(p))).keys);
       const o = outFrame(pv.w, pv.h, s.crop), k = Math.min(1, PEEK_PX / Math.max(o.w, o.h));
       const frame = { ...pv, w: Math.round(pv.w * k), h: Math.round(pv.h * k) }, r = outFrame(frame.w, frame.h, s.crop);
-      img = new ImageData(r.w, r.h, { colorSpace: OUT_SPACE });
+      const img = peekPixels?.width === r.w && peekPixels.height === r.h ? peekPixels : (peekPixels = new ImageData(r.w, r.h, { colorSpace: OUT_SPACE }));
       syncEngine(s, { region: { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h }, filmCache: false });
       await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), s);
+      if (c.width !== r.w || c.height !== r.h) { c.width = r.w; c.height = r.h; }
+      c.getContext('2d', { colorSpace: OUT_SPACE }).putImageData(img, 0, 0);
     } finally { rendering = false; if (dirty) render(); }
-    const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
-    c.getContext('2d', { colorSpace: OUT_SPACE }).putImageData(img, 0, 0);
-    const blob = await new Promise((done) => c.toBlob(done, 'image/jpeg', PEEK_Q));
-    c.width = c.height = 0;   // its memory now (iOS)
-    return blob;
+    return true;
   } });
 
 let rolling = false;   // exportRoll at work: the photos it opens are not the last one worked on (resume.js)

@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.2.2**: **Ghiera: mentre gira non si crea più niente.**
+  - Le anteprime restano pronte su tele fisse; prima ogni etichetta attraversata decomprimeva di nuovo una foto, e più scorrevi veloce più memoria si accumulava.
+  - Le etichette che passano in un lampo non cambiano la foto: cambia da quella su cui rallenti. Le anteprime si liberano quando chiudi la scelta.
 - **v7.2.1**: **Ghiera: molto meno lavoro quando la giri veloce (la pagina si chiudeva).**
   - La pellicola è sviluppata una volta sola, quando la ghiera si ferma davvero: prima bastava una sosta di un attimo. L'anteprima si vede comunque subito.
   - Una sola immagine sopra la foto, prima una per ogni etichetta attraversata; le scritte non si animano mentre gira.
