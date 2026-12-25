@@ -615,12 +615,13 @@ async function render() {
     do {
       dirty = false;
       const u = ui(), look = UI2 ? { key: defaultKey(), atDefault: atDefault(u) } : null;   // the mascot's, as this frame is rendered
-      if (!loadingPhoto) prepareScanner();   // the scanner re-reads the negative when Esposizione moved (cached)
+      const low = gpu && sliding();   // the reduced preview, and the setup between two knots: decided once, before the setup takes its time
+      if (!loadingPhoto) prepareScanner(u.ev, u, undefined, low && sliding('ev'));   // the scanner re-reads the negative when Esposizione moved (cached)
       const s = shot(u);
       loupe.sync(loupeKey(u));   // the loupe's tiles are of the render on screen: new settings drop them
       const pv = photo.preview, { w, h } = outFrame(pv.w, pv.h), t0 = performance.now(), n = ++renderCount;
       // the reduced preview (LOW_SCALE): the same frame texture read as a smaller frame (gpuInput); GPU only (the CPU path reads pixels)
-      const low = gpu && sliding(), scale = low ? lowScale(sliderMoved) : 1;
+      const scale = low ? lowScale(sliderMoved) : 1;
       const frame = low ? { ...pv, w: Math.round(pv.w * scale), h: Math.round(pv.h * scale) } : pv, r = outFrame(frame.w, frame.h);
       photo.reduced = low;   // from the start: a rest timer during this render must still ask for the full one
       const cs = OUT_SPACE, region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h };
@@ -1191,19 +1192,25 @@ const toggleScanAuto = () => edit(async () => {
 const scanEv = () => +$('ev').value;
 
 /** What the current scanner needs for this photo at exposure `ev` (default: the slider's; `u`: the sliders the engine is set to), measured once each: the neutral
- * inversion's anchors, or the Frontier / Noritsu AutoSetup. */
-function prepareScanner(ev = scanEv(), u = ui(), s = shot(u)) {
-  const { photo: p } = s, key = autoKey(ev, s), quiet = p !== photo;   // a roll's thumbnail (developThumb): not in the log
-  if (neutralScan(s.scanner)) {
-    if (p.inv?.key === key) return;
-    p.inv = { ...v4Anchors(ev, s), key };
-    const f = (v) => v.map((x) => x.toFixed(2)).join('/');
-    if (!quiet) log(`scanner none: density black ${f(p.inv.lo)} white ${f(p.inv.hi)} mid ${p.inv.xm.toFixed(2)}`);
-  } else {
-    if (p.autoCache[key]) { p.auto = p.autoCache[key]; return; }
-    p.auto = p.autoCache[key] = autoSetup(ev, s).auto;
-    if (!quiet) log(`scanner ${s.scanner}: autosetup ${p.auto.map((v) => v.toFixed(3)).join(' ')}`);
+ * inversion's anchors, or the Frontier / Noritsu AutoSetup. `turning`: Esposizione is under the finger: between two measured knots, EV_KNOT apart (a measure
+ * is ~28 ms of the main thread, and there was one every 0.1 EV); the render at rest measures its own. */
+const EV_KNOT = 0.5;
+function prepareScanner(ev = scanEv(), u = ui(), s = shot(u), turning = false) {
+  const { photo: p } = s, key = autoKey(ev, s), none = neutralScan(s.scanner), quiet = p !== photo;   // a roll's thumbnail (developThumb): not in the log
+  const measure = (e) => p.autoCache[autoKey(e, s)] ??= none ? v4Anchors(e, s) : autoSetup(e, s).auto;
+  const put = (m, k = key) => { if (none) p.inv = { ...m, key: k }; else p.auto = m; };
+  if (turning && !p.autoCache[key]) {
+    const a = Math.floor(ev / EV_KNOT) * EV_KNOT, f = (ev - a) / EV_KNOT, mix = (x, y) => (Array.isArray(x) ? x.map((v, i) => mix(v, y[i])) : x + (y - x) * f);
+    if (f > 1e-6 && f < 1 - 1e-6) {
+      const m = measure(a), n = measure(a + EV_KNOT);
+      put(none ? Object.fromEntries(Object.keys(m).map((k) => [k, mix(m[k], n[k])])) : mix(m, n), `${key}~`); return;
+    }
   }
+  const known = p.autoCache[key];
+  put(measure(ev));
+  if (known || quiet) return;
+  if (none) { const f = (v) => v.map((x) => x.toFixed(2)).join('/'); log(`scanner none: density black ${f(p.inv.lo)} white ${f(p.inv.hi)} mid ${p.inv.xm.toFixed(2)}`); }
+  else log(`scanner ${s.scanner}: autosetup ${p.auto.map((v) => v.toFixed(3)).join(' ')}`);
 }
 
 // ---------- scanner (Scanner tab) ----------

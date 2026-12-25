@@ -106,6 +106,10 @@ const watchFrame = async () => {
   await turn(mid + 60, -90, 7); await u.touch('touchEnd'); const left = +(ev0 + 90 / 90).toFixed(1);   // 90 px of finger are 1 EV (ruler.js wheelOf)
   await p.waitForTimeout(900); await u.quiet(); const ran = await u.val('ev'); await p.waitForTimeout(300); ok('let go moving, the wheel runs on, and stops', ran > left && same(await u.val('ev'), ran), `${left}, ${ran}, ${await u.val('ev')}`);
   await p.click('#u2undo'); await u.quiet(); ok('in one undo', same(await u.val('ev'), ev0), await u.val('ev'));
+  // caught while it runs on: still the same turn; another button touched meanwhile: it is done, and that button's (an undo) comes after
+  await turn(mid + 60, -90, 7); await u.touch('touchEnd'); await turn(mid + 20, -40, 4); await p.waitForTimeout(120); await u.touch('touchEnd'); await p.waitForTimeout(300); await u.quiet(); const caught = await u.val('ev');
+  await p.click('#u2undo'); await u.quiet(); ok('caught on its way: one undo for both', caught > ev0 && same(await u.val('ev'), ev0), `${caught}, ${await u.val('ev')}`);
+  await turn(mid + 60, -90, 7); await u.touch('touchEnd'); await p.evaluate(() => { const b = document.getElementById('u2undo'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); }); await p.waitForTimeout(500); await u.quiet(); ok('undone while it runs on: back where it was', same(await u.val('ev'), ev0), await u.val('ev'));
   for (let i = 0; i < 3; i++) { await turn(track.r - 10, -track.w + 20, 8); await u.touch('touchEnd'); await p.waitForTimeout(500); } await u.quiet(); ok('turned past its end: the last value', same(await u.val('ev'), 3), await u.val('ev'));
   for (let i = 0; i < 2; i++) { await p.touchscreen.tap(mid, y); await p.waitForTimeout(80); } await u.quiet(); ok('a double tap on it: Azzera', same(await u.val('ev'), ev0), await u.val('ev')); await p.waitForTimeout(400);
   await p.click('#u2undo'); await u.quiet(); while (!same(await u.val('ev'), ev0)) { await p.click('#u2undo'); await u.quiet(); }

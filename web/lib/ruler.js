@@ -69,7 +69,7 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
 
   // ---------- on its own: running on after the finger, coming to rest on the value ----------
   let raf = 0, held = false;   // held: onDrag(true) has been said
-  const hold = (is) => { if (is !== held) { held = is; el.classList.toggle('drag', is); onDrag(is); } };
+  const hold = (is) => { if (is !== held) { if (!is) tell(); held = is; el.classList.toggle('drag', is); onDrag(is); } };
   function run(step) {
     cancelAnimationFrame(raf); let last = 0;
     const frame = (t) => { if (!el.isConnected) return; const dt = last ? Math.min(50, t - last) : 16; last = t; if (step(dt)) raf = requestAnimationFrame(frame); };
@@ -81,22 +81,31 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
   }
   function coast(v) {   // v: px per ms, of the finger
     run((dt) => {
-      pos = Math.min(max, Math.max(min, pos - v * dt / px)); v *= Math.exp(-dt / COAST_MS); set(pos);
+      pos = Math.min(max, Math.max(min, pos - v * dt / px)); v *= Math.exp(-dt / COAST_MS); set(pos, false, true);
       const on = Math.abs(v) > 0.03 && pos > min && pos < max;
-      if (on) draw(); else { hold(false); settle(); }
+      if (on) draw(); else rest();
       return on;
     });
+    addEventListener('pointerdown', rest, { capture: true });
   }
+  /** It stops running on: by itself, or because a finger touches anything (an undo, another photo: the value is said and done before). */
+  function rest(e) { removeEventListener('pointerdown', rest, { capture: true }); if (e && el.contains(e.target)) return; hold(false); settle(); }   // (caught by the finger: it goes on)
 
-  function show() {
+  function show(drawn = true) {
     if (out) { out.textContent = fmt(value); out.classList.toggle('on', value !== home); }
     el.setAttribute('aria-valuenow', String(value));
     el.setAttribute('aria-valuetext', fmt(value).replace('−', '-'));
-    draw();
+    if (drawn) draw();
   }
 
-  /** Set the value (clamped, on the step grid); `snap`: a drag near home lands on it. Fires 'input' when it changed. */
-  function set(v, snap = false) {
+  // While it turns, the wheel is drawn first and the app told after, once a frame at most: what an 'input' sets going (a development) held the
+  // wheel still for up to 83 ms (Esposizione, measured 2026-12-25).
+  let due = false, asked = 0;
+  const tell = () => { if (due) { due = false; input.dispatchEvent(new Event('input', { bubbles: true })); } };
+  const soon = () => { asked ||= requestAnimationFrame(() => { setTimeout(() => { asked = 0; if (el.isConnected) tell(); }); }); };
+
+  /** Set the value (clamped, on the step grid); `snap`: a drag near home lands on it. Fires 'input' when it changed; `turning`: soon, and the caller draws. */
+  function set(v, snap = false, turning = false) {
     v = Math.min(max, Math.max(min, v));
     v = Math.round(v / step) * step;
     v = +v.toFixed(3) || 0;   // no -0, no float dust
@@ -105,12 +114,12 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
     if (v === home && snap && out) navigator.vibrate?.(8);   // (a slider's own ticks: ui2.js)
     value = v;
     input.value = String(v);
-    show();
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    due = true; show(!turning);
+    if (turning) soon(); else tell();
   }
 
   /** Redraw from input.value (outside changes: reset, new photo; render.cjs sets the value and fires 'input'). */
-  function sync() { if (+input.value !== value) { value = +input.value || 0; show(); if (!drag) { hold(false); settle(); } } }
+  function sync() { if (+input.value !== value) { due = false; value = +input.value || 0; show(); if (!drag) { hold(false); settle(); } } }
   input.addEventListener('input', sync);
 
   // Drag: the tape follows the finger (drag left -> higher values under the needle). Taps (short, still) count for the double tap.
@@ -130,7 +139,7 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
     const dt = e.timeStamp - drag.at;
     if (dt > 0) { speed += ((e.clientX - drag.last) / dt - speed) * Math.min(1, dt / 40); drag.last = e.clientX; drag.at = e.timeStamp; }   // over ~40 ms
     pos = Math.min(max, Math.max(min, drag.v - (e.clientX - drag.x) / px));
-    set(pos, true); draw();
+    set(pos, true, true); draw();
   });
   const end = (e) => {
     if (!drag || e.pointerId !== drag.id) return;

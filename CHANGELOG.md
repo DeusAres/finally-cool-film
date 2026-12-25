@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.3.1**: **Le rotelle scorrono più fluide.**
+  - Cursori: la rotella si disegna prima, la foto segue. Girando l'Esposizione i fotogrammi lenti passano da 50 a 17 ms (misurato qui, non su iPhone).
+  - Ghiera delle pellicole: i nomi non vengono ridisegnati a ogni fotogramma, un quarto del lavoro.
 - **v7.3**: **I cursori sono una rotella, e partono tutti da 0.**
   - Telefono: il segno resta fermo al centro e la scala gli scorre sotto, come una rotella vista di taglio. Se la lasci mentre gira va avanti un poco; due tocchi per azzerare. Anche Raddrizza e Bordo.
   - I valori partono da 0 o da 1×: Esposizione conta da quella automatica della foto, Grana da quella della pellicola (1× era 2,20×). Le foto e i preset già fatti non cambiano. La temperatura resta in kelvin.
