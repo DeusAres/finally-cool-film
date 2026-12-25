@@ -1090,9 +1090,16 @@ async function rotate(quarters) {
 /** An edit that lands later (a turn, a scanner, Auto wait for the render in flight), its undo step once it has. An undo still being put
  * on screen goes first; an undo or an export asked for meanwhile waits (landed). */
 let landing = 0;
+let opening = 0;   // photos of the Libreria or the roll on their way to the screen, their settings and undo with them (whileOpening)
+/** `fn` opens a photo. The one asked for is already the one marked, so a film, a scanner or a turn chosen meanwhile is its own: it waits (edit), or its
+ * settings, put back at the end, would undo it. `held`: it has settings of its own already, and the dials do not take a value they would lose (skin.js). */
+async function whileOpening(fn, held) {
+  opening++; if (held) document.body.classList.add('u2opening');
+  try { return await fn(); } finally { if (!--opening) document.body.classList.remove('u2opening'); }
+}
 async function edit(fn) {
   landing++;
-  try { while (restoring) { hurry(); await sleep(20); } await fn(); ui2?.edited(); } finally { landing--; }
+  try { while (restoring || opening) { hurry(); await sleep(20); } await fn(); ui2?.edited(); } finally { landing--; }
 }
 async function landed() { while (landing || restoring || engineBusy || rotBusy) { hurry(); await sleep(20); } }
 // The 90° turns (their buttons sit in Raddrizza's header since 4.36)
@@ -1228,7 +1235,7 @@ async function switchEngine(change) {
 }
 const setScanner = (s) => switchEngine(() => showScanner(s));
 for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener('click', () => {
-  if (b.dataset.scanner !== scanner) edit(() => withScanAuto(() => setScanner(b.dataset.scanner)));
+  edit(async () => { if (b.dataset.scanner !== scanner) await withScanAuto(() => setScanner(b.dataset.scanner)); });   // compared once it lands: another photo may be on its way
 });
 showScanner(scanner);
 
@@ -1784,11 +1791,11 @@ if (UI2) {
     snapshot: () => ui2.settling() ?? UI2_SNAPSHOT(), restore: ui2Restore, edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull, exporting: () => exporting, download, status,
-    landed, lookOf, quietly, prefetch, note: ui2.note, counted: ui2.counted, idle, develop: developThumb, fresh: freshState,
+    landed, whileOpening, lookOf, quietly, prefetch, note: ui2.note, counted: ui2.counted, idle, develop: developThumb, fresh: freshState,
     ...between,
   });
   roll = initRoll({
-    ui: ui2, open: openItem, now: itemNow, develop: developThumb, idle, landed, autoOn: scanAutoOn, clampEv, log, ...between,
+    ui: ui2, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, autoOn: scanAutoOn, clampEv, log, ...between,
     live: () => (loadingPhoto ? null : photo),
   });
   resume = initResume($('helloResume'), {

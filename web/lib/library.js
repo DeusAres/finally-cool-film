@@ -59,7 +59,7 @@ const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
  * shown photo; note(text, { action, run }): the pill; idle(), develop(item): app.js developThumb; fresh(): the state a photo never opened starts from; counted(n): how many photos there are; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
- * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js); landed(): once what was asked for on the photo is on it }. Returns { add(files), rendered(photo), active() }.
+ * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js); landed(): once what was asked for on the photo is on it; whileOpening(fn, held): app.js }. Returns { add(files), rendered(photo), active() }.
  */
 export function initLibrary(api) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
@@ -278,6 +278,9 @@ export function initLibrary(api) {
     // what was just asked for on the shown photo (a stock or a preset whose profile is on its way) is its own: it lands before the photo changes
     if (shown) { await api.landed(); if (my !== openSeq) return false; }
     stash(); shown = null;
+    return api.whileOpening(() => openIt(e, my), !!e.state);
+  }
+  async function openIt(e, my) {
     let start = null;   // the first step of its undo
     // the decode, its Auto and the photo's own turn, scanner and sliders render once, at the end (app.js quietly, 4.76)
     const ok = await api.quietly(async () => {

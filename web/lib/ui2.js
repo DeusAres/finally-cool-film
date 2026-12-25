@@ -293,6 +293,7 @@ export function initUI2(api) {
   // waiting for a render) lands first and is the step undone. `era`: the photo's history; another photo's leaves this one's walk behind.
   let want = 0, walking = false, era = 0;
   async function go(d) {
+    if (document.body.classList.contains('u2opening')) return;   // the steps here are the photo's that is leaving
     flush(); want += d;
     if (walking) return;
     walking = true;
@@ -651,6 +652,7 @@ export function initUI2(api) {
   document.addEventListener('pointerdown', (e) => { if (picking() && DESK.matches && !e.target.closest('#u2pk, #u2rec, #u2pill, .u2modal')) closePicker(); }, { capture: true });
   const picking = () => document.body.classList.contains('u2picking');
   let picked0 = null;   // the edit state it was opened on
+  let forSheet = null;   // a choice made in it may still be landing after Fatto (a film takes a render): { sheet: every photo's, not only the opened one's }; null: nothing on its way
   const picker = filmPicker(document.querySelector('.u2pkbar'), $('u2pk'), {
     value: () => $('stock').value, choose: chooseFilm, done: () => closePicker(),
     scanner: (host) => { host.innerHTML = sliderPane('scan'); wireOne(host.firstElementChild, 'scan'); },
@@ -673,7 +675,7 @@ export function initUI2(api) {
   function openPicker(tab) {
     if (tools.hidden) return;
     if (picking()) { picker.show(tab); return; }
-    fine(false); flush(); picked0 = hist[at];
+    fine(false); flush(); picked0 = hist[at]; forSheet = { sheet: onSheet() };
     keepStage(); document.body.classList.add('u2picking'); syncCrop(); syncTone();
     roll?.strip(strip); roll?.wake();
     picker.show(tab); enter($('u2pk'), { from: DESK.matches ? 'top' : 'bottom', by: 40 }); haptic();
@@ -683,7 +685,8 @@ export function initUI2(api) {
     document.body.classList.remove('u2picking'); syncCrop(); syncTone();
     if (!DESK.matches && !onSheet()) { api.fit(); enter(u2, { from: 'bottom', by: 40 }); }
     syncDock(); showChip(false); haptic();
-    roll?.offer(picked0, hist[at]);
+    const mine = forSheet, from = picked0, my = era;
+    api.landed().then(() => { if (forSheet !== mine) return; forSheet = null; if (my === era && !mine.sheet) roll?.offer(from, hist[at]); });
   }
   $('u2look').onclick = () => openPicker(); $('u2prev').onclick = () => roll.go(-1); $('u2next').onclick = () => roll.go(1); $('u2back').onclick = () => { fine(false); roll.sheet(); haptic(); };
   for (const b of $('u2rec').children) b.onclick = () => (picking() ? closePicker() : openPicker());
@@ -1116,7 +1119,7 @@ export function initUI2(api) {
       el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
       haptic(); commitSoon(); draw(false);
     },
-    note: pill.note, flush, picking, keepStage, openPicker, openTool, pickMany,
+    note: pill.note, flush, picking, choosing: () => !!forSheet?.sheet, keepStage, openPicker, openTool, pickMany,
     // Libreria (lib/library.js): each photo keeps its own undo history
     history: () => { flush(); return { hist, at }; },
     setHistory: begin,

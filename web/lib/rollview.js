@@ -23,7 +23,7 @@ const filmIn = (st) => filmOf(st.film).id;
 /** `st` with stock `id` (a state without one is Gold 200's: app.js UI2_SNAPSHOT). */
 const withFilm = (st, id) => { const { film: _, ...rest } = st; return id === FILM_DEFAULT ? rest : { ...rest, film: id }; };
 
-/** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), autoOn(): the
+/** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), whileOpening(fn, held), autoOn(): the
  * scanner's Auto is on, grow(img, from, here), grown(), shrink(to): between a cell and
  * the opened photo (app.js), live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
  * An item: app.js openItem's, and { look: the thumbnail's Blob, src: its URL, of: what it was made with, wide, dead: the file does not open }. */
@@ -100,7 +100,7 @@ export function initRoll(api) {
       if (live) { await api.landed(); if (my !== bringing) return false; }
       ui.flush(); stow();
       cur = i; paint(); it.cell.scrollIntoView({ block: 'nearest' });
-      const ok = await api.open(it);
+      const ok = await api.whileOpening(() => api.open(it), !!it.state);
       if (my !== bringing) return false;
       if (!ok) { it.dead = true; hold(null); paint(); return false; }
       live = it; Object.assign(it, api.now());
@@ -189,6 +189,8 @@ export function initRoll(api) {
 
   // ---------- one change, every photo ----------
   const same = (a, b) => String(a) === String(b);
+  /** `it` still has `st`, which each() gave it over `was`: opened to be looked at is not a change (its first opening starts its undo, with its Auto in it). */
+  const untouched = (it, st, was) => it.state === st || (was.hist ? it.hist?.[it.at] === st : it.hist?.length === 1);
   /** Give `change(state, item)` (a new state, or the same for none) to every photo but the one in hand, each as a step of its own undo.
    * Returns back(): as they were, those not touched since. */
   function each(change) {
@@ -202,7 +204,7 @@ export function initRoll(api) {
       mark(it); saved.push([it, st, was]);
     }
     paint(); soon();
-    return Object.assign(() => { for (const [it, st, was] of saved) if (it.state === st) { Object.assign(it, was); mark(it); } paint(); soon(); keep(); }, { n: saved.length });
+    return Object.assign(() => { for (const [it, st, was] of saved) if (it !== live && untouched(it, st, was)) { Object.assign(it, was); mark(it); } paint(); soon(); keep(); }, { n: saved.length });
   }
   /** What changed between the edit states `from` and `to` of the photo in hand, on those that had the same as it. */
   function spread(from, to) {
@@ -227,10 +229,10 @@ export function initRoll(api) {
   const RUNS = 50;   // enough for a sitting (a choice)
   /** ui2.js: the photo in hand went from one edit state to another (`walk`: by Annulla / Ripeti). */
   function step(from, to, walk) {
-    if (seen()) {
+    if (seen() || ui.choosing()) {
       const a = json(from), b = json(to), i = walk ? runs.findLastIndex((r) => r.from === b && r.to === a) : -1;
       if (i >= 0) runs.splice(i, 1)[0].back();
-      else if (ui.picking() || walk) { const back = spread(from, to); if (back.n) { runs.push({ from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } }
+      else if (ui.choosing() || walk) { const back = spread(from, to); if (back.n) { runs.push({ from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } }
     }
     paint(); keep();
   }

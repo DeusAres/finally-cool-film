@@ -1,13 +1,13 @@
 // The look of UI 2 (Provino, user 2026-12-24): every colour, corner and type size in one place. ui2.js, rollview.js and filmbands.js say what is
 // where; this says how it looks. Two tones, one switch (`setTone`): light like the sheet a contact print lies on, dark and neutral around a
 // photo being judged (no tint of its own to bias the eye). Text on its ground is 4.5:1 or more in both (computed: scripts/eval/areas/ui.cjs).
-import { store } from './util.js';
+import { DESK, store } from './util.js';
 
 const TONE_KEY = 'fcf_backdrop';   // 'dark' | 'grey' | 'white': 4.74's backdrops and their stored values, now with the panels
 /** The opened photo's ground, one tap each: [id, icon, its name]. Grey: the sRGB middle behind the photo, the panels dark. */
 export const TONES = [['dark', 'moon', 'Fondo scuro'], ['grey', 'halfdisc', 'Fondo grigio'], ['white', 'sun', 'Fondo chiaro']];
-// 4.74's two-way switch kept its light (grey) choice in fcf_light
-export const toneChosen = () => { const t = store.get(TONE_KEY) || (store.get('fcf_light') === '1' ? 'grey' : 'dark'); return TONES.some(([id]) => id === t) ? t : 'dark'; };
+// 4.74's two-way switch kept its light (grey) choice in fcf_light. Never chosen: as drawn, light on the desktop (D2), dark on the phone (E3d)
+export const toneChosen = () => { const t = store.get(TONE_KEY) || (store.get('fcf_light') === '1' ? 'grey' : DESK.matches ? 'white' : 'dark'); return TONES.some(([id]) => id === t) ? t : 'dark'; };
 export const chooseTone = (id) => { store.set(TONE_KEY, id); };
 /** Put tone `id` on the page. The dials are drawn on canvases (ruler.js): they hear of it from the event. */
 export function setTone(id) {
@@ -37,6 +37,7 @@ html:has(body.ui2) { background: var(--film); }
 body.ui2:is([data-tone="white"], :has(.u2allsheet))::before { content: ""; position: fixed; z-index: 90; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--film); }
 body.ui2 :is(button, input, select, .btn, .chip) { font-family: inherit; }
 body.ui2 :is(button, [role=button], a, label):focus-visible, .u2range:focus-visible, .u2sl input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: var(--r); }
+body.u2opening #u2slot { pointer-events: none; }   /* app.js whileOpening */
 body.ui2[data-tone="grey"] #stage { background: #808080; }
 
 /* --- header (drawings E1, E3): the sheet, undo and redo on the left, the photo's place in the roll in the middle, ··· and Salva on the right */
