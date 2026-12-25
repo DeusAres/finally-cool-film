@@ -6,6 +6,7 @@
 // essere sempre disponibili le prese").
 // `still()`: one finger does not move the image now (it holds the original, UI 2).
 const MIN_ZOOM = 0.05, MAX_ZOOM = 6;
+const PAD_X = 7, PAD_Y = 4;       // px around a fitted photo (drawings E3, user 2026-12-24)
 export const TOUCH_SLOP_PX = 8;   // a finger that moves less is still: a tap or a hold, not a pan (a choice, as iOS's ~10 pt)
 const TAP_CLICK_MS = 700;         // the mouse events a browser makes up after a tap come within this (a choice: ~300 ms in Chromium)
 
@@ -22,10 +23,10 @@ export function initViewport({ stage, view, layers, label, margins, active, onCh
   function fitToScreen() {
     if (!active()) return;
     stage.classList.remove('zoomed');
-    const r = stage.getBoundingClientRect(), pad = 8, m = margins();
+    const r = stage.getBoundingClientRect(), m = margins(), side = m.film ? 0 : PAD_X;   // a film's frame goes to the edges (drawing E6)
     const fw = view.width + 2 * m.mx, fh = view.height + 2 * m.my;   // the image with its film frame
     const free = keepFree();
-    zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min((r.width - pad * 2) / fw, (r.height - free - pad * 2) / fh)));
+    zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min((r.width - side * 2) / fw, (r.height - free - PAD_Y * 2) / fh)));
     panX = 0; panY = -free / 2;   // the canvas is centred in the stage: panY moves it from there
     fitted = true;
     applyTransform();

@@ -15,7 +15,7 @@ async function awake(work) {
   try { return await work(); } finally { over = true; document.removeEventListener('visibilitychange', ask); lock?.release().catch(() => {}); }
 }
 
-/** Export each of `files` in turn. `show(file)`: opens it with the look, false when it does not open; `exportFull(ig, deliver)`: app.js;
+/** Export each of `files` in turn. `show(file, i)`: opens it with its settings, false when it does not open; `exportFull(ig, deliver)`: app.js;
  * `at(i)`: photo i begins; `stopped()`: no other one is to begin. Resolves to { done: [File], failed: [name] }. */
 export const developRoll = (files, { show, exportFull, at, stopped }) => awake(async () => {
   const names = new Set(), done = [], failed = [];
@@ -23,7 +23,7 @@ export const developRoll = (files, { show, exportFull, at, stopped }) => awake(a
     if (stopped()) break;
     at(i);
     let got = null;
-    if (await show(file)) await exportFull(false, (blob, name) => { got = new File([blob], uniqueName(names, name), { type: 'image/jpeg' }); });
+    if (await show(file, i)) await exportFull(false, (blob, name) => { got = new File([blob], uniqueName(names, name), { type: 'image/jpeg' }); });
     if (got) done.push(await keepDone(got, !done.length)); else failed.push(file.name);
   }
   return { done, failed };

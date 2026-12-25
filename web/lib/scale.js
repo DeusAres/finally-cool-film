@@ -13,7 +13,7 @@ export function scaleHTML(el, base, say) {
   const placed = [];
   // the names by worth: nought, the ends, the round ones, then the film's own value (its tick is the strong one, named or not)
   for (const v of new Set([...(min <= 0 && max >= 0 ? [0] : [base]), min, max, ...named, base])) {
-    const text = say(v), half = text.length * CHAR / 2;
+    const text = say(v).replace(/,0+$/, ''), half = text.length * CHAR / 2;
     if (v >= min && v <= max && placed.every((p) => Math.abs(at(p.v) - at(v)) * WIDTH >= half + p.half + GAP)) placed.push({ v, text, half });
   }
   const marks = new Map();

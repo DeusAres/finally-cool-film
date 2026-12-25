@@ -196,7 +196,11 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) { #u2mascot.alert canvas { animation: none; } }
 `;
 
-/** The mascot in `stage` (the photo's container). host: { scanner(): 'none'|'frontier'|'noritsu', has(id), openTool(id),
+/** An advice in the few words the phone's sheet has room for (rollview.js): what is off, and the tool for it. */
+const BRIEF = { white: 'Bianchi bruciati', black: 'Neri chiusi', dark: 'Un po’ scura', light: 'Molto chiara', cast: 'I colori virano', sat: 'Colori fuori misura' };
+
+/** The mascot in `stage` (the photo's container). host: { brief(): the button its advice is told in, instead of here (rollview.js: a canvas for it, a
+ * line; undefined: nowhere now, null: here), scanner(): 'none'|'frontier'|'noritsu', has(id), openTool(id),
  * name(id): the tool's short name, modified(id), renderDefault(key): Promise of the frame as the scanner shown gives it with
  * every slider at its default (ImageData; null when `key` is no longer what is shown) }.
  * Returns { update(img, look): analyse a newly rendered frame (debounced; look: { key: what its default render depends on,
@@ -268,23 +272,36 @@ export function initMascot(stage, host) {
     return map.get(key);
   };
   let last = null, lastLook = null;
+  /** The advice `a` (or none: nothing) in `at`, a button with a canvas and a line. */
+  function tell(at, a) {
+    at.hidden = !a; at.dataset.tool = a?.tool ?? '';
+    if (!a) return;
+    const c = at.querySelector('canvas'); if (!c.width || c.width !== W) { c.width = W; c.height = H; }
+    paint(c.getContext('2d'), 'idle');
+    at.querySelector('span').textContent = `${BRIEF[a.key]}${a.tool ? `: prova ${host.name(a.tool)}` : ''}`; at.title = a.text;
+  }
   const api = {
     update(img, look) {
       last = img; lastLook = look;
       clearTimeout(timer);
+      if (host.brief() === undefined) { box.hidden = true; return; }
       // after the edits settle: a slider drag renders many frames, the advice follows the last one
       timer = setTimeout(async () => {
         const my = ++seq, st = analyse(img), ref = look ? await reference(look, st, img) : null;
-        if (my !== seq) return;   // a newer frame or photo came while the reference rendered
-        box.hidden = false;
+        const at = host.brief();
+        if (my !== seq || at === undefined) return;   // a newer frame or photo came while the reference rendered
         advice = advise(st, host.scanner(), host.has, ref, host.modified);
+        box.hidden = !!at;
+        if (at) { tell(at, advice); return; }
         if (!advice || dismissed.has(advice.key)) { if (shown !== 'ok') show(null); }   // an open bubble whose advice is gone closes
         else if (!bubble.hidden && shown !== advice.key) show(advice);   // open on another advice: this one
         alert();
       }, 600);
     },
     // a new photo: its references start again (its first render is already on screen when the load ends)
-    reset() { seq++; dismissed = new Set(); advice = null; refs = new Map(); show(null); if (last) api.update(last, lastLook); },
+    /** Where it speaks changed. */
+    again() { if (last) api.update(last, lastLook); },
+    reset() { seq++; const at = host.brief(); if (at) tell(at, null); dismissed = new Set(); advice = null; refs = new Map(); show(null); if (last) api.update(last, lastLook); },
   };
   return api;
 }

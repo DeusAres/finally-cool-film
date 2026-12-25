@@ -1,0 +1,318 @@
+// The roll (the phone; user, 2026-12-24: the Provino, drawing E1): the photos picked, as a contact sheet on black, with the film and the scanner of
+// them all above and the photo in hand below. One photo alone is a roll of one, opened at once. One photo is decoded and on the engine at a time
+// (app.js openItem); of the others only the File, the settings, the undo and a small JPEG are kept. The thumbnails are developed when nothing
+// else is (app.js developThumb).
+// Whose is a change: the film, the scanner or a preset chosen from the sheet are every photo's, but a photo whose own value was already another
+// one keeps it (spread); everything done on the opened photo is that photo's, until "Usa per tutte".
+import { filmOf, FILM_DEFAULT } from './films.js';
+import { AUTO_KEYS } from './scanauto.js';
+import { FORMAT } from './sliders.js';
+import { thumbFromImage } from './library.js';
+import { LOOK_BAR } from './filmbands.js';
+import { MOTION, enter, morph } from './motion.js';
+import { DESK, signed } from './util.js';
+import { svg, lookOf } from './ui2.js';
+
+const QUIET_MS = 500;    // the thumbnails go on this long after the last touch (a choice: longer than between two taps of a run)
+const LATER_MS = 250;    // and look again this often while the engine is taken (a choice)
+const FRAME_MS = 300;    // the photo on screen: its own thumbnail this long after its last render
+const KEYS = [['ev', 'Esposizione'], ['temp', 'Temperatura']];
+const HOLD = 'u2hold';   // the image in the opened photo's place until it is developed
+
+const json = JSON.stringify;
+const filmIn = (st) => filmOf(st.film).id;
+/** `st` with stock `id` (a state without one is Gold 200's: app.js UI2_SNAPSHOT). */
+const withFilm = (st, id) => { const { film: _, ...rest } = st; return id === FILM_DEFAULT ? rest : { ...rest, film: id }; };
+
+/** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), autoOn(): the
+ * scanner's Auto is on, live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
+ * An item: app.js openItem's, and { look: the thumbnail's Blob, src: its URL, of: what it was made with, wide, dead: the file does not open }. */
+export function initRoll(api) {
+  const { ui } = api, body = document.body;
+  document.querySelector('header').insertAdjacentHTML('afterend', `<section id="u2roll" aria-label="Il rullino">
+    <div class="u2rec">${LOOK_BAR}</div><div class="u2sheetg" role="listbox" aria-label="Foto"></div>
+    <div class="u2pan"><div class="u2pt"><b></b><button class="u2msc" hidden><canvas></canvas><span></span></button></div>
+      <div class="u2keys">${KEYS.map(([id, name]) => `<div><div class="u2kn">${name}</div><div class="u2k3" data-id="${id}"><button data-d="-1" aria-label="${name}: meno">${svg('minus')}</button><b></b><button data-d="1" aria-label="${name}: più">${svg('save')}</button></div></div>`).join('')}</div>
+      <div class="u2two"><button class="u2sec" id="u2openit">Apri: tutti i comandi</button><button class="u2sec" id="u2dropit">Togli</button></div></div></section>`);
+  const box = document.getElementById('u2roll'), grid = box.querySelector('.u2sheetg'), q = (s) => box.querySelector(s);
+  let items = [], cur = 0, live = null;   // live: the item the engine has, its settings on the controls
+  let bringing = 0;                       // the last photo asked for
+  const seen = () => body.classList.contains('u2roll');
+  const mark = (it) => { it.stale = true; };
+  const shown = (it) => (it === live ? api.now() : it);
+
+  // ---------- drawing ----------
+  const evOf = (it) => { const { state, autoEv, off = 0 } = shown(it); return state?.v.ev ?? (autoEv === undefined ? null : autoEv + off); };
+  const ownEv = (it) => { const ev = evOf(it), { autoEv } = shown(it); return ev !== null && autoEv !== undefined && Math.abs(ev - autoEv) > 0.05 ? FORMAT.ev(+ev) : ''; };
+  function cellOf(it) {
+    it.cell = document.createElement('button');
+    it.cell.className = 'u2fr'; it.cell.setAttribute('role', 'option');
+    it.cell.innerHTML = '<span class="im"><img alt="" hidden></span><span class="no"><em></em><em class="ad"></em></span>';
+    it.cell.onclick = () => { const i = items.indexOf(it); if (i === cur) open(); else bring(i); };
+    return it.cell;
+  }
+  function paintCell(it, i) {
+    const c = it.cell ?? cellOf(it), img = c.querySelector('img');
+    c.classList.toggle('cur', i === cur); c.setAttribute('aria-selected', String(i === cur));
+    c.setAttribute('aria-label', `Foto ${i + 1}${it.dead ? ': non si apre' : ''}`);
+    if (it.src && img.getAttribute('src') !== it.src) { const first = img.hidden; img.src = it.src; img.hidden = false; if (first) enter(img); }
+    c.classList.toggle('ls', !!it.wide); c.classList.toggle('dead', !!it.dead);
+    c.querySelector('.no em').textContent = i + 1; c.querySelector('.ad').textContent = it.dead ? 'non si apre' : ownEv(it);
+  }
+  const add = Object.assign(document.createElement('button'), { className: 'u2fr add', innerHTML: `${svg('save')}<span>Aggiungi</span>` });
+  add.onclick = () => ui.pickMany(append);
+  /** The sheet, its panel, the header's words; the picker's strip. */
+  function paint() {
+    const n = items.length, it = items[cur];
+    items.forEach(paintCell);
+    const want = [...items.map((x) => x.cell), add];
+    if (want.some((c, i) => grid.children[i] !== c) || grid.children.length !== want.length) grid.replaceChildren(...want);
+    body.classList.toggle('u2many', n > 1);
+    ui.place(cur, n, seen());
+    if (!it) return;
+    ui.lookBar(q('.u2rec'));
+    q('.u2pt b').textContent = `Foto ${cur + 1}`;
+    for (const [id] of KEYS) {
+      const k = q(`[data-id=${id}]`), v = id === 'ev' ? evOf(it) : shown(it).state?.v[id];
+      k.querySelector('b').textContent = v === null || v === undefined ? '…' : ui.says(id, +v).replace(/ K$/, '');
+      k.querySelectorAll('button').forEach((b) => { b.disabled = it !== live; });
+    }
+    q('#u2dropit').disabled = n < 2; q('#u2openit').disabled = !!it.dead;
+    drawStrip();
+  }
+  /** The picker's black strip: the photos as the film leaves them, the one in hand first in sight. */
+  let stripBox = null;
+  function drawStrip() {
+    if (!stripBox?.isConnected) return;
+    const srcs = items.map((it) => it.src ?? '');
+    if (stripBox.children.length !== srcs.length) stripBox.innerHTML = srcs.map(() => '<i></i>').join('');
+    [...stripBox.children].forEach((el, i) => { const bg = srcs[i] ? `url(${srcs[i]})` : ''; if (el.style.backgroundImage !== bg) el.style.backgroundImage = bg; el.classList.toggle('ls', !!items[i].wide); });
+  }
+
+  // ---------- one photo at a time ----------
+  /** The photo on screen goes back to its place in the roll with what it has now. */
+  function stow() { if (live && api.live()?.file === live.file) Object.assign(live, api.now()); live = null; }
+  /** Photo `i` in hand: decoded, with its own settings and undo. True once it is the one on screen. */
+  async function bring(i) {
+    const it = items[i], my = ++bringing;
+    if (!it) return false;
+    if (it !== live) {
+      if (live) { await api.landed(); if (my !== bringing) return false; }
+      ui.flush(); stow();
+      cur = i; paint(); it.cell.scrollIntoView({ block: 'nearest' });
+      const ok = await api.open(it);
+      if (my !== bringing) return false;
+      if (!ok) { it.dead = true; hold(null); paint(); return false; }
+      live = it; Object.assign(it, api.now());
+    } else cur = i;
+    paint(); soon();
+    return true;
+  }
+  /** `it`'s thumbnail in the opened photo's place while that is decoded; null: away. */
+  function hold(it) {
+    document.getElementById(HOLD)?.remove();
+    body.classList.toggle('u2holding', !!it);
+    if (!it) return;
+    const img = Object.assign(document.createElement('img'), { id: HOLD, alt: '' });
+    if (it.src) img.src = it.src;
+    document.getElementById('stage').append(img);
+  }
+  /** The opened photo. */
+  async function open() {
+    const it = items[cur], from = it.cell.querySelector('.im').getBoundingClientRect();
+    if (it !== live) hold(it);
+    body.classList.remove('u2roll'); ui.screen();
+    paint();
+    if (it === live) ui.grow(from); else { const h = document.getElementById(HOLD); if (h?.src) morph(from, h, { dur: MOTION.standard }); }
+  }
+  /** Back to the sheet. */
+  function sheet() {
+    if (!items.length) return;
+    hold(null);
+    body.classList.add('u2roll'); ui.screen();
+    paint(); items[cur].cell.scrollIntoView({ block: 'nearest' }); enter(box); soon();
+  }
+  async function go(d) {
+    const i = cur + d;
+    if (!items[i]) return;
+    hold(items[i]);
+    await bring(i);
+  }
+
+  // ---------- the roll itself ----------
+  const itemOf = (file) => ({ file, state: null });
+  /** Another photo's settings before anyone touches it: the look of `st` with its own exposure, whole and upright. */
+  function plain(st) {
+    const v = { ...st.v, ev: null };
+    if (api.autoOn()) for (const id of AUTO_KEYS) v[id] = null;
+    const { dust: _, ...rest } = st;
+    return { ...rest, v, tilt: '0', rot: 0, crop: { x: 0, y: 0, w: 1, h: 1 } };
+  }
+  const settle = (list, st) => { for (const it of list) if (!it.state) Object.assign(it, { state: plain(st), autoKeys: api.autoOn(), stale: true }); };
+  /** New photos in place of what is here (offered back when there is something to lose). */
+  async function start(files) {
+    const before = { items, cur, was: seen() }, edited = items.some((it) => (it === live ? api.now() : it).hist?.length > 1);
+    if (live) { ui.flush(); stow(); }
+    items = files.map(itemOf); cur = 0;
+    hold(null); body.classList.toggle('u2roll', files.length > 1); ui.screen(); paint();
+    if (edited || before.items.length > 1) ui.note(files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto', { action: 'Torna a prima', run: () => { stow(); ({ items, cur } = before); body.classList.toggle('u2roll', before.was); ui.screen(); paint(); const i = cur; cur = -1; bring(i); } });
+    const mine = items;
+    for (let i = 0; i < mine.length; i++) {   // the first that opens
+      if (await bring(i)) { settle(mine, live.hist[0]); paint(); soon(); return; }
+      if (items !== mine || cur !== i) return;
+    }
+  }
+  /** More photos at the end: the look of the one in hand. */
+  function append(files) {
+    if (!live) return start([...items.map((it) => it.file), ...files]);
+    const had = new Set(items.map((it) => `${it.file.name}|${it.file.size}`)), more = files.filter((f) => !had.has(`${f.name}|${f.size}`)).map(itemOf);
+    const { film, scanner, v } = api.now().state;
+    items = [...items, ...more]; settle(more, { ...withFilm(live.hist[0], filmOf(film).id), scanner, v });
+    paint(); soon();
+    if (more.length < files.length) ui.note(more.length ? `Aggiunte ${more.length}: le altre c’erano già` : 'C’erano già');
+    return more;
+  }
+  async function drop() {
+    if (items.length < 2) return;
+    const i = cur, it = items[i];
+    if (it === live) { ui.flush(); stow(); }
+    items = items.filter((x) => x !== it); cur = Math.min(i, items.length - 1);
+    ui.note(`Tolta la foto ${i + 1}`, { action: 'Annulla', run: () => { items.splice(Math.min(i, items.length), 0, it); if (i <= cur) cur++; paint(); } });
+    await bring(cur);
+  }
+
+  // ---------- one change, every photo ----------
+  const same = (a, b) => String(a) === String(b);
+  /** Give `change(state, item)` (a new state, or the same for none) to every photo but the one in hand, each as a step of its own undo.
+   * Returns back(): as they were, those not touched since. */
+  function each(change) {
+    const saved = [];
+    for (const it of items) {
+      if (it === live || !it.state) continue;
+      const was = { state: it.state, hist: it.hist, at: it.at, autoKeys: it.autoKeys, off: it.off }, st = change(it.state, it);
+      if (st === it.state) continue;
+      it.state = st;
+      if (it.hist) { it.hist = [...it.hist.slice(0, it.at + 1), st]; it.at = it.hist.length - 1; }
+      mark(it); saved.push([it, st, was]);
+    }
+    paint(); soon();
+    return Object.assign(() => { for (const [it, st, was] of saved) if (it.state === st) { Object.assign(it, was); mark(it); } paint(); soon(); }, { n: saved.length });
+  }
+  /** What changed between the edit states `from` and `to` of the photo in hand, on those that had the same as it. */
+  function spread(from, to) {
+    const auto = api.autoOn(), keys = Object.keys(to.v).filter((id) => id !== 'ev' && !same(from.v[id], to.v[id]) && !(auto && AUTO_KEYS.includes(id)));
+    const filmed = filmIn(from) !== filmIn(to), scanned = from.scanner !== to.scanner;
+    return each((st, it) => {
+      let next = st;
+      const set = (x) => { next = { ...next, ...x }; };
+      if (filmed && filmIn(st) === filmIn(from)) next = withFilm(next, filmIn(to));
+      if (scanned && st.scanner === from.scanner) set({ scanner: to.scanner });
+      const v = Object.fromEntries(keys.filter((id) => same(st.v[id], from.v[id])).map((id) => [id, to.v[id]]));
+      if (Object.keys(v).length) set({ v: { ...next.v, ...v } });
+      // the operator's keys: Auto's are looked for again for another film or scanner, and go with the switch
+      const autos = (x) => Object.fromEntries(AUTO_KEYS.map((id) => [id, x])), none = AUTO_KEYS.every((id) => next.v[id] === null || +next.v[id] === 0);
+      if (auto && (it.autoKeys || none) && (next !== st || !it.autoKeys)) { it.autoKeys = true; set({ v: { ...next.v, ...autos(null) } }); }
+      else if (!auto && it.autoKeys) { it.autoKeys = false; set({ v: { ...next.v, ...autos('0') } }); }
+      return next;
+    });
+  }
+  // the changes given to all from the sheet, so that Annulla there takes them back from all: { from, to, back }
+  const runs = [];
+  const RUNS = 50;   // enough for a sitting (a choice)
+  /** ui2.js: the photo in hand went from one edit state to another (`walk`: by Annulla / Ripeti). */
+  function step(from, to, walk) {
+    if (seen()) {
+      const a = json(from), b = json(to), i = walk ? runs.findLastIndex((r) => r.from === b && r.to === a) : -1;
+      if (i >= 0) runs.splice(i, 1)[0].back();
+      else if (ui.picking() || walk) { const back = spread(from, to); if (back.n) { runs.push({ from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } }
+    }
+    paint(); keep();
+  }
+  /** "Usa per tutte": tool `id`'s value (`ids`: with the parts it sets) on every photo; Esposizione as so much over each one's Auto. */
+  function forAll(ids) {
+    const { state, autoEv } = api.now(), by = +state.v.ev - autoEv;
+    const back = each((st, it) => {
+      const v = { ...st.v };
+      for (const id of ids) {
+        if (id !== 'ev') v[id] = state.v[id];
+        else if (it.autoEv === undefined || st.v.ev === null) { v.ev = null; it.off = by; mark(it); } else v.ev = api.clampEv(it.autoEv + by);
+      }
+      return { ...st, v };
+    });
+    ui.note(ids[0] === 'ev' ? `Su tutte: ${signed(by, 1)} rispetto ad Auto` : 'Usato per tutte', { action: 'Annulla', run: back });
+    keep();
+  }
+  /** The film, the scanner and the look changed on the opened photo, offered to the others. */
+  function offer(from, to) {
+    if (seen() || items.length < 2 || json(lookOf(from)) === json(lookOf(to))) return;
+    ui.note('Cambiato solo su questa foto', { action: 'Usa per tutte', run: () => { const back = spread(from, to); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
+  }
+
+  // ---------- the thumbnails ----------
+  const keyOf = (it) => json([it.state, it.off || 0]);
+  const wants = (it) => it !== live && it.state && !it.dead && (!it.src || it.of !== keyOf(it));
+  let timer = 0, busy = false, touched = 0;
+  addEventListener('pointerdown', () => { touched = performance.now(); }, { capture: true });
+  addEventListener('pointermove', (e) => { if (e.buttons) touched = performance.now(); }, { capture: true, passive: true });
+  const soon = (ms = 0) => { clearTimeout(timer); timer = setTimeout(pump, ms); };
+  /** The next thumbnail to develop, those in sight first; only where thumbnails are looked at (the sheet, the picker). */
+  async function pump() {
+    if (busy || DESK.matches || document.hidden || !(seen() || ui.picking())) return;
+    const r = grid.getBoundingClientRect(), inSight = (it) => { const c = it.cell.getBoundingClientRect(); return c.bottom > r.top && c.top < r.bottom; };
+    const todo = items.filter(wants), it = todo.find(inSight) ?? todo[0];
+    if (!it) return;
+    if (!api.idle() || performance.now() - touched < QUIET_MS) { soon(LATER_MS); return; }
+    busy = true;
+    const of = keyOf(it);
+    try {
+      const img = await api.develop(it);
+      if (img) await put(it, img, of);
+    } catch (e) { it.dead = !it.src; it.of = of; api.log(`rullino: ${it.file.name}: ${e?.message || e}`); } finally { busy = false; }
+    paint(); soon(it.of === of ? 0 : LATER_MS);
+  }
+  async function put(it, img, of) {
+    const wide = img.width > img.height, look = await thumbFromImage(img);
+    if (it.src) { const old = it.src; setTimeout(() => URL.revokeObjectURL(old), 1000); }   // once no element shows it
+    Object.assign(it, { look, src: URL.createObjectURL(look), wide, of });
+  }
+  let frameTimer = 0;
+  /** app.js: a full render of the photo on screen: its thumbnail is it. */
+  function rendered(p) {
+    if (DESK.matches) return;
+    if (live?.file === p.file) hold(null);
+    clearTimeout(frameTimer);
+    frameTimer = setTimeout(async () => {
+      const it = live;
+      if (!it || api.live() !== p || it.file !== p.file) return;
+      const of = json([api.now().state, 0]);
+      await put(it, p.after, of); paint();
+    }, FRAME_MS);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(LATER_MS); });
+
+  // ---------- kept (resume.js) ----------
+  let changed = () => {};
+  const keep = () => changed();
+  /** The roll as resume.js stores it, null for one photo alone. */
+  const kept = () => (items.length > 1 && !DESK.matches ? items.map((it) => { const { file, look, wide } = it, { state, hist, at, autoEv, meterEv, off, autoKeys } = it === live ? { ...it, ...api.now() } : it; return { file, look, wide, state, hist, at, autoEv, meterEv, off, autoKeys }; }) : null);
+  /** What resume.js gives back: the last photo, or the roll with it (`rec.items`, `rec.cur`). */
+  async function reopen(rec) {
+    items = (rec.items ?? [rec]).map(({ file, look, wide, state, hist, at, autoEv, meterEv, off, autoKeys }) => ({ file, look, wide, state, hist, at, autoEv, meterEv, off, autoKeys, ...(look ? { src: URL.createObjectURL(look) } : {}) }));
+    for (const it of items) if (it.state && it.src) it.of = keyOf(it);
+    cur = 0; body.classList.toggle('u2roll', items.length > 1); ui.screen(); paint();
+    for (let i = rec.cur ?? 0, n = 0; n < items.length; n++, i = (i + 1) % items.length) if (await bring(i) || cur !== i) return;
+  }
+
+  for (const k of box.querySelectorAll('.u2k3 button')) k.onclick = () => { ui.step(k.parentElement.dataset.id, +k.dataset.d); paint(); };
+  q('#u2openit').onclick = open; q('#u2dropit').onclick = drop;
+  q('.u2msc').onclick = () => { const t = q('.u2msc').dataset.tool; open(); if (t) ui.openTool(t); };
+  for (const b of q('.u2rec').children) b.onclick = () => ui.openPicker();
+  ui.roll({ sheet, go, step, forAll, offer, append, seen, count: () => items.length, wake: soon,
+    strip: (host) => { stripBox = host; drawStrip(); }, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
+  return {
+    start, rendered, kept, reopen, cur: () => cur,
+    onChange: (fn) => { changed = fn; },
+    /** Every photo with what it has now, the one on screen among them. */
+    all() { const on = live; ui.flush(); if (on) Object.assign(on, api.now()); return { items, live: on }; },
+  };
+}

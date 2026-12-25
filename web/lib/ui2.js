@@ -59,6 +59,8 @@ const SHORT = { stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Dens
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
   ca: 'Aberraz.', vignette: 'Vignett.', dust: 'Polvere' };
+// and on the sheet of all the controls, where a full label does not fit its cell
+const CELL = { labD: 'Densità', labBright: 'Bright', nbBright: 'Luminosità', temp: 'Temperatura', htLo: 'HT ombre', htHi: 'HT luci', hypersharp: 'Hyper Sh.', mshift: 'Magenta', yshift: 'Giallo', ca: 'Aberrazione' };
 const I = {
   base: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   look: '<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M6 13h12M8 5h8"/>',
@@ -94,6 +96,7 @@ const I = {
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   halfdisc: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
   movie: '<rect x="2.5" y="4.5" width="19" height="14" rx="2"/><rect x="4.5" y="6.5" width="7" height="5" rx="1"/><path d="M9 21h6"/>',
+  sheet: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
@@ -117,7 +120,7 @@ const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'te
 // Vignettatura's button: how its corners darken (falloff), three places of a slider that did nothing with no vignette on (6.21). A value in
 // between (an older photo or preset) keeps it and reads as the nearest.
 const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
-const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+export const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
 // (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (the tilt dial's 10 px per tick);
@@ -175,7 +178,7 @@ export function initUI2(api) {
   // header: open / menu, undo, redo, Esporta
   const ib = (id, icon, label, extra = '') => `<button class="u2ib" id="${id}" aria-label="${label}" title="${label}"${extra}>${svg(icon)}</button>`;
   document.querySelector('header').insertAdjacentHTML('beforeend', `<div class="u2rec" id="u2rec">${LOOK_BAR}</div><div class="u2head">
-    ${ib('u2open', 'open', 'Apri foto')}<span id="u2count"></span>${ib('u2menu', 'more', 'Altro', ' aria-haspopup="dialog"')}
+    ${ib('u2open', 'open', 'Apri foto')}${ib('u2back', 'sheet', 'Il rullino')}<span id="u2count"></span>${ib('u2menu', 'more', 'Altro', ' aria-haspopup="dialog"')}
     <button class="u2ib" id="u2light"></button>
     ${ib('u2movie', 'movie', 'Modalità Movie: tutto a destra, spazio libero a sinistra')}
     ${ib('u2undo', 'undo', 'Annulla')}${ib('u2redo', 'redo', 'Ripeti')}
@@ -184,20 +187,20 @@ export function initUI2(api) {
   // the panel: the film and scanner on the photo, the tool in hand, every tool in a strip (phone) or the groups as tabs (desktop); fine
   // adjustment's own two buttons; the picker, in place of them all
   controls.insertAdjacentHTML('beforebegin', `<div id="u2">
-    <div class="u2lb"><button class="u2look" id="u2look" aria-haspopup="true"><i></i><span></span>${svg('down')}</button>${ib('u2pre', 'preset', 'Preset')}</div>
+    <div class="u2lb">${ib('u2prev', 'left', 'Foto prima')}<button class="u2look" id="u2look" aria-haspopup="true"><span></span>${svg('down')}</button>${ib('u2next', 'right', 'Foto dopo')}</div>
     <div class="u2slot" id="u2slot"></div>
     <div class="u2dock"><div class="u2tools" role="toolbar" aria-label="Strumenti"></div><button id="u2all">${svg('menu')}<span>Tutti</span></button></div>
-    <div class="u2finebar"><button class="u2sec" id="u2finehist">${svg('histo')}<span>Istogramma</span></button></div>
+    <div class="u2finebar"><button class="u2sec" id="u2finehist">${svg('histo')}<span>Istogramma</span></button><button class="u2sec" id="u2forall">Usa per tutte</button></div>
     <div id="u2pk"></div>
     <nav class="u2nav" aria-label="Strumenti">${GROUPS.map((g) => `<button data-g="${g.id}">${svg(g.icon)}<span>${g.name}</span></button>`).join('')}</nav></div>`);
   const slot = $('u2slot');
   // the status line (render times, messages) stays in the page, unseen, as the app's own (the checks read it); its messages are the
   // pill's (pill.js), its numbers the menu's Log
   const st = $('status'), u2 = $('u2');
-  const pill = initPill($('stage'), st, (t) => (/^(Decodifica|Esporto)/.test(t) && document.body.classList.contains('lblib')) || (/^(Esport|Export )/.test(t) && !!open) || (!!job?.many && job.running));
-  // desktop: the histogram on top of the column; elsewhere on the photo
+  const pill = initPill(document.body, st, (t) => (/^(Decodifica|Esporto)/.test(t) && document.body.classList.contains('lblib')) || (/^(Esport|Export )/.test(t) && !!open) || (!!job?.many && job.running));
+  // the histogram: on top of the column (desktop), over the tool in hand (phone, where it was asked for)
   const place = () => {
-    if (DESK.matches) u2.prepend($('histo')); else $('stage').append($('histo'));
+    u2.prepend($('histo'));
     document.body.classList.toggle('u2desk', DESK.matches);
     document.body.classList.toggle('u2side', SIDE.matches);
     (DESK.matches ? $('u2pk') : document.querySelector('header')).prepend(document.querySelector('.u2pkbar'));   // the picker's tabs: in its card, or in the header's place
@@ -224,22 +227,21 @@ export function initUI2(api) {
   $('u2movie').onclick = () => movie(!document.body.classList.contains('u2movie'));
   // The ground the opened photo is judged on (user 2026-12-08): a tap cycles dark -> grey -> light, the panels with it (skin.js). The button shows
   // the current one (moon, half disc, sun). The welcome is always light: there is no photo to judge.
-  function syncTone() { setTone(tools.hidden ? 'white' : toneChosen()); }
+  function syncTone() { setTone(tools.hidden || onSheet() || (picking() && !DESK.matches) ? 'white' : toneChosen()); }
+  const tone = (id) => { chooseTone(id); syncTone(); syncLight(); };
   const syncLight = () => {
     const [, icon, name] = TONES.find(([id]) => id === toneChosen());
     Object.assign($('u2light'), { innerHTML: svg(icon), title: `${name} (tocca per cambiare)` });
     $('u2light').setAttribute('aria-label', `${name}: tocca per cambiare`);
   };
   syncTone(); syncLight();
-  $('u2light').onclick = () => { const k = TONES.findIndex(([id]) => id === toneChosen()); chooseTone(TONES[(k + 1) % TONES.length][0]); syncTone(); syncLight(); };
+  $('u2light').onclick = () => { const k = TONES.findIndex(([id]) => id === toneChosen()); tone(TONES[(k + 1) % TONES.length][0]); };
 
-  // --- over the photo: the histogram (phone: a tap puts it away, its icon brings it back), A/B, Adatta with the zoom beside it
-  $('stage').insertAdjacentHTML('beforeend', `<button class="overlay u2float" id="u2hist" aria-label="Mostra l'istogramma">${svg('histo')}</button>`);
-  const histogram = (on) => { document.body.classList.toggle('u2nohist', !on); store.set('fcf_histo', on ? null : '0'); $('u2finehist').setAttribute('aria-pressed', String(on)); };
-  histogram(store.get('fcf_histo') !== '0');
-  $('histo').onclick = () => { if (!DESK.matches) { histogram(false); haptic(); } };
-  $('u2hist').onclick = () => { histogram(true); haptic(); };
-  $('u2finehist').onclick = () => { histogram(document.body.classList.contains('u2nohist')); haptic(); };
+  // --- the histogram, on the phone where Regolazione fine turned it on, and until it is turned off; A/B (desktop), Adatta with the zoom beside it
+  const histogram = (on) => { document.body.classList.toggle('u2histo', on); store.set('fcf_histo', on ? '1' : null); $('u2finehist').setAttribute('aria-pressed', String(on)); };
+  histogram(store.get('fcf_histo') === '1');
+  $('u2forall').onclick = () => { flush(); roll.forAll([sel[group], ...(PART[sel[group]] ? [PART[sel[group]]] : [])]); haptic(); };
+  $('u2finehist').onclick = () => { histogram(!document.body.classList.contains('u2histo')); haptic(); };
   $('fit').append($('zoomLabel'));
   const cmp = $('compare'), hold = (on) => cmp.dispatchEvent(new PointerEvent(on ? 'pointerdown' : 'pointerup'));   // A/B's own press (app.js)
   cmp.title = 'Originale: tieni premuto (tasto O)';
@@ -266,21 +268,18 @@ export function initUI2(api) {
   const letGo = () => { endHold(); hold(false); };
   addEventListener('blur', letGo); document.addEventListener('visibilitychange', letGo);
 
-  // what lies over the photo keeps to the photo: its edges as insets of the stage, a zoomed one's the stage's own (app.js: after every move)
-  function placed() {
-    const v = $('view').getBoundingClientRect(), s = $('stage').getBoundingClientRect(), px = (n) => `${Math.max(0, Math.round(n))}px`;
-    for (const [k, n] of [['--pt', v.top - s.top], ['--pr', s.right - v.right], ['--pb', s.bottom - v.bottom]]) $('stage').style.setProperty(k, px(n));
-  }
-
   // --- undo / redo: a snapshot after every finished edit (slider release, a tap)
   let hist = [api.snapshot()], at = 0;
+  let roll = null;   // rollview.js, once started
   let half = false, missed = false;   // half: a state is being put back (the controls are between two states); missed: an edit made meanwhile
   const syncUndo = () => { $('u2undo').disabled = at === 0; $('u2redo').disabled = at === hist.length - 1; };
   const commit = () => {
     if (half) { missed = true; return; }
     const s = api.snapshot();
     if (JSON.stringify(s) === JSON.stringify(hist[at])) return;
+    const was = hist[at];
     hist = hist.slice(0, at + 1); hist.push(s); at = hist.length - 1; syncUndo(); moved();
+    roll?.step(was, s, false);
   };
   // Azzera tutte's Annulla on the pill goes back one step: it is offered only while that step is the last one
   let resetNote = null;
@@ -308,11 +307,13 @@ export function initUI2(api) {
         if (my !== era) return;
         const n = Math.min(hist.length - 1, Math.max(0, at + want)); want = 0;
         if (n === at) break;
+        const was = hist[at];
         at = n; syncUndo();
         half = true; missed = false;
         await api.restore(hist[at]);
         if (my !== era) return;
         half = false;
+        roll?.step(was, hist[at], true);
         if (missed) commit();
       }
     } finally { if (my === era) walking = half = false; }
@@ -342,9 +343,12 @@ export function initUI2(api) {
   // --- tools
   const rowOf = (id) => $(id)?.closest('.row');
   const visible = (id) => { if (id === 'scan') return !!$(SCANS[0]); if (id === 'stock') return true; const r = rowOf(id); return r && !r.hidden && !r.closest('#labRows[hidden],#neutralRows[hidden],#frontierRows[hidden]'); };
-  const labelOf = (id) => (id === 'dust' ? SHORT.dust : rowOf(id).querySelector('label').textContent.trim());   // the classic pane calls it Quantità, under a title Polvere
-  const valueOf = (id) => $(id).nextElementSibling?.textContent ?? '';
-  const modified = (id) => id !== 'scan' && (Math.abs(+$(id).value - api.baseOf(id)) > 1e-9 || (id in PART && modified(PART[id])));
+  const NAMED = { dust: SHORT.dust, borderPct: 'Bordo' };   // the classic pane calls the first Quantità, under a title Polvere
+  const labelOf = (id) => (id in NAMED ? NAMED[id] : rowOf(id).querySelector('label').textContent.trim());
+  const valueOf = (id) => (id === 'borderPct' ? $('borderOut') : $(id).nextElementSibling)?.textContent ?? '';
+  const sayOf = (id, v) => (id === 'borderPct' ? `${num(v)}${v ? '%' : ''}` : api.format(id, v));
+  const baseOf = (id) => (id === 'borderPct' ? 0 : api.baseOf(id));
+  const modified = (id) => id !== 'scan' && (Math.abs(+$(id).value - baseOf(id)) > 1e-9 || (id in PART && modified(PART[id])));
   const edgeAt = () => Math.round(+$('falloff').value * (EDGES.length - 1));
   let group = 'base', sel = { base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
 
@@ -357,11 +361,9 @@ export function initUI2(api) {
   const groupOf = (t) => (t in TR_NAMES ? 'transform' : GROUPS.find((g) => g.tools.includes(t)).id);
   const isMod = (t) => (t in TR_NAMES ? trModified[t]() : modified(t));
   const says = (t) => (t in TR_NAMES ? trValue[t]() : valueOf(t));
-  const dock = u2.querySelector('.u2dock .u2tools');
+  const dock = u2.querySelector('.u2dock .u2tools'), STRIP_N = 5;   // five to a turn of the strip, beside Tutti (skin.js)
   /** The strip and the film's line as things are now; the tool in hand in sight. */
   function syncDock() {
-    const { label } = filmCard($('stock').value);
-    $('u2look').querySelector('i').style.setProperty('--label', label);
     $('u2look').querySelector('span').textContent = `${filmOf($('stock').value).short} · ${scannerNow() === 'none' ? 'senza scanner' : SCANNER_NAME[scannerNow()]}`;
     $('u2look').setAttribute('aria-label', `Pellicola e scanner: ${$('u2look').querySelector('span').textContent}. Tocca per cambiare`);
     syncLookBar($('u2rec'), $('stock').value, SCANNER_NAME[scannerNow()]);
@@ -376,7 +378,8 @@ export function initUI2(api) {
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('mod', mod); b.querySelector('.v').textContent = mod ? says(t) : '';
     }
   }
-  const showChip = (smooth) => dock.querySelector('.u2t.on')?.scrollIntoView({ behavior: smooth && !reduced() ? 'smooth' : 'auto', block: 'nearest', inline: 'center' });
+  /** The strip turns to the five the tool in hand is among. */
+  const showChip = (smooth) => { const i = [...dock.children].findIndex((b) => b.classList.contains('on')); if (i >= 0) dock.scrollTo({ left: Math.floor(i / STRIP_N) * dock.clientWidth, behavior: smooth && !reduced() ? 'smooth' : 'auto' }); };
   /** Another tool in hand (phone). */
   function pickTool(t) {
     const g = groupOf(t), ids = inHand(), dir = Math.sign(ids.indexOf(t) - ids.indexOf(sel[group]));
@@ -398,12 +401,17 @@ export function initUI2(api) {
     const did = autoDid(api.scanAuto.moved());
     return did.length ? `Su questa foto ho ${did.join(', ').replace(/, ([^,]*)$/, ' e $1')}.` : 'Su questa foto ho dato un ritocco leggero.';
   }
+  /** The scanner's Auto, on or off; the picker has no room for what it did (skin.js): the pill says it. */
+  function scanAuto() {
+    haptic(); pill.developing();
+    api.scanAuto.toggle().then(() => { if (!DESK.matches && api.scanAuto.applied()) pill.note(scanSaid()); });
+  }
   function sliderPane(id) {
     if (id === 'scan') {
       const on = (b) => $(b).getAttribute('aria-checked') === 'true', cur = SCANS.filter($).find(on);
       return `<div class="u2tool" data-id="scan"><div class="u2top"><span class="u2name">Scanner</span></div>
       <div class="u2seg" role="radiogroup" aria-label="Scanner">${SCANS.filter($).map((b) => `<button role="radio" aria-checked="${on(b)}" data-scan="${b}" class="${on(b) ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div>
-      <div class="u2sayrow">${cur === 'scanNone' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`}<p class="u2say">${api.scanAuto.applied() && cur !== 'scanNone' ? scanSaid() : tipText(cur) || ''}</p></div></div>`;
+      <div class="u2sayrow"><button class="u2sauto" aria-pressed="${api.scanAuto.on()}"${cur === 'scanNone' ? ' disabled' : ''}>Auto</button><p class="u2say">${api.scanAuto.applied() && cur !== 'scanNone' ? scanSaid() : tipText(cur) || ''}</p></div></div>`;
     }
     const el = $(id), name = labelOf(id);
     // the tool's own button, between the steps
@@ -411,9 +419,9 @@ export function initUI2(api) {
       : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
     // name, value and Azzera on a line, the scale under it between one step back and one on (skin.js .u2row); the desktop's: name | slider | value
     return `<div class="u2tool u2row" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
-      <div class="u2track"><span class="u2ticks" aria-hidden="true">${scaleHTML(el, api.baseOf(id), (v) => api.format(id, v))}</span><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
+      <div class="u2track"><span class="u2ticks" aria-hidden="true">${scaleHTML(el, baseOf(id), (v) => sayOf(id, v))}</span><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
       <span class="u2val" role="button" tabindex="0" title="Regolazione fine">${valueOf(id)}</span>
-      <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span>Cosa fa</span></button>
+      <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span aria-hidden="true">${name}</span></button>
         <button class="u2step" data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button>
         <button class="u2reset" aria-label="Azzera ${name}" title="Azzera"${modified(id) ? '' : ' disabled'}>${svg('reset')}<span>Azzera</span></button></div></div>`;
   }
@@ -428,7 +436,7 @@ export function initUI2(api) {
   function presetsPane() {
     const list = loadPresets();
     return `<div class="u2pre"><div class="u2pnew"><input type="text" class="u2pname" placeholder="Nome del preset" maxlength="40" enterkeyhint="done" aria-label="Nome del preset">
-      <button class="u2psave">${svg('save')}<span>Salva</span></button></div>
+      <button class="u2psave">Salva questo look</button></div>
       <div class="u2plist">${list.length ? list.map((p, i) => {
     const film = filmCard(p.film), on = wears(p);
     return `<div class="u2pitem${on ? ' on' : ''}" style="--label:${film.label}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><span><b>${esc(p.name)}</b><small>${esc(film.name)}${p.scanner ? ` · ${SCANNER_NAME[p.scanner] ?? ''}` : ''}</small></span>${on ? svg('check') : ''}</button>
@@ -436,11 +444,13 @@ export function initUI2(api) {
   }).join('')
         : '<div class="u2pempty">Un preset è un look da riusare: pellicola, scanner, effetti, bordo e cornice. Regola la foto, dai un nome e salva.</div>'}</div></div>`;
   }
+  /** Tool `id` of the phone's Trasforma: Bordo's width is a scale like the others, its colour and format under it. */
+  const trPane = (t) => `${t === 'border' ? sliderPane('borderPct') : ''}<div class="u2tool u2tr" data-tr="${t}"></div>`;
   function body(g) {
     if (g === 'presets') return presetsPane();
     if (g === 'transform') {
       if (DESK.matches) return `<div class="u2list">${Object.keys(TR).map((t) => `<div class="u2tool u2tr" data-tr="${t}"></div>`).join('')}</div>`;
-      return `<div class="u2tool u2tr" data-tr="${sel.transform}"></div>`;
+      return trPane(sel.transform);
     }
     const ids = toolsOf(g);
     return DESK.matches ? `<div class="u2list">${ids.map(sliderPane).join('')}</div>` : sliderPane(sel[g]);
@@ -458,7 +468,8 @@ export function initUI2(api) {
   // and the grid over the photo all the time Trasforma is open (user 2026-12-08)
   const CROP_EDIT = ['grid', 'tilt', 'crop'];
   // u2trans: on the phone the A/B chip, the mascot and the histogram leave the crop box's handles alone; with the picker up it is the photo again
-  const transforming = () => group === 'transform' && !picking();
+  const onSheet = () => document.body.classList.contains('u2roll');
+  const transforming = () => group === 'transform' && !picking() && !onSheet();
   const editsCrop = () => transforming() && CROP_EDIT.includes(sel.transform);
   const syncCrop = () => {
     document.body.classList.toggle('u2trans', transforming());
@@ -510,6 +521,7 @@ export function initUI2(api) {
       const host = pg.querySelector('.u2tr');
       parkAll();   // all back first, then the selected one in
       host.append(trBlocks[sel.transform] || trBlocks.tilt);
+      if (sel.transform === 'border') wireOne(pg.querySelector('[data-id]'), 'borderPct');
       syncCrop();
       return;
     }
@@ -519,11 +531,11 @@ export function initUI2(api) {
   // one tool's pane `t` (its title, value, reset, slider; or the scanner's segments)
   function wireOne(t, id) {
     const q = (s) => t.querySelector(s);
-    const sa = t.querySelector('.u2sauto'); if (sa) sa.onclick = () => { haptic(); pill.developing(); api.scanAuto.toggle(); };
+    const sa = t.querySelector('.u2sauto'); if (sa) sa.onclick = scanAuto;
     t.querySelectorAll('[data-scan]').forEach((b) => b.onclick = () => { if (b.classList.contains('on')) return; $(b.dataset.scan).click(); haptic(); pill.developing(); });   // the app applies it and commits the undo step (app.js), as for a stock
     const r = q('.u2range');
     if (!r) return;
-    const el = $(id), min = +el.min, max = +el.max, base = api.baseOf(id);
+    const el = $(id), min = +el.min, max = +el.max, base = baseOf(id);
     const step = +el.step || (max - min) / 100, stepped = (max - min) / step <= 12;   // a stepped slider ticks at each step
     const track = q('.u2track'), steps = [...t.querySelectorAll('[data-step]')], a = q('.u2auto'), at01 = (v) => (max > min ? (v - min) / (max - min) : 0);
     // the filled part of the track: from the base value to the thumb
@@ -555,7 +567,7 @@ export function initUI2(api) {
     r.addEventListener('touchcancel', () => { if (r.dataset.held) r.onchange(); });   // the system took the finger (a call, a gesture): no change event comes
     r.onchange = () => { delete r.dataset.held; el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
     // (once: a double click on the thumb is also a thumb double tap)
-    const reset = () => { if (!modified(id)) return; flush(); if (id in PART) $(PART[id]).value = api.baseOf(PART[id]); r.value = base; r.oninput(); commit(); haptic(); };
+    const reset = () => { if (!modified(id)) return; flush(); if (id in PART) $(PART[id]).value = baseOf(PART[id]); r.value = base; r.oninput(); commit(); haptic(); };
     // one step of the slider's own: the precision a finger on the track does not have
     steps.forEach((b) => b.onclick = () => {
       const v = Math.min(max, Math.max(min, +(+el.value + b.dataset.step * step).toFixed(4)));
@@ -563,7 +575,7 @@ export function initUI2(api) {
       r.value = v; r.oninput(); el.dispatchEvent(new Event('change', { bubbles: true })); haptic(); commitSoon();
     });
     const tip = tipText(id);
-    bindTip(q('.u2name'), tip); q('.u2ask').onclick = () => showTip(q('.u2name'), tip);
+    bindTip(q('.u2name'), tip); q('.u2ask').onclick = () => showTip(q('.u2name'), tip); q('.u2ask').ondblclick = () => reset(); q('.u2ask').hidden = !tip;
     q('.u2reset').onclick = reset;
     q('.u2val').onclick = () => { if (!DESK.matches) { fine(!document.body.classList.contains('u2fine')); haptic(); } };
     q('.u2val').onkeydown = (e) => { if (press(e)) { e.preventDefault(); q('.u2val').click(); } };
@@ -603,9 +615,10 @@ export function initUI2(api) {
     swap(old, nu, dir).then((gone) => { if (gone) old.remove(); });
   }
 
-  // --- the picker (filmbands.js): the film, the scanner, the presets. Phone: in the panel's place, the photo above it as it develops, its tabs
-  // in the header's; desktop: a card under the header's button
+  // --- the picker (filmbands.js): the film, the scanner, the presets. Phone: the whole screen (drawings E2), the photos as each film leaves them
+  // over the bands, its tabs in the header's place; desktop: a card under the header's button
   const picking = () => document.body.classList.contains('u2picking');
+  let picked0 = null;   // the edit state it was opened on
   const picker = filmPicker(document.querySelector('.u2pkbar'), $('u2pk'), {
     value: () => $('stock').value, choose: chooseFilm, done: () => closePicker(),
     scanner: (host) => { host.innerHTML = sliderPane('scan'); wireOne(host.firstElementChild, 'scan'); },
@@ -617,26 +630,28 @@ export function initUI2(api) {
     if (!tools.hidden) pill.developing();
     syncDock();
   }
-  /** `change` the layout; the photo goes from the place it had to the one it gets, its frame, mat and dust with it. */
-  function glide(change) {
-    const layers = [...$('wrap').children].filter((e) => e.getClientRects().length), was = layers.map((e) => e.getBoundingClientRect());
-    change(); $('fit').click();
-    layers.forEach((e, i) => { if (e.getClientRects().length) morph(was[i], e, { dur: MOTION.standard }); });
+  const strip = document.createElement('div'); strip.className = 'u2pstrip'; $('u2pk').prepend(strip);
+  /** The opened photo out of `from`, its place on the sheet: its frame, mat and dust with it. */
+  function grow(from) {
+    $('fit').click();
+    for (const e of $('wrap').children) if (e.getClientRects().length) morph(from, e, { dur: MOTION.standard });
   }
   function openPicker(tab) {
-    if (tools.hidden && !DESK.matches) return;
+    if (tools.hidden) return;
     if (picking()) { picker.show(tab); return; }
-    fine(false);
-    glide(() => { document.body.classList.add('u2picking'); syncCrop(); });
+    fine(false); flush(); picked0 = hist[at];
+    document.body.classList.add('u2picking'); syncCrop(); syncTone();
+    roll?.strip(strip); roll?.wake();
     picker.show(tab); enter($('u2pk'), { from: DESK.matches ? 'top' : 'bottom', by: 40 }); haptic();
   }
   function closePicker() {
     if (!picking()) return;
-    glide(() => { document.body.classList.remove('u2picking'); syncCrop(); });
-    if (!DESK.matches) enter(slot, { from: 'bottom', by: 40 });
+    document.body.classList.remove('u2picking'); syncCrop(); syncTone();
+    if (!DESK.matches && !onSheet()) { $('fit').click(); enter(u2, { from: 'bottom', by: 40 }); }
     syncDock(); showChip(false); haptic();
+    roll?.offer(picked0, hist[at]);
   }
-  $('u2look').onclick = () => openPicker(); $('u2pre').onclick = () => openPicker('presets');
+  $('u2look').onclick = () => openPicker(); $('u2prev').onclick = () => roll.go(-1); $('u2next').onclick = () => roll.go(1); $('u2back').onclick = () => { fine(false); roll.sheet(); haptic(); };
   for (const b of $('u2rec').children) b.onclick = () => (picking() ? closePicker() : openPicker());
   addEventListener('pointerdown', (e) => { if (DESK.matches && picking() && !e.target.closest('#u2pk, #u2rec')) closePicker(); }, { capture: true });
   function syncNav() { document.querySelectorAll('.u2nav button').forEach((b) => { const on = b.dataset.g === group; b.classList.toggle('on', on); b.setAttribute('aria-current', on); }); }
@@ -745,17 +760,19 @@ export function initUI2(api) {
   // --- every control on one sheet, with what it says now; a tap takes it in hand
   $('u2all').onclick = () => {
     const cell = (t, name, value, mod = false) => `<button class="u2cell${mod ? ' mod' : ''}" data-go="${t}"><small>${name}</small><b>${esc(value)}</b></button>`;
-    const cells = (ids) => ids.map((t) => cell(t, TR_NAMES[t] || SHORT[t] || labelOf(t), says(t), isMod(t))).join('');
+    const cells = (ids) => ids.map((t) => cell(t, TR_NAMES[t] || CELL[t] || labelOf(t), says(t), isMod(t))).join('');
     const part = (name, html, extra = '') => `<h3>${name}${extra}</h3><div class="u2cells">${html}</div>`;
     const worn = loadPresets().find(wears), sauto = scannerNow() === 'none' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`;
-    sheet('Tutti i comandi', `${part('Base', cell('stock', 'Pellicola', filmOf($('stock').value).short) + cell('presets', 'Preset', worn?.name ?? 'nessuno') + cells(toolsOf('base')))}
-      ${part('Trasforma', cells(Object.keys(TR_NAMES)) + cell('rotL', 'Ruota 90°', 'a sinistra') + cell('rotR', 'Ruota 90°', 'a destra'))}
+    const [grid, tilt, ...others] = Object.keys(TR_NAMES);
+    sheet('Tutti i comandi', `${part('Base', cell('stock', 'Pellicola', filmOf($('stock').value).short) + cells(toolsOf('base')) + cell('presets', 'Preset', worn?.name ?? 'nessuno'))}
       ${part('Scanner', cell('stock', 'Scanner', SCANNER_NAME[scannerNow()]) + cells(toolsOf('scanner').filter((id) => id !== 'scan')), sauto)}
-      ${part('Effetti', cells(toolsOf('effects')))}
-      <button class="u2sec" id="u2allreset">${svg('reset')}Azzera tutte</button>`, (s) => {
-      s.classList.add('u2allsheet');
+      ${part('Trasforma', cells([grid, tilt]) + cell('rotL', 'Ruota 90°', 'a sinistra') + cell('rotR', 'Ruota 90°', 'a destra') + cells(others))}
+      ${part('Effetti', cells(toolsOf('effects')))}`, (s) => {
+      s.classList.add('u2allsheet'); s.querySelector('.u2sheet').classList.add('u2light');
+      s.querySelector('h2').insertAdjacentHTML('beforeend', '<button class="u2sec" id="u2allreset">Azzera tutte</button>');
+      const src = roll?.thumb(); if (src) s.querySelector('h2').insertAdjacentHTML('afterbegin', `<img alt="" src="${src}">`);
       s.querySelector('#u2allreset').onclick = resetAll;
-      const a = s.querySelector('.u2sauto'); if (a) a.onclick = () => { close(); pill.developing(); api.scanAuto.toggle(); };
+      const a = s.querySelector('.u2sauto'); if (a) a.onclick = () => { close(); scanAuto(); };
       s.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
         const t = b.dataset.go; close();
         if (t === 'stock') openPicker(); else if (t === 'presets') openPicker('presets'); else if (t === 'rotL' || t === 'rotR') $(t).click(); else pickTool(t);
@@ -768,12 +785,16 @@ export function initUI2(api) {
   $('u2menu').onclick = () => {
     const update = $('ver').classList.contains('update'), line = /^\d+×\d+ · /.test(st.textContent) ? st.textContent : 'tempi e messaggi, utile se qualcosa non va';
     sheet('Altro', `${update ? go2('u2update', 'redo', 'Aggiorna', 'c’è una versione nuova', true) : ''}
+      ${tools.hidden || DESK.matches ? '' : `${go2('u2others', 'open', 'Apri altre foto', 'una o più, al posto di queste')}
+      <div class="u2ground"><span>Fondo della foto</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
       ${tools.hidden ? '' : go2('u2resetall', 'reset', 'Azzera tutte le modifiche', 'torna alla pellicola com’è')}
       ${go2('u2log', 'log', 'Log tecnico', esc(line))}
       ${go2('u2classic', 'base', 'Interfaccia classica', 'quella di prima (si torna da File)')}
       <p class="u2credits">finally cool film ${esc($('ver').textContent.replace(/ · aggiorna.*/, ''))}<br>${document.querySelector('.credits')?.innerHTML || ''}</p>`, (s) => {
       const on = (id, fn) => { const b = s.querySelector('#' + id); if (b) b.onclick = fn; };
       on('u2update', () => $('ver').click());
+      on('u2others', () => { close(); pickMany(api.addFiles); });
+      s.querySelectorAll('[data-tone]').forEach((b) => b.onclick = () => { tone(b.dataset.tone); haptic(); close(); });
       on('u2resetall', resetAll);
       on('u2log', () => { close(); const { action } = st.dataset; st.dataset.action = ''; st.click(); st.dataset.action = action ?? ''; });   // the log even when the line itself offers a reload
       on('u2classic', () => { store.set('fcf_ui2', '0'); location.replace(location.pathname + location.search.replace(/[?&]ui2\b/, '')); });
@@ -804,7 +825,7 @@ export function initUI2(api) {
     q('#u2later').hidden = !on; q('#u2later').textContent = job?.many ? 'Lascia aperta questa pagina finché non ho finito.' : 'Puoi chiudere questa finestra: l\'esportazione continua.';
     q('#u2stop').hidden = !on || !job.many; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!job.many);
     q('#u2share')?.remove();   // a new export replaces the file a previous one offered
-    (q('#u2roll') ?? q('#u2full')).classList.toggle('u2gopri', !now);   // one primary button: saving is the next step once there is a file
+    (q('#u2rollgo') ?? q('#u2full')).classList.toggle('u2gopri', !now);   // one primary button: saving is the next step once there is a file
     if (job?.files) offerShare(s, job, now);
   }
   /** On a low window the sheet scrolls: what the export says, or its Salva, in sight. */
@@ -812,10 +833,10 @@ export function initUI2(api) {
   $('u2export').onclick = openExport;
   function openExport() {
     if ($('export').disabled && !job?.running) return;
-    const q = $('quality'), n = picked.includes(api.photoFile()) ? picked.length : 0;
+    const q = $('quality'), n = roll && !DESK.matches && roll.count() > 1 ? roll.count() : 0;
     sheet(EXPORT, `<div class="u2sl"><div class="u2top"><span>Qualità JPEG</span><span class="u2val" id="u2q">${q.value}%</span></div>
         <div class="u2track"><span class="u2fill"></span><input type="range" id="u2qr" min="${q.min}" max="${q.max}" step="1" value="${q.value}" aria-label="Qualità JPEG"></div></div>
-      ${n ? go2('u2roll', 'photo', `Tutte e ${n} le foto`, 'ognuna con la sua esposizione', true) : ''}
+      ${n ? go2('u2rollgo', 'photo', `Tutte e ${n} le foto`, 'ognuna con le sue correzioni', true) : ''}
       ${go2('u2full', 'photo', n ? 'Solo questa foto' : 'Foto intera', 'risoluzione piena', !n)}
       ${go2('u2ig', 'ig', 'Instagram', '1080 × 1440 · 3:4, tutta la foto dentro')}
       ${n || DESK.matches ? '' : go2('u2more', 'open', 'Altre foto con questo look', 'le scegli e le salvi tutte insieme')}
@@ -830,8 +851,8 @@ export function initUI2(api) {
       s.querySelector('#u2qr').oninput = (e) => { q.value = e.target.value; q.dispatchEvent(new Event('input')); sync(); };
       s.querySelector('#u2full').onclick = () => run(false);
       s.querySelector('#u2ig').onclick = () => run(true);
-      s.querySelector('#u2roll')?.addEventListener('click', () => runRoll(picked));
-      s.querySelector('#u2more')?.addEventListener('click', () => pickMany((fs) => { const cur = api.photoFile(); picked = [cur, ...fs.filter((f) => f.name !== cur.name || f.size !== cur.size)]; openExport(); runRoll(picked); }));
+      s.querySelector('#u2rollgo')?.addEventListener('click', runRoll);
+      s.querySelector('#u2more')?.addEventListener('click', () => pickMany((fs) => { roll.append(fs); openExport(); if (roll.count() > 1) runRoll(); }));
       s.querySelector('#u2stop').onclick = () => { job.stop = true; syncJob(); };
       sync();
     });
@@ -846,17 +867,15 @@ export function initUI2(api) {
     syncJob(); syncExport(); showJob();
     return job;
   }
-  // Più foto insieme (roll.js): `picked`, the photos chosen together. Their sheet stays until it is over: what moved under it would go to
-  // the photos still to come.
-  let picked = [];
+  // The roll's (roll.js). Its sheet stays until it is over: what moved under it would go to the photos still to come.
   const many = Object.assign($('pick').cloneNode(), { id: 'pickMany', multiple: true, hidden: true });
   document.body.append(many);
   function pickMany(then) { many.onchange = () => { const fs = [...many.files]; many.value = ''; if (fs.length) then(fs); }; many.click(); }
   empty.querySelector('label.btn').insertAdjacentHTML('afterend', '<button class="btn ghost" id="helloMany">Più foto insieme</button>');
   $('helloMany').onclick = () => pickMany(api.addFiles);
-  async function runRoll(files) {
+  async function runRoll() {
     if (job?.running) return;
-    const n = files.length, my = begun({ many: n, key: api.exportKey() });
+    const n = roll.count(), my = begun({ many: n, key: api.exportKey() });
     let i = 0;
     const tell = () => {
       const t = exportSays(st.textContent);
@@ -864,7 +883,7 @@ export function initUI2(api) {
     }, watch = new MutationObserver(tell);
     watch.observe(st, { childList: true, characterData: true, subtree: true });
     let out = { done: [], failed: [] };
-    try { out = await api.exportRoll(files, { at: (k) => { i = k; tell(); }, stopped: () => !!my.stop }); } catch (e) { st.textContent = `Errore: ${e?.message || e}`; }
+    try { out = await api.exportRoll({ at: (k) => { i = k; tell(); }, stopped: () => !!my.stop }); } catch (e) { st.textContent = `Errore: ${e?.message || e}`; }
     watch.disconnect(); haptic();
     const { done, failed } = out, lost = failed.length ? ` Non riuscite: ${failed.join(', ')}.` : '';
     my.running = false; my.pct = 100;
@@ -1023,17 +1042,35 @@ export function initUI2(api) {
     haptic();
   }
   const mascot = initMascot($('stage'), {
+    brief: () => (DESK.matches ? null : onSheet() ? roll?.advice : undefined),
     scanner: scannerNow,
     has: visible, openTool, name: (id) => SHORT[id] || labelOf(id), modified,
     renderDefault: api.renderDefault,
   });
-  let told = '';   // what to say of a roll once its first photo is open
   let hinted = !!store.get('fcf_hint');
   return {
     /** Another photo, opened in the state `start`: what was moved while it developed is the first undo step. */
-    photoLoaded(start) { begin({ hist: [start], at: 0 }); commit(); mascot.reset(); if (told) { pill.note(told, { action: 'Ok' }); told = ''; } },
-    /** Photos picked together (app.js openRoll): one is about to open. */
-    roll(files) { picked = files; told = `${files.length} foto: scegli il look su questa, poi Esporta`; },
+    photoLoaded(start) { begin({ hist: [start], at: 0 }); commit(); mascot.reset(); },
+    // The roll (lib/rollview.js): its screen is one of this interface's, and works through these
+    roll(r) { roll = r; },
+    /** Photo `i` of `n` in the header (`all`: the whole roll is on screen). */
+    place(i, n, all) {
+      $('u2count').textContent = all ? nPhotos(n) : n > 1 ? `${i + 1} di ${n}` : '';
+      $('u2export').querySelector('span').textContent = DESK.matches ? EXPORT : all && n > 1 ? `Salva ${n}` : 'Salva';
+      $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; $('u2forall').hidden = n < 2;
+    },
+    /** The sheet came or went. */
+    screen() { closePicker(); syncTone(); syncCrop(); if (!onSheet()) $('fit').click(); syncDock(); mascot.again(); },
+    lookBar: (bar) => syncLookBar(bar, $('stock').value, SCANNER_NAME[scannerNow()]),
+    says: (id, v) => api.format(id, v),
+    /** One step of slider `id`, as its − / + (the sheet's own). */
+    step(id, d) {
+      const el = $(id), v = Math.min(+el.max, Math.max(+el.min, +(+el.value + d * (+el.step || 1)).toFixed(4)));
+      if (v === +el.value) return;
+      el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      haptic(); commitSoon(); draw(false);
+    },
+    note: pill.note, flush, picking, openPicker, openTool, pickMany, grow,
     // Libreria (lib/library.js): each photo keeps its own undo history
     history: () => { flush(); return { hist, at }; },
     setHistory: begin,
@@ -1049,7 +1086,6 @@ export function initUI2(api) {
     edited() { commit(); syncDock(); },
     // a control the app changed itself (Auto's exposure, a stock whose profile could not be fetched)
     redraw() { draw(false); },
-    placed,
   };
 }
 
