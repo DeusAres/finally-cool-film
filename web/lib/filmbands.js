@@ -95,6 +95,8 @@ body.ui2 .u2band:focus-visible { outline: 3px solid #14110F; outline-offset: -5p
 .u2pkbar { align-items: center; gap: 8px; } .u2pkbar .u2seg { flex: 1; margin: 0; } .u2pkbar .u2seg button { flex: 1 1 auto; white-space: nowrap; font-size: 14px; padding: 0 5px; } .u2pkbar .u2pri { flex: none; margin: 0; }
 .u2pstrip { box-sizing: border-box; flex: 0 1 88px; min-height: 56px; display: flex; gap: 5px; padding: 6px; background: var(--film); overflow-x: auto; scrollbar-width: none; } .u2pstrip::-webkit-scrollbar { display: none; }
 .u2pstrip i { flex: none; width: 58px; background: center / cover no-repeat #1D2022; } .u2pstrip i.ls { background-size: contain; background-color: #08090A; } body.u2desk .u2pstrip { display: none; }
+/* Safari with its bars (659 px): the bands before the photos, all eleven but a few px */
+@media (max-height: 760px) { .u2pstrip { flex-basis: 56px; } }
 body.ui2.u2picking:not(.u2desk) header { height: 58px; padding: 0 12px 8px; } body.ui2.u2picking:not(.u2desk) header > * { display: none; } body.ui2.u2picking:not(.u2desk) header .u2pkbar { display: flex; flex: 1; } body.ui2.u2picking:not(.u2desk) .u2pkbar .u2pri { height: 50px; padding: 0 14px; }
 body.ui2.u2picking:not(.u2desk) #u2 { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; } body.ui2.u2picking:not(.u2desk) #u2 > * { display: none; } body.u2picking #u2 > #u2pk { display: flex; } body.ui2.u2picking:not(.u2desk) #u2pk { flex: 1; }
 .u2pkscan .u2tool { height: auto; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; } body:not(.u2desk) .u2pkscan .u2tool { padding-bottom: max(8px, var(--sab)); } .u2pkscan .u2top { display: none; }

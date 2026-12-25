@@ -27,6 +27,7 @@ import { toJpeg } from './thumbjpeg.js';
 import { isRaw } from './raw.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
 import { zipWriter, ZIP_PART_MAX } from './zip.js';
+import { MOTION, enter, reduced } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -310,7 +311,7 @@ export function initLibrary(api) {
   async function go(e) {
     if (!e || !(await free(e))) return;
     cur = e; sel = new Set([e.id]); anchor = e;
-    marks(); strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    marks(); strip.querySelector('.cur')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
     await open(e);
   }
   /** The person asks for `e` in Sviluppo: true at once, or, during an export (the engine holds its photo) or a batch (it opens them in
@@ -526,12 +527,22 @@ export function initLibrary(api) {
   // ---------- views ----------
   async function setView(v) {
     if (!entries.length) v = 'dev';
+    const from = view === 'lib' && v === 'dev' ? imgOf(cur) : null, turning = view !== v;
     view = v;
     document.body.classList.toggle('lblib', v === 'lib');
     $('lbseg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     $('lbview').hidden = $('lbcol').hidden = v !== 'lib';
-    if (v === 'lib') { stash(); api.prefetch([]); drawGrid(); drawCol(); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); bgSoon(); }
-    else { drawStrip(); const e = cur; if (e && await free(e)) { cur = e; marks(); await open(e); } }
+    if (v === 'lib') { stash(); api.prefetch([]); drawGrid(); drawCol(); grid.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }); if (turning) toCell(); bgSoon(); }
+    else { drawStrip(); if (from) api.grow(from.img, from.rect, shown === cur); const e = cur; if (e && await free(e)) { cur = e; marks(); if (!(await open(e)) && view === 'dev' && cur === e) api.grown(); } }
+  }
+  // the photo's own picture goes between its cell and the editor (app.js picture): where it was, where it is
+  const imgOf = (e) => {
+    const img = e && [...grid.querySelectorAll('.lbc')].find((c) => entryOf(c) === e)?.querySelector('img:not([hidden])');
+    return img?.naturalWidth && img.getClientRects().length ? { img, rect: img.getBoundingClientRect() } : null;
+  };
+  function toCell() {
+    const c = shown && shown === cur && api.current() === shown.photo ? imgOf(shown) : null;
+    if (c) api.shrink(c.rect); else enter($('lbview'), { dur: MOTION.quick });
   }
   $('lbseg').querySelectorAll('button').forEach((b) => b.onclick = () => setView(b.dataset.v));
   function syncChrome() {
@@ -546,7 +557,7 @@ export function initLibrary(api) {
   // keys: G / D the views, arrows the next photo (Sviluppo: the strip's order; Libreria: moves the selection), Enter opens,
   // Cmd / Ctrl+A selects every photo in the filter. Not while typing or on a slider (its own arrows).
   addEventListener('keydown', (ev) => {
-    if (!document.body.classList.contains('lbon') || isTyping(ev.target) || ev.target.matches?.('input[type=range]') || document.querySelector('.u2modal')) return;
+    if (!document.body.classList.contains('lbon') || isTyping(ev.target) || ev.target.matches?.('input[type=range]') || document.querySelector('.u2modal:not(.m-out)')) return;
     const k = ev.key, vis = visibleEntries().includes(cur) ? visibleEntries() : ordered();
     if (k === 'g' || k === 'G') setView('lib');
     else if (k === 'd' || k === 'D' || (k === 'Enter' && view === 'lib')) setView('dev');
@@ -699,6 +710,6 @@ body.u2desk.lblib #u2undo, body.u2desk.lblib #u2redo, body.u2desk.lblib #u2expor
 .lbpri, .lbpri:hover:not(:disabled) { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600; }
 .lbprog { margin-top: 10px; } .lbexst { font-size: 12px; color: var(--muted); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lbtoast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--film); color: #F0F2F1; padding: 10px 14px; border-radius: var(--r); font-size: 14px;
-  opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
+  opacity: 0; transition: opacity var(--m-quick); pointer-events: none; z-index: 60; }
 .lbtoast.on { opacity: 1; }
 `;

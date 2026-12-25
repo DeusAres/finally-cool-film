@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v6.30**: **Transizioni: ogni passaggio si segue con l'occhio, e un tocco non aspetta mai.**
+  - La foto si sviluppa sotto i tuoi occhi; pellicola, scanner e preset sfumano da un'immagine all'altra; rotazione, ritaglio, zoom e Cornice si muovono con la foto. Nessuno sviluppo in più.
+  - Fogli: seguono il dito e si chiudono anche con un colpetto. Libreria: la foto esce dalla sua cella e ci rientra.
+  - Tutto tra 150 e 300 ms e interrompibile. Meno lavoro per il telefono: via la sfocatura dai pannelli. Con «Riduci movimento» restano solo brevi dissolvenze.
 - **v6.29**: **Telefono: più foto insieme, un look per tutte, un solo salvataggio.**
   - «Più foto insieme» nella schermata iniziale: scegli il look sulla prima, poi Esporta > «Tutte e 10 le foto». Con una foto già aperta: Esporta > «Altre foto con questo look».
   - Ogni foto tiene la sua esposizione (e il suo Auto dello scanner, se acceso). Alla fine un solo «Salva nelle Foto»; la foto di partenza torna com'era, con i suoi Annulla.

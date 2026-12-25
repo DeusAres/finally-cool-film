@@ -26,6 +26,7 @@
 
 import { W, H, PAL, IDLE, FRAMES } from './rullino.js';
 import { num } from './util.js';
+import { enter, reduced } from './motion.js';
 
 const WHITE_CLIP_PCT = 3, BLACK_CLIP_PCT = 3, DARK_L = 40, LIGHT_L = 78;
 const CAST_ABS = 14, CAST_SHIFT = 6, SAT_UP = 1.3, SAT_DOWN = 0.7, CHROMA_MIN = 3, CHROMA_MAX = 30;
@@ -186,7 +187,7 @@ const CSS = `
 @keyframes u2alert { 0% { transform: none; } 4% { transform: translateY(-5px); } 9% { transform: none; } 13% { transform: translateY(-3px); } 18%, 100% { transform: none; } }
 #u2bubble { pointer-events: auto; max-width: min(62vw, 260px); margin-bottom: 26px; padding: 8px 10px; border-radius: 4px;
   background: #f6efe1; color: #2a2522; font: 12px/1.35 ui-monospace, Menlo, monospace; box-shadow: 0 0 0 2px #2a2522, 0 3px 0 2px #0006;
-  position: relative; }
+  position: relative; transform-origin: 0 100%; }
 #u2bubble::after { content: ''; position: absolute; left: -8px; bottom: 6px; border: 4px solid transparent; border-right-color: #2a2522;
   border-bottom-color: #2a2522; }
 #u2bubble[hidden] { display: none; }
@@ -209,11 +210,10 @@ export function initMascot(stage, host) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
   stage.insertAdjacentHTML('beforeend', `<div id="u2mascot" hidden><canvas width="${W}" height="${H}" aria-label="Consigli sulla foto" role="button"></canvas><div id="u2bubble" hidden></div></div>`);
   const box = stage.querySelector('#u2mascot'), cv = box.querySelector('canvas'), cx = cv.getContext('2d'), bubble = box.querySelector('#u2bubble');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let beat = 0, talking = 0;
   paint(cx, 'idle');
   setInterval(() => {
-    if (box.hidden || document.hidden || reduce.matches || talking) return;
+    if (box.hidden || document.hidden || reduced() || talking) return;
     const f = idleFrame(++beat);
     paint(cx, waiting() && (f === 'idle' || f === 'breathe') ? 'talk_half' : f);   // an advice waiting: an "oh!" face between blinks
   }, BEAT_MS);
@@ -241,8 +241,9 @@ export function initMascot(stage, host) {
       bubble.append(button);
     }
     const done = () => { clearInterval(talking); talking = 0; text.data = a.text; rest.textContent = ''; if (button) button.style.visibility = ''; paint(cx, 'idle'); };
-    bubble.hidden = false; alert();
-    if (reduce.matches) { done(); return; }
+    if (bubble.hidden) { bubble.hidden = false; enter(bubble, { from: 'scale' }); }
+    alert();
+    if (reduced()) { done(); return; }
     let n = 0;
     talking = setInterval(() => {
       if (++n >= a.text.length) { done(); return; }
@@ -290,6 +291,7 @@ export function initMascot(stage, host) {
         const my = ++seq, st = analyse(img), ref = look ? await reference(look, st, img) : null;
         const at = host.brief();
         if (my !== seq || at === undefined) return;   // a newer frame or photo came while the reference rendered
+        if (!at && box.hidden) { box.hidden = false; enter(cv, { from: 'bottom', by: W }); }   // it looks up from the panel, once
         advice = advise(st, host.scanner(), host.has, ref, host.modified);
         box.hidden = !!at;
         if (at) { tell(at, advice); return; }

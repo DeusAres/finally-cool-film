@@ -55,14 +55,14 @@ body.u2roll:not(.u2desk) header { height: 52px; } body.u2roll:not(.u2desk) :is(#
 /* --- the roll (rollview.js, drawing E1): the look of all, the contact sheet on black, the photo in hand */
 #u2roll { display: none; } body.u2roll:not(.u2desk):not(.u2picking) #u2roll { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 /* behind the sheet and the picker the photo keeps its place, unseen: it is developed and measured there */
-body:is(.u2roll, .u2picking):not(.u2desk) #stage { position: fixed; inset: 0 0 30%; visibility: hidden; pointer-events: none; } body.u2roll:not(.u2desk):not(.u2picking) #u2 { display: none; }
+body:is(.u2roll, .u2picking):not(.u2desk) #stage { position: fixed; inset: var(--stt, 0px) 0 var(--stb, 30%); visibility: hidden; pointer-events: none; } body.u2home #stage { background: none; } body.u2home #was { visibility: visible; } body.u2roll:not(.u2desk):not(.u2picking) #u2 { display: none; }
 .u2rec { border-radius: var(--r); overflow: hidden; } .u2rec button { flex: 1; min-width: 0; height: 100%; border: 0; background: var(--key); color: var(--fg); display: flex; align-items: center; gap: 12px; padding: 0 14px; text-align: left; font: 600 16px/1.2 ${FONT}; cursor: pointer; }
 .u2rec button:first-child { background: var(--label); color: #14110F; } .u2rec button:last-child { border-left: 1px solid #D4D8D7; } .u2rec span { flex: 1; min-width: 0; } .u2rec small { display: block; font-weight: 450; font-size: 13px; margin-bottom: 1px; } .u2rec b { display: block; font-weight: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .u2rec svg { flex: none; width: 18px; height: 18px; } .u2rec button:last-child small { color: var(--muted); }
 #u2roll .u2rec { display: flex; flex: none; height: 60px; margin: 2px 12px 12px; }
 .u2sheetg { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 4px; align-content: start; background: var(--film); padding: 8px 5px 4px; flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; } .u2sheetg::-webkit-scrollbar { display: none; }
 .u2fr { position: relative; display: block; min-width: 0; padding: 0 3px; border: 0; background: none; color: #fff; cursor: pointer; }
 .u2fr .im { display: block; aspect-ratio: 3 / 4; background: #1D2022; overflow: hidden; } .u2fr img { display: block; width: 100%; height: 100%; object-fit: cover; } .u2fr img[hidden] { display: none; } .u2fr.ls .im { background: #08090A; } .u2fr.ls img { object-fit: contain; }
-.u2fr .no { height: 22px; display: flex; justify-content: space-between; align-items: center; font: 600 12px ${MONO}; color: #DFE3E2; padding: 0 3px; white-space: nowrap; } .u2fr .no em { font-style: normal; } .u2fr .no .ad { color: #FFB4A8; } .u2fr.dead .no .ad { font: 500 10.5px ${FONT}; }
+.u2fr .no { height: 22px; display: flex; justify-content: space-between; align-items: center; font: 600 12px ${MONO}; color: #DFE3E2; padding: 0 3px; white-space: nowrap; } .u2fr .no em { font-style: normal; } .u2fr .no .ad { color: #FFB4A8; } .u2fr.away img { visibility: hidden; } .u2fr.dead .no .ad { font: 500 10.5px ${FONT}; }
 .u2fr.cur::after { content: ""; position: absolute; left: -3px; top: -5px; width: calc(100% + 6px); height: calc(100% - 10px); z-index: 2; background: ${PENCIL} center / 100% 100% no-repeat; pointer-events: none; }
 .u2fr.add { grid-column: span 2; min-height: 96px; margin: 0 3px 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px; border: 1.5px dashed #777F83; border-radius: 4px; padding: 0; color: #E6E8E7; } .u2fr.add svg { width: 22px; height: 22px; } .u2fr.add:nth-child(4n) { grid-column: 1 / -1; min-height: 64px; }
 .u2pan { flex: none; padding: 9px 14px max(12px, var(--sab)); } .u2pt { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 32px; font-size: 16px; } .u2pt b { font-weight: 650; white-space: nowrap; }
@@ -129,10 +129,11 @@ body.ui2 .u2dock .u2t::after { display: none; }
 @media (max-width: 374px) { .u2dock .u2t { font-size: 11px; } body.ui2:not(.u2desk) .u2row { column-gap: 5px; } body.ui2:not(.u2desk) .u2row .u2name, body.ui2:not(.u2desk) .u2ask span { font-size: 15px; } body.ui2:not(.u2desk) .u2row .u2val { min-width: 48px; font-size: 16px; } body.ui2:not(.u2desk) .u2row .u2reset { font-size: 13px; } body.ui2:not(.u2desk) .u2auto { padding: 0 8px; } }
 
 /* --- over the photo */
+.m-glow { background: var(--seg); z-index: -1; }
 body.ui2 .chip { border: 0; border-radius: var(--r); background: var(--chip); color: #F0F2F1; } body.ui2 #zoomLabel { color: #C9CED1; } body.ui2 .chip { font-weight: 600; font-size: 14px; }
 /* the photo stands clean (E3): the original is a held finger, Adatta is there only while it is zoomed; the desktop has its A/B */
 body.ui2 #tools { bottom: 10px; right: 10px; } body.ui2:not(.u2desk) :is(#compare, #u2mascot) { display: none !important; }
-#u2hold { position: absolute; inset: 4px 7px; width: calc(100% - 14px); height: calc(100% - 8px); object-fit: contain; } body.u2holding #wrap { visibility: hidden; }
+body.u2holding #wrap { visibility: hidden; }
 body.ui2[data-tone="white"] #matLayer { box-shadow: 0 0 0 1px #AAB1B3; }
 body.ui2 #badge { top: 14px; background: var(--film); color: #F0F2F1; border-radius: 4px; padding: 8px 13px; font-size: 14px; }
 #u2pill { position: fixed; z-index: 45; background: var(--film); color: #F0F2F1; border: 0; border-radius: var(--r); font-family: inherit; box-shadow: none; } #u2pill.stay { box-shadow: 0 0 0 1.5px #F0F2F1; } #u2pill i { background: #FF6B5B; } #u2pill button { color: #fff; font-family: inherit; text-decoration: underline; text-underline-offset: 3px; }

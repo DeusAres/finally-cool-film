@@ -1,8 +1,10 @@
 import { sf, gpuErrors, gpuEvents, bootEngine, loadFilm, PAPER, BASE_PARAMS, deepMerge, inputParams, decodeRGBA, turnRGBA, forEachStrip, extractLinear, jpegThumb, THUMB_PX } from './lib/common.js';
 import { sleep, store, stripRows, PREVIEW_LONG_SIDE, PREVIEW_REDUCED, PREVIEW_KPX, FRAME_UM, DESK, NOISE_FLOOR_SIGMAS } from './lib/util.js';
 import { drawHistogram as paintHistogram } from './lib/histogram.js';
-import { initViewport } from './lib/viewport.js';
+import { initViewport, PAD_X, PAD_Y } from './lib/viewport.js';
 import { initLoupe } from './lib/loupe.js';
+import { initPicture } from './lib/picture.js';
+import { MOTION, enter, leave } from './lib/motion.js';
 import { initPanel, PANEL_DEFAULT_VH } from './lib/panel.js';
 import { initCropUI } from './lib/cropui.js';
 import { initGridUI } from './lib/grids.js';
@@ -109,7 +111,7 @@ const sceneGain = ({ u, photo }) => 2 ** (u.ev + baselineEv(photo));
 // Ritaglia (Trasforma; lib/tilt.js): the crop of the turned frame (fractions); while it is edited (classic UI: the Trasforma tab;
 // UI 2: its Raddrizza and Ritaglia tools, ui2.js syncCrop) the whole frame renders and the crop is drawn over it, elsewhere the crop is the
 // output frame.
-const cropUI = initCropUI({ stage, view, active: () => !!photo, aspect: () => photo.preview.w / photo.preview.h,
+const cropUI = initCropUI({ stage, rect: () => viewport.rect(), active: () => !!photo, aspect: () => photo.preview.w / photo.preview.h,
   onEdit: () => render(), onMove: () => histoSoon() });
 initGridUI((id, turn) => cropUI.setGrid(id, turn));   // Griglia: the guide over the crop box (lib/grids.js)
 const viewCrop = () => (cropUI.editing() ? FULL : cropUI.crop());
@@ -552,7 +554,7 @@ async function quietly(fn) {
 // always from the view as it is then (a pan mid-pass re-aims it): a slider,
 // a render asked for in between or another photo stops the pass. GPU only (the CPU path is not interactive).
 const LOUPE_MAX_TILES = 6;
-const loupe = initLoupe({ layer: $('loupeLayer'), view, stage });
+const loupe = initLoupe({ layer: $('loupeLayer'), view, stage, rect: () => viewport.rect() });
 let loupeTimer = 0, loupeBusy = false;
 let loupeFailed = null;   // the key of a pass that failed: not tried again until something changes (a frame that cannot be decoded
                           // was decoded again every SLIDER_REST_MS, for as long as the view stayed zoomed)
@@ -637,10 +639,18 @@ async function render() {
       }
       const t1 = performance.now();
       if (low && !hit) noteLowStep(sliderMoved, t1 - t0, scale);
-      if (view.width !== w || view.height !== h) sizeView();   // the crop changed the output frame
-      else if (frameLayer.dataset.key && frameLayer.dataset.key !== frameKey()) drawOverlays();   // a stock of the other kind: its film around it
+      const fade = low ? 0 : dissolve;
+      if (low) pic.drop();
+      if (view.width !== w || view.height !== h) {   // the crop changed the output frame: what both show stays in its place, and goes to the new one
+        const was = pic.waiting() ? null : wholeRect(view.getBoundingClientRect(), shownCrop);
+        viewport.rest(); sizeView();
+        if (was) viewport.glide(was, wholeRect(viewport.rect(), viewCrop()));
+      } else if (fade && !showingBefore) pic.keep();
+      shownCrop = viewCrop();
+      if (!low) dissolve = 0;
+      if (frameLayer.dataset.key && frameLayer.dataset.key !== frameKey()) drawOverlays();   // a stock of the other kind: its film around it
       if (!showingBefore && low) drawReduced(img);
-      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); roll?.rendered(photo); resume?.changed(); }
+      else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); roll?.rendered(photo); resume?.changed(); pic.dissolve(fade || MOTION.standard); }
       const t2 = performance.now(), ms = (v) => Math.round(v);
       status(`${r.w}×${r.h} · ${ms(t2 - t0)} ms (${hit ? 'cache' : 'render'} ${ms(t1 - t0)} · display ${ms(t2 - t1)})${gpu ? '' : ' CPU'}`);
       // a reduced step names its slider and scale (4.76: which slider is slow, from the user's log)
@@ -649,6 +659,7 @@ async function render() {
     renderErrors = 0;
   } catch (e) {
     const why = gpuErrors.splice(0).join(' | ');   // WebGPU's own messages (common.js: validation, memory, device lost)
+    pic.drop();
     log('render error: ' + (e?.stack || e) + (why ? `\n  webgpu: ${why}` : ''));
     // A GPU error or a lost device leaves the engine dead (every later render fails the same way): after the second in a
     // row the status line offers a reload, which keeps nothing but recovers. A panic of the engine (wasm "unreachable") at
@@ -794,7 +805,7 @@ function beforeImage() {
 }
 function showBefore(on) {
   if (on === showingBefore || (on && !photo?.after)) return;
-  showingBefore = on;
+  showingBefore = on; pic.drop();
   $('badge').style.display = on ? 'block' : 'none';
   loupe.show(!on);   // the tiles are the render's
   drawOverlays();
@@ -811,12 +822,23 @@ compare.addEventListener('contextmenu', (e) => e.preventDefault());
 // ---------- zoom & pan (lib/viewport.js) ----------
 const CROP_GAP = 16;
 const viewport = initViewport({ stage, view, layers: [view, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
-  margins: () => frameM, active: () => !!photo, onChange: () => { cropUI.place(); scheduleLoupe(); },
+  margins: () => frameM, active: () => !!photo, movers: [$('wrap'), $('cropUI')], onChange: () => { cropUI.place(); scheduleLoupe(); pic.moved(); },
   still: () => showingBefore,   // a finger holding the original (ui2.js) does not drag it away
   // Ritaglia: a handle sits on the box's corner; half of its 44 px reach stays off the phone's panel (a choice)
   keepFree: () => (cropUI.open() && !DESK.matches ? CROP_GAP : 0) });
 const fitToScreen = viewport.fit;
-$('fit').addEventListener('click', fitToScreen);
+// The picture's own transitions (lib/picture.js). `dissolve`: how the next full render replaces what is on screen, ms (0: at once, so a slider, an
+// undo, A/B show exactly what changed; a photo that develops, another film or scanner fade: the whole picture is another one).
+const pic = initPicture({ stage, wrap: $('wrap'), parts: () => {
+  const on = (c) => c.width && c.style.display === 'block', r = viewport.rect();
+  return { rect: r, scale: r.width / view.width, layers: [view, frameLayer, dustLayer].filter(on),
+    mat: matLayer.style.display === 'block' ? { w: parseFloat(matLayer.style.width), h: parseFloat(matLayer.style.height), colour: matLayer.style.background } : null };
+} });
+let dissolve = 0;
+let shownCrop = FULL;   // the part of the frame the canvas shows
+/** The whole frame's rectangle, of which `r` shows the part `c`. */
+const wholeRect = (r, c) => new DOMRect(r.left - c.x * r.width / c.w, r.top - c.y * r.height / c.h, r.width / c.w, r.height / c.h);
+$('fit').addEventListener('click', () => fitToScreen({ smooth: true }));
 
 // ---------- resizable slider panel (lib/panel.js) ----------
 const controls = $('controls');
@@ -984,7 +1006,7 @@ async function adoptPhoto(p) {
     bindPreview(p.preview);
     dropEngine();
     rotPending = 0;   // the turn is the photo's (photo.rot)
-    showPreview();
+    showPreview({ later: true });
     photoUsable();
     ui2?.photoLoaded(UI2_SNAPSHOT());   // its own history follows (library.js)
     return true;
@@ -1002,15 +1024,26 @@ function sizeView() {
   drawOverlays();
   fitToScreen();
 }
-/** Canvas, dust layer, 'before' image and fit for the current photo.preview (new photo or a turn). */
-function showPreview() {
+/** Canvas, dust layer, 'before' image and fit for the current photo.preview: a new photo, a turn (`turned`, quarters), a photo developed
+ * before (`later`: its first render is what is shown, not the source). */
+function showPreview({ turned = 0, later = false } = {}) {
+  const first = view.style.display !== 'block';
+  if (!first) { pic.keep(); viewport.rest(); }
   frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
   loupe.sync(null); dropFullFrame();   // and its full-resolution frame and tiles
-  view.style.display = 'block'; $('empty').style.display = 'none'; $('tools').hidden = false;
+  view.style.display = 'block'; $('tools').hidden = false;
+  const away = () => { $('empty').style.display = 'none'; };
+  if (!first || DESK.matches) away(); else leave($('empty')).then(away);   // the desktop's column comes in beside it: nothing to fade over
   sizeView();
   const before = beforeImage();
   ctx.putImageData(before, 0, 0);
   drawHistogram(before);
+  shownCrop = viewCrop(); dissolve = MOTION.large;
+  if (turned) { pic.turned(turned); if (!$('cropUI').hidden) enter($('cropUI'), { dur: MOTION.large }); }
+  else if (pic.waiting()) return;   // its thumbnail is on its way there (Libreria)
+  else if (first) pic.appear();
+  else if (later) pic.wait();
+  else pic.dissolve(MOTION.quick);
 }
 
 // ---------- transform: quarter turns ----------
@@ -1042,10 +1075,11 @@ async function rotate(quarters) {
       Object.assign(photo, { rot, preview, hyper: null, hyperBase: null });   // Hyper Tone map: rebuilt from the turned thumb
       for (let i = 0; i < Math.abs(q); i++) cropUI.turn((c) => turnCrop(c, Math.sign(q)));   // the same part of the photo stays cropped
       log(`rotate ${rot * 90}°, preview ${preview.w}x${preview.h}${gpuMemory()}`);
-      showPreview();
+      showPreview({ turned: q }); dissolve = MOTION.quick;
     }
     await render();
   } catch (e) {
+    pic.drop();
     log('rotate error: ' + (e?.stack || e));
     status('Errore: ' + (e?.message || e), '', 'La rotazione non è riuscita (tocca qui per il log)');
   } finally {
@@ -1189,6 +1223,7 @@ async function switchEngine(change) {
     if (!photo || loadingPhoto) return;   // a photo still loading measures for them in its own runAuto (syncEngine: the stock)
     prepareScanner();
   } finally { engineBusy--; }
+  dissolve ||= MOTION.standard;
   render();
 }
 const setScanner = (s) => switchEngine(() => showScanner(s));
@@ -1511,14 +1546,14 @@ for (const id of Object.keys(FORMAT)) {
     syncOutputs();
     if (!OVERLAY_ONLY.has(id)) { render(); return; }
     drawOverlays();
-    if (id === 'frame' && viewport.isFitted()) fitToScreen();   // the frame changes the fitted size
+    if (id === 'frame' && viewport.isFitted()) fitToScreen({ smooth: true });   // the frame changes the fitted size
   };
   $(id).addEventListener('input', () => { if (!OVERLAY_ONLY.has(id)) sliderInput(id); update(); });
   const zero = () => { $(id).value = 0; update(); };
   $(id).previousElementSibling.addEventListener('dblclick', zero);
   onThumbDoubleTap($(id), zero);
 }
-for (const id of ['borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint', 'frameNo']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen(); });
+for (const id of ['borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint', 'frameNo']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen({ smooth: id === 'matRatio' }); });
 $('reseed').addEventListener('click', () => {
   if (!photo) return;
   photo.dustSeed = newDustSeed();
@@ -1719,23 +1754,35 @@ if (UI2) {
     baseOf: sliderBase, renderDefault,
     snapshot: UI2_SNAPSHOT, restore: ui2Restore,
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
-    cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen(); },   // keepFree changes with it
-    cropGrid: (on) => cropUI.guide(on),
+    cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
+    cropGrid: (on) => cropUI.guide(on), fit: () => fitToScreen(),
     format: (id, v) => FORMAT[id](v, photo?.preview.raw?.light),
     landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
+  /** Between a cell and the editor (the Libreria's, the roll's). */
+  const between = {
+    /** `img` at `from` (null: in its place already) grows where the photo will lie (`here`: it is the one there already) and stands in for it until
+     * it is developed; grown: it will not come. */
+    grow(img, from, here) {
+      const s = stage.getBoundingClientRect(), k = Math.min((s.width - 2 * PAD_X) / img.naturalWidth, (s.height - 2 * PAD_Y) / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+      const to = here ? viewport.rect() : new DOMRect(s.left + (s.width - w) / 2, s.top + (s.height - h) / 2, w, h);
+      pic.grow(img, from ?? to, to);
+      if (here) pic.dissolve(MOTION.quick);
+    },
+    /** The photo here goes into `to`. */
+    grown: () => pic.drop(), shrink: (to) => pic.shrink(to),
+  };
   lib = initLibrary({
     load: loadPhoto, adopt: adoptPhoto, current: () => photo, defaults: quietDefaults,
     snapshot: () => ui2.settling() ?? UI2_SNAPSHOT(), restore: ui2Restore, edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull, exporting: () => exporting, download, status,
     landed, lookOf, quietly, prefetch,
+    ...between,
   });
-}
-if (UI2) {
   roll = initRoll({
-    ui: ui2, open: openItem, now: itemNow, develop: developThumb, idle, landed, autoOn: scanAutoOn, clampEv, log,
+    ui: ui2, open: openItem, now: itemNow, develop: developThumb, idle, landed, autoOn: scanAutoOn, clampEv, log, ...between,
     live: () => (loadingPhoto ? null : photo),
   });
   resume = initResume($('helloResume'), {

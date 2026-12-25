@@ -10,6 +10,7 @@
 // the box with the photo (app.js rotate). The crop is in fractions of the turned frame.
 import { FULL } from './tilt.js';
 import { gridSVG } from './grids.js';
+import { reduced } from './motion.js';
 
 const CROP_MIN_PX = 48;   // the smallest box side on screen (CSS px): two corner marks (15 px in) and an edge mark (18 px) fit (a choice)
 // Libero, Originale (the frame's ratio), then [short, long] sides, shown short:long in portrait and long:short in landscape
@@ -46,10 +47,10 @@ export function fitCrop(c, r, A) {
   return { x: clamp01(cx - w / 2, 0, A - w) / A, y: clamp01(cy - h / 2, 0, 1 - h), w: w / A, h };
 }
 
-/** The crop UI. `stage`, `view`: the preview's stage and canvas; `active()`: a photo is open; `aspect()`: the turned frame's
+/** The crop UI. `stage`: the preview's; `rect()`: where the image lies on the page (viewport.js); `active()`: a photo is open; `aspect()`: the turned frame's
  * W / H (Raddrizza keeps it); `onEdit()`: the tab opened / left (the output frame changes: render); `onMove()`: the box moved
  * (the histogram follows it). */
-export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
+export function initCropUI({ stage, rect, active, aspect, onEdit, onMove }) {
   const $ = (id) => document.getElementById(id);
   let crop = FULL, editing = false, guiding = false, format = 'free', portrait = false;
   let grid = 'thirds', gridTurn = 0;   // the Griglia guide (grids.js), drawn in the box's px   // format: 'free' | 'orig' | 'lock' | [short, long]
@@ -62,7 +63,7 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
     ui.hidden = !on;
     $('cropBox').classList.toggle('guide', !editing);   // the grid only: no handles, no darkening, no drag
     if (!on) return;
-    const s = stage.getBoundingClientRect(), v = view.getBoundingClientRect();
+    const s = stage.getBoundingClientRect(), v = rect();
     Object.assign(ui.style, { left: `${v.left - s.left}px`, top: `${v.top - s.top}px`, width: `${v.width}px`, height: `${v.height}px` });
     Object.assign($('cropBox').style, { left: `${c.x * 100}%`, top: `${c.y * 100}%`, width: `${c.w * 100}%`, height: `${c.h * 100}%` });
     $('cropGrid').innerHTML = gridSVG(grid, c.w * v.width, c.h * v.height, gridTurn);
@@ -77,7 +78,7 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
   $('cropBox').addEventListener('pointerdown', (e) => {
     if (!active() || !e.isPrimary) return;   // a second finger is a pinch (viewport.js), not a second drag
     e.preventDefault(); e.stopPropagation();
-    const box = e.currentTarget, h = e.target.dataset.h, v = view.getBoundingClientRect(), start = { ...crop }, x0 = e.clientX, y0 = e.clientY;
+    const box = e.currentTarget, h = e.target.dataset.h, v = rect(), start = { ...crop }, x0 = e.clientX, y0 = e.clientY;
     box.setPointerCapture(e.pointerId);
     const move = (m) => {
       const dx = (m.clientX - x0) / v.width, dy = (m.clientY - y0) / v.height;
@@ -127,7 +128,7 @@ export function initCropUI({ stage, view, active, aspect, onEdit, onMove }) {
   CROP_FORMATS.forEach((f, i) => {
     const b = Object.assign(document.createElement('button'), { type: 'button' });
     b.setAttribute('role', 'radio'); b.dataset.cropFormat = i;
-    b.addEventListener('click', () => { setFormat(f); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); });
+    b.addEventListener('click', () => { setFormat(f); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); });
     $('cropFormats').append(b);
   });
   $('cropLock').addEventListener('click', () => setFormat(locked() ? 'free' : 'lock'));

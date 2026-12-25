@@ -1,6 +1,6 @@
 // Motion: the one place with the app's durations, curves and transitions. A screen says what comes, goes or turns into what; how it moves is here.
 // - Web Animations, not JS frames: once started they run on the compositor, so a render that keeps the main thread busy does not stop them.
-// - They move `translate`, `scale`, `opacity` (and `clip-path` in morph), never `transform`: that stays the element's own (a centring, the photo's
+// - They move `translate`, `rotate`, `scale`, `opacity` (and `clip-path` in morph), never `transform`: that stays the element's own (a centring, the photo's
 //   zoom) and the two add up. Nothing is laid out again; the sizes a motion needs are read once, before it starts.
 // - Interruptible: a second call on an element that is moving starts from where it is on screen. The first promise then gives false.
 // - Nothing is left behind: no inline style, no will-change; what is leaving takes no taps (class m-out), what is under it takes them at once.
@@ -14,10 +14,12 @@ export const MOTION = {
   still: 120,      // "Riduci movimento": every motion is this cross-fade
   in: 'cubic-bezier(.2,.8,.2,1)',     // enter: most of the way at once, then settles (UI 2's curve since 4.25)
   out: 'cubic-bezier(.4,.2,.9,.6)',   // leave: off at once (a slow start reads as a tap not taken), faster as it goes
+  mix: 'cubic-bezier(.4,0,.6,1)',     // one picture into another of the same thing: even, neither end is seen as a cut
 };
 const STAGGER = { items: 8, step: 20 };   // the first 8 one after the other, 140 ms in all; the rest with the eighth (a choice)
 const NEAR = 0.96;                        // 'scale': the size it comes from / goes to: a hint of depth, not a zoom (a choice)
 const SHORTEST = 0.4;                     // a motion turned back half way has less to go: as much less time, down to this share
+const GLOW_MS = 1200;                     // a light to be found by the eye, not a transition: time to look there (was ui2.js's)
 const BACKSTOP_MS = 1000;                 // a page in the background has no frames: a motion ends this long after it should have
 
 const query = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -28,10 +30,11 @@ export const reduced = () => query.matches;
 export const MOTION_CSS = `
 :root { --m-quick: ${MOTION.quick}ms; --m-standard: ${MOTION.standard}ms; --m-large: ${MOTION.large}ms; --m-in: ${MOTION.in}; --m-out: ${MOTION.out}; }
 .m-out, .m-out * { pointer-events: none !important; }
+.m-glow { position: absolute; inset: 0; background: rgb(232 163 61 / .16); }
 `;
 
 // ---------- one motion on one element ----------
-const PROPS = ['translate', 'scale', 'opacity', 'clipPath'];
+const PROPS = ['translate', 'rotate', 'scale', 'opacity', 'clipPath'];
 const WHOLE = 'inset(0% round 0px)';   // no clip, in a form that interpolates
 const running = new WeakMap();         // element -> { anim, end(done) }
 const held = new WeakSet();            // elements a finger holds: inline translate / opacity (hold)
@@ -56,10 +59,10 @@ const xy = (t) => (t === 'none' ? [0, 0] : [0, 1].map((i) => parseFloat(t.split(
 /** How far apart two looks are: px, or shares of opacity where neither moves. */
 const apart = (a, b) => { const [p, q] = [xy(a.translate), xy(b.translate)]; return Math.hypot(p[0] - q[0], p[1] - q[1]) || Math.abs(a.opacity - b.opacity); };
 
-/** From `from` to `to` ({ translate, scale, opacity, clipPath }; what is not named is the element's own), or from where it is if it is
+/** From `from` to `to` ({ translate, rotate, scale, opacity, clipPath }; what is not named is the element's own), or from where it is if it is
  * moving. `leaving`: it stays there until the caller has hidden it. Gives true at its end, false if another motion took over. */
 function play(el, from, to, { dur, easing, delay = 0, leaving = false, at = take(el) }) {
-  const own = { translate: 'none', scale: 'none', opacity: getComputedStyle(el).opacity, clipPath: 'none' };
+  const own = { translate: 'none', rotate: 'none', scale: 'none', opacity: getComputedStyle(el).opacity, clipPath: 'none' };
   const first = { ...own, ...from }, last = { ...own, ...to }, start = at ?? first;
   if (at) { dur *= Math.min(1, Math.max(SHORTEST, apart(at, last) / (apart(first, last) || 1))); delay = 0; }
   const a = {}, b = {};
@@ -91,13 +94,13 @@ function off(el, side, by) {
 }
 const time = (dur) => (reduced() ? MOTION.still : dur);
 
-/** `el`, already in the page and shown, comes in `from` a side. */
-export function enter(el, { from = 'fade', dur = MOTION.standard, by, delay = 0 } = {}) {
-  return play(el, off(el, from, by), {}, { dur: time(dur), easing: MOTION.in, delay: reduced() ? 0 : delay });
+/** `el`, already in the page and shown, comes in `from` a side; `after`: one it takes the place of while that is still leaving, from where that is. */
+export function enter(el, { from = 'fade', dur = MOTION.standard, by, delay = 0, after = null } = {}) {
+  return play(el, off(el, from, by), {}, { dur: time(dur), easing: MOTION.in, delay: reduced() ? 0 : delay, at: (after && take(after)) ?? take(el) });
 }
 /** `el` goes; hide or remove it when the promise gives true (`leave(el).then((gone) => { if (gone) el.remove(); })`): false is a change of mind. */
-export function leave(el, { to = 'fade', dur = MOTION.quick, by } = {}) {
-  return play(el, {}, off(el, to, by), { dur: time(dur), easing: MOTION.out, leaving: true });
+export function leave(el, { to = 'fade', dur = MOTION.quick, by, easing = to === 'fade' ? MOTION.in : MOTION.out } = {}) {   // (what only fades is gone early: two texts over each other read as neither)
+  return play(el, {}, off(el, to, by), { dur: time(dur), easing, leaving: true });
 }
 /** The shared element: `to` grows out of `from`'s place (an element, or a rectangle kept from one that is gone), cropped to its shape;
  * `radius`: `from`'s corners, px. `back`: the other way, `from` shrinks into `to`'s place and is the caller's to hide, as in leave.
@@ -127,8 +130,45 @@ export function swap(oldEl, newEl, dir = 0, { by = 0.3 * newEl.offsetWidth, dur 
 export function stagger(els, fn) {
   return Promise.all([...els].map((el, i) => fn(el, Math.min(i, STAGGER.items - 1) * STAGGER.step)));
 }
+/** `el` (at rest without a transform of its own) goes with something that was at `a` on screen and is now at `b` (rectangles of one shape):
+ * the photo's layers when the zoom, the fit or the crop changes. From where it is seen: `a` is measured before the change, moving or not. */
+export function flip(el, a, b, { dur = MOTION.standard } = {}) {
+  const at = take(el), k = a.width / b.width, r = el.getBoundingClientRect();
+  if (reduced() || !r.width || !(k > 0) || !isFinite(k)) return Promise.resolve(true);
+  const by = (a, alen, b, blen, o, olen) => a + alen / 2 - (o + olen / 2) - k * (b + blen / 2 - (o + olen / 2));
+  const x = by(a.left, a.width, b.left, b.width, r.left, r.width), y = by(a.top, a.height, b.top, b.height, r.top, r.height);
+  if (Math.hypot(x, y) < 1 && Math.abs(k - 1) < 0.002) return Promise.resolve(true);   // nothing the eye sees
+  return play(el, { translate: `${x}px ${y}px`, scale: String(k), ...(at && { opacity: at.opacity }) }, {}, { dur, easing: MOTION.in });   // (it may still be appearing)
+}
+/** `el`, whose content has just been turned by `quarters` (it is now `k` times as large as it was, its centre moved by `dx`, `dy` px), turns there
+ * from how it was; turned again on its way, from the angle it is seen at. */
+export function turn(el, quarters, { k = 1, dx = 0, dy = 0, dur = MOTION.standard } = {}) {
+  const at = take(el) ?? { translate: 'none', rotate: 'none', scale: 'none' }, num = (v, none) => (v === 'none' ? none : parseFloat(v)), [x, y] = xy(at.translate);
+  if (reduced()) return Promise.resolve(true);
+  return play(el, { translate: `${x - dx}px ${y - dy}px`, rotate: `${num(at.rotate, 0) - 90 * quarters}deg`, scale: String(num(at.scale, 1) / k) }, {}, { dur, easing: MOTION.in });
+}
+/** `change()` lays `els` out anew, at once; each goes from where it was seen to its new place. Those out of `within`'s sight do not. */
+export function reflow(els, within, change, { dur = MOTION.standard } = {}) {
+  els = els.filter((el) => !held.has(el));   // a finger's own
+  const was = els.map((el) => el.getBoundingClientRect());
+  for (const el of els) take(el);
+  change();
+  if (reduced()) return;
+  const w = within.getBoundingClientRect(), now = els.map((el) => el.getBoundingClientRect()), seen = (r) => r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom;
+  els.forEach((el, i) => {
+    const x = was[i].left - now[i].left, y = was[i].top - now[i].top;
+    if ((Math.abs(x) >= 1 || Math.abs(y) >= 1) && (seen(was[i]) || seen(now[i]))) play(el, { translate: `${x}px ${y}px` }, {}, { dur, easing: MOTION.in });
+  });
+}
+/** `el` (positioned) lights up and goes back: here is what was asked for. */
+export function glow(el) {
+  const i = Object.assign(document.createElement('i'), { className: 'm-glow' });
+  el.append(i);
+  leave(i, { dur: GLOW_MS }).then(() => i.remove());
+}
 /** No more motion on `el`: at rest now. */
 export const settle = (el) => { take(el); };
+export const moving = (el) => running.has(el);
 
 // ---------- under a finger ----------
 const PULL_PX = 70;         // a pull that ends past this closes: a clear one, not a slip (6.13's) …

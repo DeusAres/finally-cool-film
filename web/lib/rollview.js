@@ -9,7 +9,7 @@ import { AUTO_KEYS } from './scanauto.js';
 import { FORMAT } from './sliders.js';
 import { thumbFromImage } from './library.js';
 import { LOOK_BAR } from './filmbands.js';
-import { MOTION, enter, morph } from './motion.js';
+import { enter } from './motion.js';
 import { DESK, signed } from './util.js';
 import { svg, lookOf } from './ui2.js';
 
@@ -17,7 +17,6 @@ const QUIET_MS = 500;    // the thumbnails go on this long after the last touch 
 const LATER_MS = 250;    // and look again this often while the engine is taken (a choice)
 const FRAME_MS = 300;    // the photo on screen: its own thumbnail this long after its last render
 const KEYS = [['ev', 'Esposizione'], ['temp', 'Temperatura']];
-const HOLD = 'u2hold';   // the image in the opened photo's place until it is developed
 
 const json = JSON.stringify;
 const filmIn = (st) => filmOf(st.film).id;
@@ -25,7 +24,8 @@ const filmIn = (st) => filmOf(st.film).id;
 const withFilm = (st, id) => { const { film: _, ...rest } = st; return id === FILM_DEFAULT ? rest : { ...rest, film: id }; };
 
 /** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), autoOn(): the
- * scanner's Auto is on, live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
+ * scanner's Auto is on, grow(img, from, here), grown(), shrink(to): between a cell and
+ * the opened photo (app.js), live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
  * An item: app.js openItem's, and { look: the thumbnail's Blob, src: its URL, of: what it was made with, wide, dead: the file does not open }. */
 export function initRoll(api) {
   const { ui } = api, body = document.body;
@@ -108,35 +108,35 @@ export function initRoll(api) {
     paint(); soon();
     return true;
   }
-  /** `it`'s thumbnail in the opened photo's place while that is decoded; null: away. */
-  function hold(it) {
-    document.getElementById(HOLD)?.remove();
-    body.classList.toggle('u2holding', !!it);
-    if (!it) return;
-    const img = Object.assign(document.createElement('img'), { id: HOLD, alt: '' });
-    if (it.src) img.src = it.src;
-    document.getElementById('stage').append(img);
+  /** `it` in the opened photo's place until it is developed (not the photo before it): its thumbnail, out of `from` if it is seen elsewhere; without one,
+   * nothing. null: the photo is there, or will not come. */
+  function hold(it, from = null) {
+    body.classList.toggle('u2holding', !!it && !it.src);
+    if (it?.src) api.grow(it.cell.querySelector('img'), from, it === live);
   }
   /** The opened photo. */
-  async function open() {
+  function open() {
     const it = items[cur], from = it.cell.querySelector('.im').getBoundingClientRect();
-    if (it !== live) hold(it);
-    body.classList.remove('u2roll'); ui.screen();
-    paint();
-    if (it === live) ui.grow(from); else { const h = document.getElementById(HOLD); if (h?.src) morph(from, h, { dur: MOTION.standard }); }
+    body.classList.remove('u2roll'); ui.screen(); paint();
+    hold(it === live && !it.src ? null : it, from);
   }
-  /** Back to the sheet. */
+  /** Back to the sheet: the photo goes into its place there. */
   function sheet() {
     if (!items.length) return;
-    hold(null);
-    body.classList.add('u2roll'); ui.screen();
-    paint(); items[cur].cell.scrollIntoView({ block: 'nearest' }); enter(box); soon();
+    const it = items[cur], here = it === live;
+    hold(null); if (!here) api.grown();
+    ui.keepStage(); body.classList.add('u2roll'); ui.screen();
+    paint(); it.cell.scrollIntoView({ block: 'nearest' }); enter(box); soon();
+    if (!here) return;
+    body.classList.add('u2home'); it.cell.classList.add('away');
+    api.shrink(it.cell.querySelector('.im').getBoundingClientRect()).then(() => { body.classList.remove('u2home'); it.cell.classList.remove('away'); });
   }
   async function go(d) {
     const i = cur + d;
     if (!items[i]) return;
-    hold(items[i]);
-    await bring(i);
+    if (live) { await api.landed(); if (cur + d !== i) return; }   // it is stowed before the next one covers it
+    ui.flush(); stow(); hold(items[i]);
+    if (!await bring(i) && cur === i) api.grown();
   }
 
   // ---------- the roll itself ----------

@@ -19,8 +19,8 @@ import { loadPresets, savePreset, deletePreset, freeName, putBack } from './pres
 import { TOUCH_SLOP_PX } from './viewport.js';
 import { allDone, dropDone } from './catalog.js';
 import { zipWriter } from './zip.js';
+import { MOTION, MOTION_CSS, enter, leave, swap, morph, pullDown, glow, reduced } from './motion.js';
 import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
-import { MOTION, swap, enter, morph, reduced, MOTION_CSS } from './motion.js';
 import { filmPicker, bandList, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
 import { CHAR, scaleHTML, stretch } from './scale.js';
 import { SKIN_CSS, TONES, toneChosen, chooseTone, setTone } from './skin.js';
@@ -215,6 +215,7 @@ export function initUI2(api) {
     const on = tools.hidden, was = document.body.classList.contains('u2empty');
     document.body.classList.toggle('u2empty', on); syncTone();
     if (!was || on) return;
+    draw(false);   // the film chosen on the welcome is on its chip from the first moment
     $('fit').click();   // the photo was fitted to a stage without the panel
     if (!DESK.matches && !SIDE.matches) enter(u2, { from: 'bottom' });
   };
@@ -631,10 +632,11 @@ export function initUI2(api) {
     syncDock(); if (picking()) picker.sync();
     const html = body(group), typed = slot.querySelector('.u2pname')?.value;
     if (!anim) {
-      const y = slot.lastElementChild?.scrollTop || 0;   // the live page is the last (a leaving one may precede it)
-      slot.innerHTML = `<div class="u2page">${html}</div>`; slot.firstElementChild.scrollTop = y;
+      // the live page is the last (a leaving one may precede it); the same element, so that one still sliding in goes on
+      const page = slot.lastElementChild ?? slot.appendChild(Object.assign(document.createElement('div'), { className: 'u2page' })), y = page.scrollTop;
+      page.innerHTML = html; page.scrollTop = y;
       if (typed && group === 'presets') slot.querySelector('.u2pname').value = typed;   // Auto or an undo landing while a name is typed
-      wire(group, slot.firstElementChild); syncNav(); return;
+      wire(group, page); syncNav(); return;
     }
     // a tap while one is still leaving: that one goes now, and the one still coming in leaves from where it is. The Trasforma blocks are never
     // in a leaving page (leaving Trasforma parks them first).
@@ -663,23 +665,25 @@ export function initUI2(api) {
     syncDock();
   }
   const strip = document.createElement('div'); strip.className = 'u2pstrip'; $('u2pk').prepend(strip);
-  /** The opened photo out of `from`, its place on the sheet: its frame, mat and dust with it. */
-  function grow(from) {
-    $('fit').click();
-    for (const e of $('wrap').children) if (e.getClientRects().length) morph(from, e, { dur: MOTION.standard });
+  /** The stage stays where it is, unseen, under the sheet and the picker (skin.js): the photo in it needs no fit for them, and can go back from there. */
+  function keepStage() {
+    const r = $('stage').getBoundingClientRect(), s = document.body.style;
+    if (DESK.matches || onSheet() || picking() || tools.hidden) return;
+    s.setProperty('--stt', `${r.top}px`); s.setProperty('--stb', `${innerHeight - r.bottom}px`);
   }
+  addEventListener('resize', () => { for (const k of ['--stt', '--stb']) document.body.style.removeProperty(k); });
   function openPicker(tab) {
     if (tools.hidden) return;
     if (picking()) { picker.show(tab); return; }
     fine(false); flush(); picked0 = hist[at];
-    document.body.classList.add('u2picking'); syncCrop(); syncTone();
+    keepStage(); document.body.classList.add('u2picking'); syncCrop(); syncTone();
     roll?.strip(strip); roll?.wake();
     picker.show(tab); enter($('u2pk'), { from: DESK.matches ? 'top' : 'bottom', by: 40 }); haptic();
   }
   function closePicker() {
     if (!picking()) return;
     document.body.classList.remove('u2picking'); syncCrop(); syncTone();
-    if (!DESK.matches && !onSheet()) { $('fit').click(); enter(u2, { from: 'bottom', by: 40 }); }
+    if (!DESK.matches && !onSheet()) { api.fit(); enter(u2, { from: 'bottom', by: 40 }); }
     syncDock(); showChip(false); haptic();
     roll?.offer(picked0, hist[at]);
   }
@@ -847,13 +851,19 @@ export function initUI2(api) {
   function syncJob() {
     const s = exportSheet();
     if (!s) return;
+    // progress, its end, Salva: the sheet grows upwards, seen to; a tick of the bar moves nothing
+    const shape = [!!job, job?.running, !!job?.files, job?.sent, ready(job)].join();
+    if (s.dataset.shape === shape || s.dataset.shape === undefined || DESK.matches) fillJob(s); else reflow([s.querySelector('.u2sheet')], s, () => fillJob(s));
+    s.dataset.shape = shape;
+  }
+  function fillJob(s) {
     const q = (id) => s.querySelector(id), on = !!job?.running, now = ready(job);
     for (const b of s.querySelectorAll('.u2go:not(#u2stop), #u2qr')) b.disabled = on;
     q('#u2prog').hidden = !job || (!!job.files && !now);
     q('#u2st').textContent = job?.text ?? '';
     q('.u2bar').hidden = !on && !job?.sent;   // the bar is progress, not a result (4.52)
     q('.u2bar').setAttribute('aria-valuenow', job?.pct ?? 0);
-    q('#u2bar').style.width = `${Math.max(3, job?.pct ?? 0)}%`;
+    q('#u2bar').style.scale = `${Math.max(3, job?.pct ?? 0) / 100} 1`;
     q('#u2later').hidden = !on; q('#u2later').textContent = job?.many ? 'Lascia aperta questa pagina finché non ho finito.' : 'Puoi chiudere questa finestra: l\'esportazione continua.';
     q('#u2stop').hidden = !on || !job.many; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!job.many);
     q('#u2share')?.remove();   // a new export replaces the file a previous one offered
@@ -992,11 +1002,16 @@ export function initUI2(api) {
     });
   }
 
+  const CARD_PX = 16;   // the desktop's card comes up by this much (a choice)
   // --- a bottom sheet over a scrim: Escape, a tap outside, the cross or a pull down on its head close it; the focus goes in and back
-  function close() {
+  function close({ pulled = false } = {}) {
     if (!open || (job?.running && job.many)) return;   // a roll's sheet stays to its end
     const o = open; open = null;
-    o.classList.remove('in'); setTimeout(() => o.remove(), 220);
+    o.classList.add('m-out');   // the app under it takes the next tap already
+    if (!pulled) {   // else it is leaving already, with the finger's speed (motion.js pullDown)
+      leave(o.firstElementChild);
+      leave(o.lastElementChild, DESK.matches ? {} : { to: 'bottom' }).then((gone) => { if (gone) o.remove(); });
+    }
     o.back?.focus?.({ preventScroll: true });
     if (o.dataset.sheet === EXPORT && !job?.running && !job?.files) { job = job?.prev ?? null; if (job) tellReady(job); }   // an error, seen: the next Esporta starts clean
     if (job?.running) pill.sync();   // the export goes on: the pill takes over its progress
@@ -1004,13 +1019,15 @@ export function initUI2(api) {
   function sheet(title, html, init) {
     const back = open ? open.back : document.activeElement?.closest?.('button') ?? null;   // a tap's focus lands on the button's tick switch (tapTicks)
     close();
-    const el = document.createElement('div');
+    const last = document.querySelector('.u2modal.m-out'), el = document.createElement('div');
     el.className = 'u2modal'; el.dataset.sheet = title; el.back = back;
     el.innerHTML = `<div class="u2scrim" data-close></div><div class="u2sheet" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
       <div class="u2grab"><div class="u2hdl"></div><h2>${title}<button class="u2x" data-close aria-label="Chiudi">${svg('close')}</button></h2></div>${html}</div>`;
     document.body.append(el); open = el;
-    el.querySelectorAll('[data-close]').forEach((x) => x.onclick = close);
-    pullDown(el.querySelector('.u2sheet'), el.querySelector('.u2grab'));
+    el.querySelectorAll('[data-close]').forEach((x) => x.onclick = () => close());
+    const veil = el.firstElementChild, sh = el.lastElementChild;
+    pullDown(sh, el.querySelector('.u2grab'), { veil, onClose: () => close({ pulled: true }), gone: () => el.remove(),
+      when: (e) => !DESK.matches && !e.target.closest('button') && !(job?.running && job.many) });
     el.onkeydown = (e) => {   // Tab stays inside
       if (e.key !== 'Tab') return;
       const f = [...el.querySelectorAll('button:not(:disabled), a, input:not(:disabled):not(.u2hx)')].filter((x) => x.getClientRects().length), last = f[f.length - 1];
@@ -1018,22 +1035,11 @@ export function initUI2(api) {
     };
     init(el);
     el.querySelector('.u2sheet').focus({ preventScroll: true });
-    requestAnimationFrame(() => el.classList.add('in'));
+    // one sheet after another, or the same one closed and opened again: from where the last one is
+    enter(veil, { after: last?.firstElementChild });
+    enter(sh, { ...(DESK.matches ? { from: 'bottom', by: CARD_PX } : { from: 'bottom' }), after: last?.lastElementChild });
+    last?.remove();
   }
-  /** The sheet follows a finger that pulls its head down, and closes past PULL_PX (a choice: a clear pull, not a slip). */
-  function pullDown(sh, head) {
-    const PULL_PX = 70;
-    let y0 = null;
-    head.addEventListener('pointerdown', (e) => { if (!DESK.matches && !e.target.closest('button')) { y0 = e.clientY; head.setPointerCapture(e.pointerId); sh.style.transition = 'none'; } });
-    head.addEventListener('pointermove', (e) => { if (y0 !== null) sh.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
-    for (const ev of ['pointerup', 'pointercancel']) head.addEventListener(ev, (e) => {
-      if (y0 === null) return;
-      const d = e.clientY - y0; y0 = null;
-      sh.style.transition = ''; sh.style.transform = '';
-      if (ev === 'pointerup' && d > PULL_PX) close();
-    });
-  }
-
   // the tick switches: on every button UI 2 shows, now and whenever it adds some (pages, sheets)
   tapTicks(document.querySelector('header')); tapTicks(u2);
   new MutationObserver((ms) => {
@@ -1066,11 +1072,14 @@ export function initUI2(api) {
       if (group === 'transform') parkAll();
       group = g; sel[g] = id; api.openTab('film'); syncCrop(); draw(true, dir);
     } else if (sel[g] !== id) {
-      sel[g] = id; draw(false);
+      const ids = toolsOf(g), dir = Math.sign(ids.indexOf(id) - ids.indexOf(sel[g]));
+      sel[g] = id; if (DESK.matches) draw(false); else swapTool(slot.lastElementChild, g, dir);
     }
-    const t = slot.lastElementChild?.querySelector(`.u2tool[data-id="${id}"]`);
-    t?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
-    t?.animate([{ background: 'var(--seg)' }, { background: 'transparent' }], { duration: 1200, easing: 'ease-out' });
+    if (DESK.matches) {
+      const t = slot.lastElementChild?.querySelector(`.u2tool[data-id="${id}"]`);
+      t?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+      if (t) glow(t);
+    }
     haptic();
   }
   const mascot = initMascot($('stage'), {
@@ -1092,7 +1101,7 @@ export function initUI2(api) {
       $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; $('u2forall').hidden = n < 2;
     },
     /** The sheet came or went. */
-    screen() { closePicker(); syncTone(); syncCrop(); if (!onSheet()) $('fit').click(); syncDock(); mascot.again(); },
+    screen() { closePicker(); syncTone(); syncCrop(); if (!onSheet()) api.fit(); syncDock(); mascot.again(); },
     lookBar: (bar) => syncLookBar(bar, $('stock').value, SCANNER_NAME[scannerNow()]),
     says: (id, v) => api.format(id, v),
     /** One step of slider `id`, as its − / + (the sheet's own). */
@@ -1102,7 +1111,7 @@ export function initUI2(api) {
       el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
       haptic(); commitSoon(); draw(false);
     },
-    note: pill.note, flush, picking, openPicker, openTool, pickMany, grow,
+    note: pill.note, flush, picking, keepStage, openPicker, openTool, pickMany,
     // Libreria (lib/library.js): each photo keeps its own undo history
     history: () => { flush(); return { hist, at }; },
     setHistory: begin,
@@ -1148,7 +1157,7 @@ body.ui2 #histo { left: auto; right: 8px; }
 #u2 { flex: none; background: var(--card); border-top: 1px solid var(--line); }
 /* the mascot peeks from behind the panel (20 px of its 48 below the edge, its eyes above) and stands up when it has something to say
    or is asked; the padding keeps a finger's reach on the part in sight */
-body.ui2:not(.u2desk) #u2mascot canvas { box-sizing: content-box; padding-top: 18px; transition: transform .2s, clip-path .2s; }
+body.ui2:not(.u2desk) #u2mascot canvas { box-sizing: content-box; padding-top: 18px; transition: transform var(--m-standard) var(--m-in), clip-path var(--m-standard) var(--m-in); }
 body.ui2:not(.u2desk) #u2mascot:not(.alert):has(#u2bubble[hidden]) canvas { transform: translateY(20px); clip-path: inset(0 0 20px); }
 /* over the photo: chips of one kind, dark enough on a white sky; the zoom is written in the chip that undoes it, shown when there is a zoom */
 body.ui2 .chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 15px; background: rgb(23 21 19 / .82); border-color: #ffffff2e; }
@@ -1160,7 +1169,7 @@ body.ui2.u2empty:not(.lbon) #u2 { display: none; }
 body.ui2 #empty { justify-content: safe center; gap: 14px; overflow-y: auto; padding: 16px 0 calc(20px + env(safe-area-inset-bottom)); touch-action: pan-y; }
 body.ui2 #empty > p, body.ui2 #empty > h2 { padding: 0 20px; box-sizing: content-box; }
 body.ui2 #empty .btn { position: relative; min-height: 52px; min-width: 200px; display: grid; place-items: center; cursor: pointer; }
-#empty #helloFilm { width: 100%; max-width: 560px; margin: 4px 0; transition: opacity .2s; } #helloFilm[inert] { opacity: .45; }
+#empty #helloFilm { width: 100%; max-width: 560px; margin: 4px 0; transition: opacity var(--m-standard); } #helloFilm[inert] { opacity: .45; }
 /* Riprendi (resume.js): the last photo, in place of the words */
 :is(#helloResume, #helloDone):not([hidden]) { display: flex; align-items: center; gap: 4px; width: min(calc(100% - 40px), 380px); } :is(#helloResume, #helloDone) .u2go { margin: 0; padding: 8px 14px 8px 8px; min-width: 0; flex: 1; }
 #helloResume img { width: 52px; height: 52px; border-radius: 9px; object-fit: cover; flex: none; } #helloResume span { min-width: 0; } #helloResume i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1257,7 +1266,7 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2list .crop #cropOut { left: 37%; }   /* midway between the name and its three buttons (centred, they covered it) */
 .u2tr .bordo .tilthead { min-height: 26px; } .u2tr :is(#borderRuler, #neroRuler, #filedRuler) { height: 44px; }
 /* a colour: a 26 px dot in a finger's 44 px (the rest is its transparent border) */
-.u2sws { display: flex; align-items: center; margin-left: -9px; transition: opacity .15s; } .u2sws.off { opacity: .3; pointer-events: none; }
+.u2sws { display: flex; align-items: center; margin-left: -9px; transition: opacity var(--m-quick); } .u2sws.off { opacity: .3; pointer-events: none; }
 .u2sws :is(button, .u2pick) { flex: none; width: 44px; height: 44px; border: 9px solid transparent; border-radius: 50%; padding: 0; position: relative; overflow: hidden; background-clip: padding-box !important; box-shadow: inset 0 0 0 1.5px #6b635a; }
 .u2sws button.on { outline: 2px solid var(--accent); outline-offset: -6px; }
 .u2pick { background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); } .u2pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
@@ -1331,13 +1340,13 @@ body.u2desk .u2list .u2tr { height: auto; overflow: visible; padding: 10px 16px 
 .u2nav button.on { color: var(--accent); font-weight: 600; }
 .u2modal { position: fixed; inset: 0; z-index: 50; }
 /* desktop: a sheet the width of the window for two buttons read as a banner; a card in the middle */
-body.u2desk .u2sheet { left: 50%; right: auto; bottom: 50%; width: 440px; margin-left: -220px; border: 1px solid #34302a; border-radius: 18px; padding: 16px 20px 20px; transform: translateY(calc(50% + 16px)); opacity: 0; transition: transform .22s cubic-bezier(.2,.8,.2,1), opacity .18s; }
-body.u2desk .u2modal.in .u2sheet { transform: translateY(50%); opacity: 1; } body.u2desk .u2hdl { display: none; }
-.u2scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); opacity: 0; transition: opacity .2s; }
+body.u2desk .u2sheet { left: 50%; right: auto; bottom: 50%; width: 440px; margin-left: -220px; border: 1px solid #34302a; border-radius: 18px; padding: 16px 20px 20px; transform: translateY(50%); box-shadow: none; }
+body.u2desk .u2hdl { display: none; }
+.u2scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
 .u2sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #1b1916; border-radius: 18px 18px 0 0; border-top: 1px solid #34302a;
-  padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1); max-height: 88vh; overflow-y: auto; }
-.u2grab { touch-action: none; margin: -8px -16px 0; padding: 8px 16px 0; } @media (prefers-reduced-motion: reduce) { .u2sheet, .u2scrim { transition: none !important; } }
-.u2modal.in .u2scrim { opacity: 1; } .u2modal.in .u2sheet { transform: none; }
+  padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 88vh; overflow-y: auto;
+  box-shadow: 0 120px 0 #1b1916; }   /* the screen's edge under a sheet that has just become shorter */
+.u2grab { touch-action: none; margin: -8px -16px 0; padding: 8px 16px 0; }
 .u2hdl { width: 38px; height: 5px; border-radius: 3px; background: #4a443d; margin: 0 auto 10px; }
 .u2sheet h2 { font-size: 18px; margin: 0 0 6px; display: flex; align-items: center; }
 .u2x { margin: 0 -6px 0 auto; width: 44px; height: 44px; border: 0; background: none; color: var(--soft); display: grid; place-items: center; padding: 0; } .u2x svg { width: 22px; height: 22px; }
@@ -1349,7 +1358,7 @@ body.u2desk .u2modal.in .u2sheet { transform: translateY(50%); opacity: 1; } bod
 .u2gopri { background: var(--accent); border-color: var(--accent); color: #1a1307; }
 .u2go:disabled { opacity: .45; } .u2rolling :is(.u2sl, .u2sheet > .u2go) { display: none; } /* a roll at work: only how far it is, and Ferma */
 .u2prog { margin-top: 14px; } .u2later { font-size: 13px; color: var(--muted); margin-top: 8px; } .u2st { font-size: 15px; color: var(--fg); margin-bottom: 8px; min-height: 17px; }
-.u2bar { height: 8px; border-radius: 4px; background: #2f2a25; overflow: hidden; } .u2bar i { display: block; height: 100%; width: 3%; background: var(--accent); transition: width .3s; }
+.u2bar { height: 8px; border-radius: 4px; background: #2f2a25; overflow: hidden; } .u2bar i { display: block; height: 100%; scale: .03 1; transform-origin: left; background: var(--accent); transition: scale var(--m-large) linear; }
 .u2hx { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 body.ui2 button:has(> .u2hx) { position: relative; }
 .u2credits { font-size: 11.5px; color: var(--muted); margin: 16px 0 0; }
