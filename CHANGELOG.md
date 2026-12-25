@@ -2,9 +2,14 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.3.2**: **Annulla e i numeri dicono sempre il vero** (trovati dal criticone).
+  - Rullino: quello che dai a tutte le foto si annulla da qualunque foto, anche da una che non avevi ancora aperto. Prima Annulla lì era spento.
+  - Mentre una foto si apre l'Esposizione resta a 0: per un attimo mostrava un numero che non era il suo.
+  - Bordo: la scala conta 0, 1, 2, 3% invece di 2,25 e 3,5.
+  - Auto dello scanner: niente più messaggio sopra la foto, è già scritto accanto al tasto.
 - **v7.3.1**: **Le rotelle scorrono più fluide.**
   - Cursori: la rotella si disegna prima, la foto segue. Girando l'Esposizione i fotogrammi lenti passano da 50 a 17 ms (misurato qui, non su iPhone).
-  - Ghiera delle pellicole: i nomi non vengono ridisegnati a ogni fotogramma, un quarto del lavoro.
+  - Ghiera delle pellicole: circa un terzo di lavoro in meno per ridisegnare i nomi.
 - **v7.3**: **I cursori sono una rotella, e partono tutti da 0.**
   - Telefono: il segno resta fermo al centro e la scala gli scorre sotto, come una rotella vista di taglio. Se la lasci mentre gira va avanti un poco; due tocchi per azzerare. Anche Raddrizza e Bordo.
   - I valori partono da 0 o da 1×: Esposizione conta da quella automatica della foto, Grana da quella della pellicola (1× era 2,20×). Le foto e i preset già fatti non cambiano. La temperatura resta in kelvin.

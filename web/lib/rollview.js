@@ -182,17 +182,18 @@ export function initRoll(api) {
   // ---------- one change, every photo ----------
   const same = (a, b) => String(a) === String(b);
   /** `it` still has `st`, which each() gave it over `was`: opened to be looked at is not a change (its first opening starts its undo, with its Auto in it). */
-  const untouched = (it, st, was) => it.state === st || (was.hist ? it.hist?.[it.at] === st : it.hist?.length === 1);
-  /** Give `change(state, item)` (a new state, or the same for none) to every photo but the one in hand, each as a step of its own undo.
+  const untouched = (it, st, was) => it.state === st || (was.hist ? it.hist?.[it.at] === st : it.hist?.length === 1 + (it.past?.length ?? 0) && it.at === it.hist.length - 1);
+  /** Give `change(state, item)` (a new state, or the same for none) to every photo but the one in hand, each as a step of its own undo
+   * (`past`: the steps of one not opened yet, openItem makes its undo of them).
    * Returns back(): as they were, those not touched since. */
   function each(change) {
     const saved = [];
     for (const it of items) {
       if (it === live || !it.state) continue;
-      const was = { state: it.state, hist: it.hist, at: it.at, autoKeys: it.autoKeys, off: it.off }, st = change(it.state, it);
+      const was = { state: it.state, hist: it.hist, at: it.at, past: it.past, autoKeys: it.autoKeys, off: it.off }, st = change(it.state, it);
       if (st === it.state) continue;
       it.state = st;
-      if (it.hist) { it.hist = [...it.hist.slice(0, it.at + 1), st]; it.at = it.hist.length - 1; }
+      if (it.hist) { it.hist = [...it.hist.slice(0, it.at + 1), st]; it.at = it.hist.length - 1; } else it.past = [...(it.past ?? []), was.state];
       mark(it); saved.push([it, st, was]);
     }
     paint(); soon();
@@ -216,15 +217,15 @@ export function initRoll(api) {
       return next;
     });
   }
-  // the changes given to all from the sheet, so that Annulla there takes them back from all: { from, to, back }
+  // the changes given to all from the sheet, so that Annulla there takes them back from all: { by: the photo it was made on, from, to, back }
   const runs = [];
   const RUNS = 50;   // enough for a sitting (a choice)
   /** ui2.js: the photo in hand went from one edit state to another (`walk`: by Annulla / Ripeti). */
   function step(from, to, walk) {
     if (seen() || ui.choosing()) {
-      const a = json(from), b = json(to), i = walk ? runs.findLastIndex((r) => r.from === b && r.to === a) : -1;
+      const a = json(from), b = json(to), i = walk ? runs.findLastIndex((r) => r.by === live && r.from === b && r.to === a) : -1;   // (from another photo: the one it was made on changes as well, by spread)
       if (i >= 0) runs.splice(i, 1)[0].back();
-      else if (ui.choosing() || walk) { const back = spread(from, to); if (back.n) { runs.push({ from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } else if (!walk) offer(from, to); }
+      else if (ui.choosing() || walk) { const back = spread(from, to); if (back.n) { runs.push({ by: live, from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } else if (!walk) offer(from, to); }
     }
     paint(); keep();
   }
@@ -293,7 +294,7 @@ export function initRoll(api) {
   // ---------- kept (resume.js) ----------
   let changed = () => {};
   const keep = () => changed();
-  const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'autoEv', 'meterEv', 'off', 'autoKeys', 'scanKeys'];
+  const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'past', 'autoEv', 'meterEv', 'off', 'autoKeys', 'scanKeys'];
   const kept1 = (it) => Object.fromEntries(KEPT.map((k) => [k, it[k]]));
   /** The roll as resume.js stores it, a photo that does not open left out. */
   const kept = () => { const list = items.filter((it) => !it.dead || it === live); return { cur: Math.max(0, list.indexOf(items[cur])), items: list.map((it) => kept1(it === live ? { ...it, ...api.now() } : it)) }; };

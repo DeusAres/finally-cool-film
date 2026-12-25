@@ -397,10 +397,10 @@ export function initUI2(api) {
     const did = autoDid(api.scanAuto.moved());
     return did.length ? `Su questa foto ho ${did.join(', ').replace(/, ([^,]*)$/, ' e $1')}.` : 'Su questa foto ho dato un ritocco leggero.';
   }
-  /** The scanner's Auto, on or off; the picker has no room for what it did (skin.js): the pill says it. */
+  /** The scanner's Auto, on or off; what it did is written beside it. */
   function scanAuto() {
     haptic(); pill.developing();
-    api.scanAuto.toggle().then(() => { if (!DESK.matches && api.scanAuto.applied()) pill.note(scanSaid()); });
+    api.scanAuto.toggle();
   }
   const canvases = {};   // phone: each wheel's canvas, kept: a pane is written anew at every edit
   function sliderPane(id) {
@@ -588,7 +588,7 @@ export function initUI2(api) {
     r.ondblclick = reset; q('.u2name').ondblclick = reset;
     onThumbDoubleTap(r, reset);
     if (!DESK.matches) {
-      wheel = tiltRuler(q('.u2dial'), r, null, { ...wheelOf(Math.round((max - min) / step), step, WORDS.has(id)), step, home: base, origin: base, canvas: canvases[id] ??= document.createElement('canvas'),
+      wheel = tiltRuler(q('.u2dial'), r, null, { ...wheelOf(Math.round((max - min) / step), step, WORDS.has(id)), step, home: base, origin: base, ...(id === 'borderPct' ? { origin: 0, tick: BORDER_TICK, big: 1 } : {}), canvas: canvases[id] ??= document.createElement('canvas'),
         tickLabel: (v) => sayOf(id, v).replace(/,0+(?=\D*$)| K$/, ''), onReset: reset, onDrag: (on) => { if (turning && !on) r.onchange(); turning = on; } });
     }
     t.classList.toggle('mod', modified(id));

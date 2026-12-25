@@ -103,6 +103,7 @@ const watchFrame = async () => {
   await p.click('.u2reset'); await u.quiet(); ok('Azzera', same(await u.val('ev'), ev0) && !(await u.vis('.u2reset')));
   // let go moving, it runs on and stops by itself, one undo in all; turned past its end it stays there
   const turn = async (from, by, n) => { await u.touch('touchStart', [from, y]); for (let i = 1; i <= n; i++) { await u.touch('touchMove', [from + by * i / n, y]); await p.waitForTimeout(12); } };
+  await turn(mid + 60, -90, 7); await p.waitForTimeout(300); await u.touch('touchEnd'); await u.quiet(); await p.click('#u2undo'); await u.quiet();   // once before: the first turn also measures the negative, too slow here to be a flick
   await turn(mid + 60, -90, 7); await u.touch('touchEnd'); const left = +(ev0 + 90 / 90).toFixed(1);   // 90 px of finger are 1 EV (ruler.js wheelOf)
   await p.waitForTimeout(900); await u.quiet(); const ran = await u.val('ev'); await p.waitForTimeout(300); ok('let go moving, the wheel runs on, and stops', ran > left && same(await u.val('ev'), ran), `${left}, ${ran}, ${await u.val('ev')}`);
   await p.click('#u2undo'); await u.quiet(); ok('in one undo', same(await u.val('ev'), ev0), await u.val('ev'));

@@ -850,7 +850,9 @@ const setPanel = initPanel(controls, $('grip'));
 
 // Bottom tab bar: one section of sliders at a time; tapping while collapsed expands the sheet.
 /** A slider's default, what Azzera gives it (UI 2): the photo's Auto exposure, the film's grain / halation, else 0. */
-function sliderBase(id) { return id === 'ev' ? photo?.autoEv ?? 0 : id in V4_FILM ? V4_FILM[id] : 0; }
+/** The exposure the shown one counts from: the photo's Auto; until it is measured, where the slider was left by the photo before (so it reads 0, not a number of nobody's). */
+const evBase = () => photo?.autoEv ?? (photo ? +$('ev').value : 0);
+function sliderBase(id) { return id === 'ev' ? evBase() : id in V4_FILM ? V4_FILM[id] : 0; }
 // Magenta ↔ Verde / Giallo ↔ Blu are the scanner's colour keys (the inversion's, or the Frontier's cmy): in the Scanner tab
 // (index.html). Esposizione (and its Auto) is the camera's: how much light the film gets, at the top of Pellicola. Measured on a
 // dim indoor DNG (IDG_20261024_153100_228): at the phone's exposure Gold's green layer sits in its toe on orange light and Nessuno
@@ -966,7 +968,7 @@ async function loadPhoto(file, fresh = true) {
     // Where the photo starts from (Libreria's base and first undo step), taken before it shows: a slider moved while it develops is an edit.
     // The exposure is the first Auto's (runAuto).
     photo.opened = UI2_SNAPSHOT(); photo.opened.v.ev = null;
-    showPreview();
+    syncOutputs(); showPreview();
     await runAuto(fresh);
     if (my !== loadSeq) return;   // a newer pick is decoding: its load enables the buttons
     photoUsable();
@@ -1557,7 +1559,7 @@ const DUST_RESEED = 0.27;   // Mescola with Polvere off turns it on at this amou
 const AUTO_EV_MIN = -2, AUTO_EV_MAX = 2.5;   // Auto's exposure range, see autoSetup
 const OVERLAY_ONLY = new Set(['dust', 'frame']);   // drawn as layers: no engine render
 /** What the shown values count from (sliders.js FORMAT). */
-const shownOf = () => ({ light: photo?.preview.raw?.light, autoEv: photo?.autoEv });
+const shownOf = () => ({ light: photo?.preview.raw?.light, autoEv: evBase() });
 function syncOutputs() { for (const id of Object.keys(FORMAT)) $(id).nextElementSibling.textContent = FORMAT[id](+$(id).value, shownOf()); }
 
 for (const id of Object.keys(FORMAT)) {
@@ -1603,8 +1605,16 @@ async function openItem(it) {
   });
   if (!ok || !mine()) return false;
   const now = UI2_SNAPSHOT();
-  ui2.setHistory(it.hist ? { hist: it.hist, at: it.at } : { hist: [now], at: 0 });
+  if (!it.hist) it.past = pastOf(it.past ?? [], now);
+  ui2.setHistory(it.hist ? { hist: it.hist, at: it.at } : { hist: [...it.past, now], at: it.past.length });
   return true;
+}
+/** The states `past` a photo had before it was opened (what was given to the whole roll since), as steps of its undo before `now`: Auto's values are the ones it
+ * has now. The operator's keys are Auto's for one stock and one scanner: a state with another's is not a step, nor are those before it. */
+function pastOf(past, now) {
+  const found = (st) => ({ ...st, v: Object.fromEntries(Object.entries(st.v).map(([id, x]) => [id, x ?? now.v[id]])) });
+  const lost = (st) => AUTO_KEYS.some((id) => st.v[id] === null) && (st.scanner !== now.scanner || st.film !== now.film);
+  return past.slice(past.findLastIndex(lost) + 1).map(found);
 }
 /** What the photo on screen has now, to be opened again with (openItem). */
 const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto() });

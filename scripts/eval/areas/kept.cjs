@@ -152,6 +152,20 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pkbar [data-tab=Ilford]'); await p.waitForTimeout(600); await u.quiet(); await p.click('.u2pkgo.prev'); await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(2500);
     const other = await p.evaluate(() => [document.getElementById('stock').value, document.querySelectorAll('#peek canvas').length, document.querySelector('.u2pkbar .on').dataset.tab].join()); ok('from the picker to another photo: its film, no preview left over it', other === 'kodak_gold_200,0,Kodak', other); await p.context().close();
   };
+  const looked = async () => {   // what was given to the roll is taken back from a photo opened after it too; and a photo on its way says no number that is not its own
+    const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), file('b.jpg')]); await u.quiet();
+    const cell = async (n) => { await p.click(`#u2roll .u2fr:nth-child(${n})`); await p.waitForTimeout(300); await u.quiet(); }, film = () => p.evaluate(val, 'stock'), both = async () => { const a = [await film()]; for (const n of [1, 2]) { await cell(n); a.push(await film()); } return a.join(); };
+    await p.evaluate(() => { window.EV = new Set(); const look = () => { EV.add(document.querySelector('.u2k3[data-id=ev] b, .u2k3[data-id=ev] output, .u2k3[data-id=ev] span')?.textContent.trim()); requestAnimationFrame(look); }; look(); });
+    await p.click('#u2roll .u2rec button'); await p.waitForTimeout(400); await p.click('#u2pk [data-film=kodak_ektar_100]'); await p.click('#u2pkdone'); await p.waitForTimeout(600); await u.quiet();
+    await cell(2); const can = await p.evaluate(() => !document.getElementById('u2undo').disabled); ok('a photo opened after a change to all: Annulla is there', can);
+    if (can) {
+      await p.click('#u2undo'); await p.waitForFunction(() => document.getElementById('stock').value === 'kodak_gold_200', null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(300); await u.quiet();
+      const back = await both(); ok('and takes it back from both', /^(kodak_gold_200,?){3}$/.test(back), back);
+      await p.evaluate(() => document.getElementById('u2redo').click()); await p.waitForFunction(() => document.getElementById('stock').value === 'kodak_ektar_100', null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(300); await u.quiet();
+      const on = await both(); ok('Ripeti gives it again', /^(kodak_ektar_100,?){3}$/.test(on), on);
+    }
+    const said = await p.evaluate(() => [...EV].join()); ok('photos on their way: Esposizione reads 0 all along', said === '0', said); await p.context().close();
+  };
   const unsaved = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg')); await u.quiet();
     await p.click('#u2export'); await p.click('#u2full'); await p.waitForSelector('#u2share'); await p.click('.u2x'); await p.waitForTimeout(260);
@@ -159,7 +173,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack()]); await Promise.all([opening(), sheet(), seen()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([opening(), sheet(), seen()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

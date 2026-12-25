@@ -254,7 +254,7 @@ export const BANDS_CSS = `
 /* the wheel: cells as high as a closed band hold the snap points still while the bands in them move; --pad: the first and the last reach the middle */
 .u2bands.wheel { display: block; scroll-snap-type: y mandatory; touch-action: pan-x pan-y; } .wheel .u2bandsin { padding: var(--pad, 0) 0; overflow: visible; } .u2notch { height: 46px; scroll-snap-align: center; } .u2pklist .wheel { background: var(--film); } .wheel .u2band { height: calc(46px + var(--e)); margin: 0; }
 .u2bands.wheel :is(.u2band, .u2band > *, small) { transition: none; }
-/* names and words are moved and scaled as they are, not painted again every frame (raster work of a fast turn 46 -> 11 ms); always, not only while it turns: no memory made and thrown away at each */
+/* names and words are moved and scaled as they are, not painted again every frame (raster work of a fast turn 46 -> 29 ms); always, not only while it turns: no memory made and thrown away at each */
 .wheel .u2band > :is(b, span) { will-change: transform, translate, scale; } @media (prefers-reduced-motion: no-preference) { .u2bands.wheel:not(.turning) .u2band :is(span, svg) { transition: translate var(--m-quick) var(--m-in), opacity var(--m-quick) var(--m-in); } }
 @media (prefers-reduced-motion: reduce) { .u2bands .u2bandsin :is(.u2band, .u2band > *, small) { transition: none; } }
 body.ui2 .u2band:focus-visible { outline: 3px solid #14110F; outline-offset: -5px; border-radius: 0; }
