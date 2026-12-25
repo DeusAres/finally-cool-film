@@ -1084,7 +1084,7 @@ export function initUI2(api) {
   }
   const mascot = initMascot($('stage'), {
     brief: () => (DESK.matches ? (document.body.matches('.lbstrip:not(.u2movie)') ? api.library().hint : null) : onSheet() ? roll?.advice : undefined),
-    scanner: scannerNow,
+    scanner: scannerNow, bw: () => filmCard($('stock').value).kind === 'bw',
     has: visible, openTool, name: (id) => SHORT[id] || labelOf(id), modified,
     renderDefault: api.renderDefault,
   });

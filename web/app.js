@@ -1749,6 +1749,12 @@ function quietDefaults() {
   for (const id of UI2_IDS()) if (!MAT_IDS.includes(id)) $(id).value = sliderBase(id);
   syncOutputs(); resetTransform();
 }
+/** The state a photo opens in after that, its exposure (and the scanner's Auto) still to measure (null: developThumb). */
+function freshState() {
+  const { dust: _, ...st } = UI2_SNAPSHOT(), auto = scanAutoOn();
+  return { ...st, tilt: '0', rot: 0, crop: { x: 0, y: 0, w: 1, h: 1 },
+    v: Object.fromEntries(Object.entries(st.v).map(([id, v]) => [id, MAT_IDS.includes(id) ? v : id === 'ev' || (auto && AUTO_KEYS.includes(id)) ? null : String(sliderBase(id))])) };
+}
 if (UI2) {
   ui2 = initUI2({
     baseOf: sliderBase, renderDefault,
@@ -1778,7 +1784,7 @@ if (UI2) {
     snapshot: () => ui2.settling() ?? UI2_SNAPSHOT(), restore: ui2Restore, edited: () => ui2.edited(),
     history: () => ui2.history(), setHistory: (h) => ui2.setHistory(h),
     exportFull, exporting: () => exporting, download, status,
-    landed, lookOf, quietly, prefetch, note: ui2.note, counted: ui2.counted,
+    landed, lookOf, quietly, prefetch, note: ui2.note, counted: ui2.counted, idle, develop: developThumb, fresh: freshState,
     ...between,
   });
   roll = initRoll({

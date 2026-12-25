@@ -58,7 +58,7 @@ const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[
 
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
- * shown photo; note(text, { action, run }): the pill; counted(n): how many photos there are; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
+ * shown photo; note(text, { action, run }): the pill; idle(), develop(item): app.js developThumb; fresh(): the state a photo never opened starts from; counted(n): how many photos there are; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
  * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js); landed(): once what was asked for on the photo is on it }. Returns { add(files), rendered(photo), active() }.
  */
 export function initLibrary(api) {
@@ -109,7 +109,7 @@ export function initLibrary(api) {
   }
 
   let entries = [], byKey = new Map(), byId = new Map(), cur = null, shown = null, sel = new Set(), anchor = null, dirs = [];
-  let view = 'dev', filter = 'all', scope = 'sel', clip = null, size = 170, busyBatch = false, openSeq = 0;
+  let view = 'dev', filter = 'all', scope = 'sel', clip = null, size = 170, busyBatch = false, batchLook = null, openSeq = 0;
   let nextId = 0;
   // Ordina (user 2026-12-06): by name, or by the file's stars (exif.js readRating: Windows' Classificazione), most first, the
   // rejected last, then by name. The order is the grid's, the strip's, the arrows' and Shift's range. Remembered (a convenience).
@@ -293,7 +293,10 @@ export function initLibrary(api) {
         const p = api.current();
         if (my !== openSeq || !p || p.file !== f) return false;
         e.photo = p; e.base = p.opened;
-        if (!e.state) { start = e.patch ? over(e.base, e.patch) : e.base; e.state = api.snapshot(); }   // with what was moved while it developed
+        if (!e.state) {
+          if (batchLook) e.base = batchLook(e.base);
+          start = e.patch ? over(e.base, e.patch) : e.base; e.state = batchLook ? e.base : api.snapshot();   // with what was moved while it developed
+        }
       }
       keep(e);
       // the patch into the state before the restore: an open that a newer one supersedes during the restore keeps it
@@ -365,10 +368,12 @@ export function initLibrary(api) {
   }
 
   // ---------- background looks: patched photos in view (Libreria only, one at a time) ----------
+  const QUIET_MS = 500;   // this long after the last touch (a choice: rollview.js's)
   let bgTimer = 0, bgRunning = false;
   function bgSoon() { clearTimeout(bgTimer); bgTimer = setTimeout(bg, 400); }
   async function bg() {
-    if (bgRunning || busyBatch || view !== 'lib') return;
+    if (view === 'dev') { develop(); return; }
+    if (bgRunning || busyBatch) return;
     if (api.exporting()) { bgSoon(); return; }   // no photo opens during an export: this one was taken for unreadable
     const e = entries.find((x) => x.inView && !offline(x) && (x.patch || x.stale) && !x.unreadable);
     if (!e) return;
@@ -380,6 +385,27 @@ export function initLibrary(api) {
       const seq = openSeq + (opening?.e === e ? 0 : 1);
       if (await open(e)) await waitLook(e); else if (openSeq === seq) e.unreadable = true;
     } finally { bgRunning = false; bgSoon(); }
+  }
+  /** Sviluppo's sheet (drawing D2): the photos in sight as they would open now, one at a time while the engine has nothing else to do (app.js developThumb,
+   * the phone's roll's): with their own settings, or, never opened, with the film and the scanner on screen. Not kept: the next start makes them again. */
+  let touched = 0;
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, (x) => { if (ev !== 'pointermove' || x.buttons) touched = performance.now(); }, { capture: true, passive: true });
+  async function develop() {
+    if (bgRunning || !DESK.matches || !shown) return;
+    const fresh = api.fresh(), wants = (e) => (e.state && !e.patch && !e.stale && e.look ? null : over(e.state ?? fresh, e.patch ?? {}));
+    const e = entries.find((x) => { const w = x.inView && x !== shown && x.file && !x.unreadable && wants(x); return w && x.lookOf !== JSON.stringify(w); });
+    if (!e) return;
+    if (busyBatch || document.hidden || performance.now() - touched < QUIET_MS || !api.idle()) { bgSoon(); return; }
+    bgRunning = true;
+    const state = wants(e), of = JSON.stringify(state);
+    try {
+      const file = await fileOf(e.file), img = await api.develop({ file, state, autoEv: e.autoEv, meterEv: e.meterEv });
+      if (img && view === 'dev' && e !== shown) {
+        const blob = await thumbFromImage(img);
+        if (e.look) URL.revokeObjectURL(e.look);
+        e.look = URL.createObjectURL(blob); e.lookOf = of; e.stale = false; paint(e);
+      }
+    } catch { e.lookOf = of; } finally { bgRunning = false; bgSoon(); }   // one that cannot be developed keeps the picture it has
   }
   // the look thumbnail lands ~300 ms after the render (rendered): wait for it, at most a few seconds
   const waitLook = (e) => new Promise((r) => { const old = e.look, t0 = performance.now(); const t = setInterval(() => { if (e.look !== old || performance.now() - t0 > 8000) { clearInterval(t); r(); } }, 100); });
@@ -442,6 +468,8 @@ export function initLibrary(api) {
     if (!ts.length || busyBatch) return;
     if (api.exporting()) { toast('C’è già un’esportazione in corso: riprova appena finisce'); return; }   // no photo opens during one: they were all skipped
     busyBatch = true; drawCol();
+    // the photos never opened take the film and the scanner on screen now (their cells show it), not those of the photo before them
+    { const { film, scanner } = api.snapshot(); batchLook = ({ film: _, scanner: __, rot, dust, ...st }) => ({ ...st, ...(film ? { film } : {}), scanner, rot, ...(dust ? { dust } : {}) }); }
     const names = new Set(), bar = () => $('lbpg'), stamp = new Date().toISOString().slice(0, 16).replace(/\D/g, '').replace(/(\d{8})/, '$1-');
     let ok = 0, n = 0, zip = null, part = 0, single = null;
     // split: this ZIP is full and more may follow, so it and the next are numbered parts
@@ -470,7 +498,7 @@ export function initLibrary(api) {
     finally {
       if (single) api.download(single.blob, single.name);
       flush(false);
-      busyBatch = false;
+      busyBatch = false; batchLook = null;
       toast(`${ok}/${ts.length} foto esportate${ok > 1 ? ' in uno zip' : ''}`);
       drawCol(); bgSoon();
     }

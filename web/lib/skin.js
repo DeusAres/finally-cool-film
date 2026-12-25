@@ -203,7 +203,7 @@ body.u2desk .u2nav button.on { color: var(--fg); font-weight: 650; box-shadow: i
 .u2list .u2tool[data-id=scan] { padding: 0; margin-bottom: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; } .u2list .u2tool[data-id=scan] .u2top { display: none; } .u2list .u2tool[data-id=scan] .u2sayrow { display: contents; } .u2list .u2tool[data-id=scan] :is(.u2seg, .u2sauto) { margin: 0; } .u2list .u2tool[data-id=scan] .u2seg button { font-size: 14px; } .u2list .u2tool[data-id=scan] .u2sauto { grid-row: 1; grid-column: 2; height: 50px; border-width: 0; } .u2list .u2tool[data-id=scan] .u2say { display: none; }
 body.u2desk .u2page { padding: 0 0 12px; scrollbar-color: var(--off) transparent; } body.u2desk .u2list .u2tr { padding: 6px 0 8px; } body.u2desk :is(.u2pnew, .u2plist) { padding-left: 0; padding-right: 0; }
 body.u2desk #u2forlook:not([hidden]) { display: flex; flex: none; font-size: 14px; }
-body.u2desk #compare { display: none; }
+body.u2desk #compare { display: none; } body.u2desk .u2pnew :is(input, button) { font-size: 14px; }
 .u2list .u2acts > * { white-space: nowrap; } .u2list .u2row.act .u2acts > .u2reset:disabled { display: none; } body.u2desk .u2pri { white-space: nowrap; }
 body.u2desk .matrow { flex-wrap: wrap; height: auto; padding: 4px 0 4px 5px; } body.u2desk .matrow .matfmt { margin-left: -5px; }
 @media (max-width: 1240px) { body.u2desk:not(.u2empty) header h1 { font-size: 0; gap: 0; margin-right: 14px; } body.u2desk .u2head { padding-left: 12px; } }   /* the header has no room for the name too */
