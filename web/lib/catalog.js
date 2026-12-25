@@ -35,16 +35,27 @@ export async function putDir(handle) {
   return req('dirs', 'readwrite', (s) => s.add({ name: handle.name, handle }));
 }
 
-// The phone's last photo (resume.js), in a database of its own: a new store in the Libreria's would have to wait for every open tab.
-const last = database('fcf-last', (db) => db.createObjectStore('last'));   // 'file': the File; 'edit': { state, hist, at, name, look }
-/** The edits kept, and with a new photo its `file`, together or not at all. */
-export const putLast = (edit, file) => last('last', 'readwrite', (s) => { if (file) s.put(file, 'file'); return s.put(edit, 'edit'); });
-export const dropLast = () => last('last', 'readwrite', (s) => s.clear()).catch(() => {});
-/** { file, state, hist, at, name, look }, or null. */
-export async function lastPhoto() {
+// The phone's last roll (resume.js), one photo or many, in a database of its own: a new store in the Libreria's would have to wait for every
+// open tab. 'roll': { cur, of: how many it had, items: [{ id, name, look, … rollview.js kept() }] }, 'file:<id>': its photos' Files; until 6.30
+// one photo, 'file' and 'edit'.
+const last = database('fcf-last', (db) => db.createObjectStore('last'));
+export const putFile = (id, file) => last('last', 'readwrite', (s) => s.put(file, `file:${id}`));
+/** Keep `roll`, whose files are already there, and only them. */
+export const putRoll = (roll) => last('last', 'readwrite', (s) => {
+  const keep = new Set(['roll', ...roll.items.map((it) => `file:${it.id}`)]), all = s.getAllKeys();
+  all.onsuccess = () => { for (const k of all.result) if (!keep.has(k)) s.delete(k); };
+  return s.put(roll, 'roll');
+});
+export const dropRoll = () => last('last', 'readwrite', (s) => s.clear()).catch(() => {});
+/** { cur, of, items: [{ file, … }] }, or null. */
+export async function lastRoll() {
+  const get = (k) => last('last', 'readonly', (s) => s.get(k));
   try {
-    const [file, edit] = await Promise.all(['file', 'edit'].map((k) => last('last', 'readonly', (s) => s.get(k))));
-    return file && edit ? { file, ...edit } : null;
+    const roll = await get('roll');
+    if (!roll) { const file = await get('file'), edit = await get('edit'); return file && edit ? { cur: 0, of: 1, items: [{ file, ...edit }] } : null; }
+    const items = [];
+    for (const it of roll.items) { const file = await get(`file:${it.id}`); if (file) items.push({ file, ...it }); }
+    return items.length ? { ...roll, items, cur: Math.max(0, items.findIndex((it) => it.id === roll.items[roll.cur]?.id)) } : null;
   } catch { return null; }
 }
 

@@ -1787,9 +1787,9 @@ if (UI2) {
   });
   resume = initResume($('helloResume'), {
     photo: () => photo, steady: () => !(rolling || loadingPhoto || renderHold || landing || restoring || exporting),
-    edits: () => ({ ...ui2.history(), state: UI2_SNAPSHOT() }), log,
-    open: (r) => roll.reopen(r), roll: () => roll.kept(),
+    open: (r) => roll.reopen(r), roll: () => roll.kept(), log,
   });
+  roll.onChange(() => resume.changed());
 }
 $('exportIG').addEventListener('click', () => exportFull(true));
 $('border').checked = store.get('fcf_border') !== '0';   // on by default

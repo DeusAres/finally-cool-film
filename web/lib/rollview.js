@@ -140,7 +140,9 @@ export function initRoll(api) {
   }
 
   // ---------- the roll itself ----------
-  const itemOf = (file) => ({ file, state: null });
+  let made = 0;
+  const newId = () => `${Date.now().toString(36)}-${++made}`;   // one of its own in the store too, over reloads
+  const itemOf = (file) => ({ id: newId(), file, state: null });
   /** Another photo's settings before anyone touches it: the look of `st` with its own exposure, whole and upright. */
   function plain(st) {
     const v = { ...st.v, ev: null };
@@ -158,7 +160,7 @@ export function initRoll(api) {
     const mine = items, back = () => { stow(); ({ items, cur } = before); body.classList.toggle('u2roll', before.was); ui.screen(); };
     for (let i = 0; i < mine.length; i++) {   // the first that opens
       if (await bring(i)) {
-        settle(mine, live.hist[0]); paint(); soon();
+        settle(mine, live.hist[0]); paint(); soon(); keep();
         if (edited || before.items.length > 1) ui.note(files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto', { action: 'Torna a prima', run: () => { const i = before.cur; back(); cur = -1; bring(i); } });
         return;
       }
@@ -172,7 +174,7 @@ export function initRoll(api) {
     const had = new Set(items.map((it) => `${it.file.name}|${it.file.size}`)), more = files.filter((f) => !had.has(`${f.name}|${f.size}`)).map(itemOf);
     const { film, scanner, v } = api.now().state;
     items = [...items, ...more]; settle(more, { ...withFilm(live.hist[0], filmOf(film).id), scanner, v });
-    paint(); soon();
+    paint(); soon(); keep();
     if (more.length < files.length) ui.note(more.length ? `Aggiunte ${more.length}: le altre c’erano già` : 'C’erano già');
     return more;
   }
@@ -181,8 +183,8 @@ export function initRoll(api) {
     const i = cur, it = items[i];
     if (it === live) { ui.flush(); stow(); }
     items = items.filter((x) => x !== it); cur = Math.min(i, items.length - 1);
-    ui.note(`Tolta la foto ${i + 1}`, { action: 'Annulla', run: () => { items.splice(Math.min(i, items.length), 0, it); if (i <= cur) cur++; paint(); } });
-    await bring(cur);
+    ui.note(`Tolta la foto ${i + 1}`, { action: 'Annulla', run: () => { items.splice(Math.min(i, items.length), 0, it); if (i <= cur) cur++; paint(); keep(); } });
+    await bring(cur); keep();
   }
 
   // ---------- one change, every photo ----------
@@ -200,7 +202,7 @@ export function initRoll(api) {
       mark(it); saved.push([it, st, was]);
     }
     paint(); soon();
-    return Object.assign(() => { for (const [it, st, was] of saved) if (it.state === st) { Object.assign(it, was); mark(it); } paint(); soon(); }, { n: saved.length });
+    return Object.assign(() => { for (const [it, st, was] of saved) if (it.state === st) { Object.assign(it, was); mark(it); } paint(); soon(); keep(); }, { n: saved.length });
   }
   /** What changed between the edit states `from` and `to` of the photo in hand, on those that had the same as it. */
   function spread(from, to) {
@@ -272,7 +274,7 @@ export function initRoll(api) {
       const img = await api.develop(it);
       if (img) await put(it, img, of);
     } catch (e) { it.dead = !it.src; it.of = of; api.log(`rullino: ${it.file.name}: ${e?.message || e}`); } finally { busy = false; }
-    paint(); soon(it.of === of ? 0 : LATER_MS);
+    paint(); keep(); soon(it.of === of ? 0 : LATER_MS);
   }
   async function put(it, img, of) {
     const wide = img.width > img.height, look = await thumbFromImage(img);
@@ -289,7 +291,7 @@ export function initRoll(api) {
       const it = live;
       if (!it || api.live() !== p || it.file !== p.file) return;
       const of = json([api.now().state, 0]);
-      await put(it, p.after, of); paint();
+      await put(it, p.after, of); paint(); keep();
     }, FRAME_MS);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(LATER_MS); });
@@ -297,14 +299,19 @@ export function initRoll(api) {
   // ---------- kept (resume.js) ----------
   let changed = () => {};
   const keep = () => changed();
-  /** The roll as resume.js stores it, null for one photo alone. */
-  const kept = () => (items.length > 1 && !DESK.matches ? items.map((it) => { const { file, look, wide } = it, { state, hist, at, autoEv, meterEv, off, autoKeys } = it === live ? { ...it, ...api.now() } : it; return { file, look, wide, state, hist, at, autoEv, meterEv, off, autoKeys }; }) : null);
-  /** What resume.js gives back: the last photo, or the roll with it (`rec.items`, `rec.cur`). */
+  const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'autoEv', 'meterEv', 'off', 'autoKeys', 'scanKeys'];
+  const kept1 = (it) => Object.fromEntries(KEPT.map((k) => [k, it[k]]));
+  /** The roll as resume.js stores it, a photo that does not open left out. */
+  const kept = () => { const list = items.filter((it) => !it.dead || it === live); return { cur: Math.max(0, list.indexOf(items[cur])), items: list.map((it) => kept1(it === live ? { ...it, ...api.now() } : it)) }; };
+  /** What resume.js gives back. */
   async function reopen(rec) {
-    items = (rec.items ?? [rec]).map(({ file, look, wide, state, hist, at, autoEv, meterEv, off, autoKeys }) => ({ file, look, wide, state, hist, at, autoEv, meterEv, off, autoKeys, ...(look ? { src: URL.createObjectURL(look) } : {}) }));
+    items = rec.items.map((it) => ({ ...kept1(it), id: it.id ?? newId(), ...(it.look ? { src: URL.createObjectURL(it.look) } : {}) }));
     for (const it of items) if (it.state && it.src) it.of = keyOf(it);
-    cur = 0; body.classList.toggle('u2roll', items.length > 1); ui.screen(); paint();
-    for (let i = rec.cur ?? 0, n = 0; n < items.length; n++, i = (i + 1) % items.length) if (await bring(i) || cur !== i) return;
+    cur = rec.cur; body.classList.toggle('u2roll', items.length > 1); ui.screen(); paint();
+    for (let i = cur, n = 0; n < items.length; n++, i = (i + 1) % items.length) {
+      if (await bring(i)) { settle(items, live.hist[0]); paint(); soon(); return; }
+      if (cur !== i) return;
+    }
   }
 
   for (const k of box.querySelectorAll('.u2k3 button')) k.onclick = () => { ui.step(k.parentElement.dataset.id, +k.dataset.d); paint(); };

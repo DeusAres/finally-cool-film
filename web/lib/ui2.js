@@ -19,10 +19,10 @@ import { loadPresets, savePreset, deletePreset, freeName, putBack } from './pres
 import { TOUCH_SLOP_PX } from './viewport.js';
 import { allDone, dropDone } from './catalog.js';
 import { zipWriter } from './zip.js';
-import { MOTION, MOTION_CSS, enter, leave, swap, morph, pullDown, glow, reduced } from './motion.js';
+import { MOTION, MOTION_CSS, enter, leave, swap, morph, pullDown, glow, reflow, reduced } from './motion.js';
 import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
 import { filmPicker, bandList, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
-import { CHAR, scaleHTML, stretch } from './scale.js';
+import { CHAR, WIDTH, scaleHTML, stretch } from './scale.js';
 import { SKIN_CSS, TONES, toneChosen, chooseTone, setTone } from './skin.js';
 
 const $ = (id) => document.getElementById(id);
@@ -564,7 +564,7 @@ export function initUI2(api) {
     // no name under the mark
     const clear = () => {
       if (DESK.matches) return;
-      const at = (+r.value - r.min) / (r.max - r.min), wide = q('.u2ticks').clientWidth;
+      const at = (+r.value - r.min) / (r.max - r.min), wide = q('.u2ticks').clientWidth || WIDTH;   // not on screen yet (a photo of the roll before Apri): the narrowest
       for (const e of q('.u2ticks').querySelectorAll('em')) e.hidden = Math.abs(e.parentElement.style.getPropertyValue('--at') - at) * wide < e.textContent.length * CHAR / 2 + 3;
     };
     // the filled part of the track: from the base value to the thumb
@@ -1314,7 +1314,7 @@ body.u2side { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-t
 body.u2side header { grid-area: head; height: 44px; } body.u2side #stage { grid-area: stage; }
 body.u2side.u2empty { grid-template-areas: "head head" "stage stage"; }
 body.ui2.u2side #u2 { grid-area: u2; display: flex; flex-direction: column; min-height: 0; border-top: 0; border-left: 1px solid var(--line); background: var(--card); }
-body.u2side .u2slot { flex: 1; height: auto; min-height: 0; } body.u2side .u2page { padding-top: 4px; }
+body.u2side .u2slot { flex: 1; height: auto; min-height: 0; }
 body.u2side .u2sheet:has(#u2full) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; } body.u2side .u2sheet:has(#u2full) > :not(#u2full, #u2ig) { grid-column: 1 / -1; }   /* Esporta's two in a row: the result in sight */
 body.u2side .u2sheet { left: 50%; right: auto; width: min(480px, 100%); margin-left: max(-240px, -50vw); }
 body.u2desk #u2 { grid-area: u2; display: flex; flex-direction: column; min-height: 0; border-top: 0; border-left: 1px solid var(--line); }

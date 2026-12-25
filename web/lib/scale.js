@@ -3,7 +3,8 @@ const MAX_TICKS = 32;                    // no closer than ~8 px on the narrowes
 const EVERY = [1, 2, 5, 10, 20, 50];     // steps a tick may stand for
 const NAMES = 6;                         // about so many names: a round number apart
 export const CHAR = 6.8;                 // a letter of the 12 px names, px
-const WIDTH = 236, GAP = 12;             // the narrowest scale (360 px phone) and the room between two names, px: names that would touch are left out
+export const WIDTH = 236;                // the narrowest scale (360 px phone), px
+const GAP = 12;                          // the room between two names, px: names that would touch are left out
 
 // The long scales show a stretch at a time (drawings E3, E7): this much of them, in their own unit; the others are whole.
 const SPAN = { ev: 2.4, borderPct: 5 };
