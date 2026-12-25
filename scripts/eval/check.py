@@ -54,7 +54,7 @@ DEPLOY = 'origin/claude/spektrafilm-mobile-web-har40e'
 AUTO_RENDER = re.compile(r'^(web/|eval/check/|scripts/eval/(check\.py|render\.cjs)$)')
 ENGINE = re.compile(r'^engine/(Cargo\.(toml|lock)|crates/(?!spektrafilm-eval/).*\.(rs|wgsl|toml))$')
 AUTO_UI = re.compile(r'^((README|CHANGELOG)\.md|VERSION|CLAUDE\.md|eval/.*\.md|scripts/mascot/.*|web/index\.html|'
-                     r'web/lib/(ui2|pill|motion|picture|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android|resume|catalog)\.js)$')
+                     r'web/lib/(ui2|pill|motion|picture|mascot|rullino|ruler|tips|filmframe|dust|debuglog|android|resume|catalog|skin|scale|filmbands|rollview)\.js)$')
 AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 
 
@@ -73,15 +73,15 @@ AREAS = {
     'switch': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|films|invert|common)\.js|scripts/eval/areas/switch\.cjs)$'),
                'another scanner or stock on an open photo: the pixels of a fresh page, the film not developed again (~20 s)'),
     'ui': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|tips|motion|picture|sliders|ruler|rullino|viewport|cropui|filmframe|mascot|histogram|'
-                      r'presets|library|util)\.js|scripts/eval/areas/ui\.cjs)$'),
+                      r'presets|library|util|skin|scale|filmbands|rollview)\.js|scripts/eval/areas/ui\.cjs)$'),
            'the interface driven by touch and by keys, phone upright and on its side, desktop, reduced motion (~1 min)'),
-    'motion': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(motion|picture|ui2|pill|tips|viewport|cropui|loupe|mascot|library)\.js|scripts/eval/areas/motion\.cjs)$'),
+    'motion': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(motion|picture|ui2|pill|tips|viewport|cropui|loupe|mascot|library|skin|filmbands|rollview)\.js|scripts/eval/areas/motion\.cjs)$'),
                'the transitions: only what the compositor moves, at rest at the end, interrupted without a jump, taps taken meanwhile, reduced motion (~25 s)'),
-    'export': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|motion|picture|cropui|tilt|hypertone|filmframe|dust|encoder|library|viewport)\.js|'
+    'export': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|motion|picture|cropui|tilt|hypertone|filmframe|dust|encoder|library|viewport|roll|rollview)\.js|'
                           r'scripts/eval/areas/export\.cjs)$'),
                'the exported file: the same from Ritaglia, untouched by what moves meanwhile, offered as what it is (~1 min)'),
-    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|motion|picture|library|films|presets|resume|catalog|roll)\.js|scripts/eval/areas/kept\.cjs)$'),
-             'nothing asked for is lost on a slow network or a slow render: a stock, a preset, a slider, an unsaved file, the last photo on a phone (~35 s)'),
+    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|motion|picture|library|films|presets|resume|catalog|roll|rollview|filmbands)\.js|scripts/eval/areas/kept\.cjs)$'),
+             'nothing asked for is lost on a slow network or a slow render: a stock, a preset, a slider, an unsaved file, the last photo or roll on a phone (~90 s)'),
     'memory': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(common|raw|lens-gpu)\.js|scripts/eval/areas/memory\.cjs)$'),
                'opens, turns, sliders, exports destroy no big GPU buffer, and hold only the known ones (~50 s)'),
 }

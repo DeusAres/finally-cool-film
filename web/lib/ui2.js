@@ -352,7 +352,7 @@ export function initUI2(api) {
   // the phone's strip: every slider and Trasforma's five, in the order a photo is worked on; the scanner itself is the picker's
   const TR_NAMES = { grid: 'Griglia', tilt: 'Raddrizza', crop: 'Ritaglia', border: 'Bordo', frame: 'Cornice' }, TR_ICON = { grid: 'grid', tilt: 'level', crop: 'crop', border: 'photo', frame: 'frame' };
   const trValue = { grid: () => $('gridOut').textContent, tilt: () => $('tiltOut').textContent, crop: () => $('cropOut').textContent, border: () => matName(), frame: () => FRAME_SHORT[FRAME_STYLES[+$('frame').value]] };
-  const trModified = { grid: () => $('gridOut').textContent !== 'Terzi', tilt: () => +$('tilt').value !== 0, crop: () => $('cropOut').textContent !== 'Libero', border: () => matName() !== 'off', frame: () => +$('frame').value > 0 };
+  const trModified = { grid: () => $('gridOut').textContent !== 'Terzi', tilt: () => +$('tilt').value !== 0, crop: () => $('cropOut').textContent !== 'Libero', border: () => modified('borderPct') || $('matRatio').value !== '0', frame: () => +$('frame').value > 0 };
   const inHand = () => [...toolsOf('base'), ...Object.keys(TR_NAMES), ...toolsOf('scanner').filter((id) => id !== 'scan'), ...toolsOf('effects')];
   const groupOf = (t) => (t in TR_NAMES ? 'transform' : GROUPS.find((g) => g.tools.includes(t)).id);
   const isMod = (t) => (t in TR_NAMES ? trModified[t]() : modified(t));
@@ -422,7 +422,7 @@ export function initUI2(api) {
     const own = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : id === 'vignette' ? '<button class="u2auto"><span></span></button>'
       : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
     // name, value and Azzera on a line, the scale under it between one step back and one on (skin.js .u2row); the desktop's: name | slider | value
-    return `<div class="u2tool u2row${sel[groupOf(id)] === id ? ' act' : ''}" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
+    return `<div class="u2tool u2row${GROUPS.some((g) => sel[g.id] === id) ? ' act' : ''}" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
       <div class="u2track"><span class="u2ticks" aria-hidden="true">${ticksOf(id, view)}</span><span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${view.min}" max="${view.max}" step="${el.step || 'any'}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
       <span class="u2val" role="button" tabindex="0" title="Regolazione fine">${valueOf(id)}</span>
       <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span aria-hidden="true">${name}</span></button>

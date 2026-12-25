@@ -76,7 +76,7 @@ const moveAll = () => {
   await wear(); const got = await save(); ok('a profile that never comes: the export too', got.size !== 'no file', got.sha); await p.context().close();
 
   // the desktop's Libreria: another photo asked for during an export opens after it; until then the one on screen is marked and edited
-  u = await open(DESK, 256); p = u.p; await p.setInputFiles('#pick', [{ ...mid, name: 'a.jpg' }, { ...small, name: 'b.jpg' }]); await p.waitForTimeout(1500); await p.dblclick('#lbgrid [title="a.jpg"]'); await u.quiet();
+  u = await open(DESK, 256); p = u.p; await p.setInputFiles('#pick', [{ ...mid, name: 'a.jpg' }, { ...small, name: 'b.jpg' }]); await p.waitForTimeout(1500); await p.click('#lbstrip [title="a.jpg"]'); await u.quiet();
   const cur = () => p.evaluate(() => document.querySelector('#lbstrip .cur')?.title), vib = () => p.evaluate(() => +document.getElementById('vibrance').value);
   const file = p.waitForEvent('download').catch(() => null); await p.click('#u2export'); await p.click('#u2full'); await u.running(); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#lbstrip [title="b.jpg"]'); await p.waitForTimeout(50); const during = await cur();
   await p.evaluate(() => { const r = document.querySelector('.u2tool[data-id=vibrance] .u2range'); r.value = 40; r.oninput(); r.onchange(); });

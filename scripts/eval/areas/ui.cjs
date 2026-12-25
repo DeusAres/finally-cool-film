@@ -45,7 +45,7 @@ const watchFrame = async () => {
   /** A page and its helpers. The first photo's hint is off unless asked: it would cover the messages checked. */
   const open = async (view, { hint = false, ...opts } = {}) => {
     const p = await (await browser.newContext({ ...view, ...opts })).newPage(); p.setDefaultTimeout(60000);
-    p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push(m.text()); });
+    p.on('pageerror', (e) => errs.push(e.stack.split('\n').slice(0, 3).join(' '))); p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push(m.text()); });
     await p.addInitScript((hint) => { if (!hint) localStorage.setItem('fcf_hint', '1'); }, hint);
     await p.goto(`${baseUrl}?preview=${PREVIEW}`); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent));
     const cdp = view.hasTouch && await p.context().newCDPSession(p);
@@ -221,9 +221,10 @@ const watchFrame = async () => {
   await p.click('#lball'); await p.waitForTimeout(1200); ok('the title opens the Libreria', await u.vis('#lbgrid') && await p.locator('#lbgrid .lbc').count() === 3);
   await p.click('#lbseg [data-v=dev]'); await p.waitForTimeout(400); const cur = () => p.evaluate(() => document.querySelector('#lbstrip .cur')?.title), c0a = await cur(); await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(400); await u.quiet().catch(() => {}); ok('an arrow after a click on Sviluppo: the photo before', await cur() !== c0a, await cur()); await p.waitForTimeout(600);
   // Usa queste correzioni per tutte, and its Annulla: the other photos take the look, their exposure stays theirs
-  await u.group('base'); await u.quiet(); await p.locator('#u2 [data-id=vibrance] .u2range').focus(); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); const vib = await u.val('vibrance');
-  await p.click('#u2forlook'); await p.waitForTimeout(400); ok('for all: every other photo is marked', await p.locator('#lbstrip .lbc.ed').count() === 3, await p.locator('#lbstrip .lbc.ed').count());
-  await p.click('#u2pill button'); await p.waitForTimeout(300); ok('and its Annulla takes it back', await p.locator('#lbstrip .lbc.ed').count() === 1, await p.locator('#lbstrip .lbc.ed').count());
+  await u.group('base'); await u.quiet(); await p.locator('#u2 [data-id=vibrance] .u2range').focus(); await p.keyboard.press('ArrowRight'); await u.quiet(); await p.waitForTimeout(1500); const vib = await u.val('vibrance');   // its cell follows its render
+  const marked = () => p.locator('#lbstrip .lbc.ed').count(), before = await marked();
+  await p.click('#u2forlook'); await p.waitForTimeout(400); ok('for all: every other photo is marked', await marked() === 3, await marked());
+  await p.click('#u2pill button'); await p.waitForTimeout(300); ok('and its Annulla takes it back', before < 3 && await marked() === before, `${await marked()}, not ${before}`);
   await p.click('#u2forlook'); await p.waitForTimeout(300); await p.locator('#lbcap button:enabled').first().click(); await p.waitForTimeout(500); await u.quiet().catch(() => {}); ok('the next photo opens with it', vib > 0 && same(await u.val('vibrance'), vib), `${await u.val('vibrance')}, not ${vib}`); await p.waitForTimeout(600);
   await p.reload(); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); await p.waitForTimeout(600); ok('the Libreria after a reload', await p.locator('#lbgrid .lbc').count() === 3);
 

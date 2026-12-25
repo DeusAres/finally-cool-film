@@ -65,7 +65,7 @@ const val = (id) => document.getElementById(id).value;
     await p.setInputFiles('#pick', file('b.jpg')); await settle(); const b = await said(); ok('and does it on the next photo', /^(Su questa foto ho |Questa foto era già a posto)/.test(b), b);
     await p.evaluate(() => { const e = document.getElementById('matRatio'); e.value = '0.5625'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(500);
     const r = await p.evaluate(() => [document.getElementById('matLayer').getBoundingClientRect().bottom, document.querySelector('#u2').getBoundingClientRect().top].map(Math.round)); ok('a 9:16 sheet is seen whole above the panel', r[0] <= r[1] + 1, r.join());
-    await p.click('.u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
+    await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
   };
   const slider = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg'));
@@ -115,7 +115,7 @@ const val = (id) => document.getElementById(id).value;
     const start = async () => { const p = await c.newPage(); p.setDefaultTimeout(40000); p.on('pageerror', (e) => errs.push(e.message)); await p.addInitScript(() => localStorage.setItem('fcf_hint', '1')); await p.goto(`${baseUrl}?preview=256`); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); return p; };
     const still = async (p) => { for (let n = 0; n < 4;) { await p.waitForTimeout(150); n = await p.evaluate(() => localStorage.getItem('fcf_busy') === null && !document.getElementById('export').disabled && /^\d+×\d+ /.test(document.getElementById('status').textContent)) ? n + 1 : 0; } };
     const cell = async (p, n) => { await p.click(`#u2roll .u2fr:nth-child(${n})`); await p.waitForTimeout(300); await still(p); }, cur = (p) => p.evaluate(() => [...document.querySelectorAll('#u2roll .u2fr')].findIndex((x) => x.classList.contains('cur')) + 1), temp = (p) => p.evaluate(val, 'temp');
-    let p = await start(); await p.setInputFiles('#pick', [file('a.jpg'), { ...file('rotta.jpg'), buffer: Buffer.from('non una foto') }, file('b.jpg'), file('c.jpg')]); await still(p);
+    let p = await start(); const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), { ...file('rotta.jpg'), buffer: Buffer.from('non una foto') }, file('b.jpg'), file('c.jpg')]); await still(p);
     const t0 = await temp(p); await cell(p, 3); await p.click('#u2roll [data-id=temp] [data-d="1"]'); await still(p); await p.waitForTimeout(700); const t3 = await temp(p); await cell(p, 4); await p.waitForTimeout(3500); ok('a roll with a file that does not open: the others do', await cur(p) === 4 && t3 !== t0, `${await cur(p)}, ${t0} ${t3}`); await p.close();
     p = await start(); const says = await p.textContent('#helloResume'); ok('a roll is offered back', /Riprendi il rullino/.test(says) && /3 foto/.test(says), says); await p.click('#u2resume'); await p.waitForTimeout(300); await still(p);
     ok('its photos, the one in hand in hand', await p.locator('#u2roll .u2fr:not(.add)').count() === 3 && await cur(p) === 3 && await temp(p) === t0, `${await cur(p)} ${await temp(p)}`);

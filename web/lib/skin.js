@@ -34,7 +34,7 @@ body.ui2 { --bg: #1C1E20; --fg: #F0F2F1; --muted: #B4B9BD; --soft: #B4B9BD; --ke
 body.ui2[data-tone="white"], .u2light { ${LIGHT} } .u2light { background: var(--bg); color: var(--fg); }
 html:has(body.ui2) { background: var(--film); }
 /* the home-screen app draws under the status bar, whose clock iOS writes in white: a dark strip there on the light tone */
-body.ui2[data-tone="white"]::before { content: ""; position: fixed; z-index: 90; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--film); }
+body.ui2:is([data-tone="white"], :has(.u2allsheet))::before { content: ""; position: fixed; z-index: 90; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--film); }
 body.ui2 :is(button, input, select, .btn, .chip) { font-family: inherit; }
 body.ui2 :is(button, [role=button], a, label):focus-visible, .u2range:focus-visible, .u2sl input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: var(--r); }
 body.ui2[data-tone="grey"] #stage { background: #808080; }
@@ -59,7 +59,7 @@ body:is(.u2roll, .u2picking):not(.u2desk) #stage { position: fixed; inset: var(-
 .u2rec { border-radius: var(--r); overflow: hidden; } .u2rec button { flex: 1; min-width: 0; height: 100%; border: 0; background: var(--key); color: var(--fg); display: flex; align-items: center; gap: 12px; padding: 0 14px; text-align: left; font: 600 16px/1.2 ${FONT}; cursor: pointer; }
 .u2rec button:first-child { background: var(--label); color: #14110F; } .u2rec button:last-child { border-left: 1px solid #D4D8D7; } .u2rec span { flex: 1; min-width: 0; } .u2rec small { display: block; font-weight: 450; font-size: 13px; margin-bottom: 1px; } .u2rec b { display: block; font-weight: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .u2rec svg { flex: none; width: 18px; height: 18px; } .u2rec button:last-child small { color: var(--muted); }
 #u2roll .u2rec { display: flex; flex: none; height: 60px; margin: 2px 12px 12px; }
-.u2sheetg { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 4px; align-content: start; background: var(--film); padding: 8px 5px 4px; flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; } .u2sheetg::-webkit-scrollbar { display: none; }
+.u2sheetg { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 4px; align-content: start; background: var(--film); padding: 8px 5px 4px; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; } .u2sheetg::-webkit-scrollbar { display: none; }
 .u2fr { position: relative; display: block; min-width: 0; padding: 0 3px; border: 0; background: none; color: #fff; cursor: pointer; }
 .u2fr .im { display: block; aspect-ratio: 3 / 4; background: #1D2022; overflow: hidden; } .u2fr img { display: block; width: 100%; height: 100%; object-fit: cover; } .u2fr img[hidden] { display: none; } .u2fr.ls .im { background: #08090A; } .u2fr.ls img { object-fit: contain; }
 .u2fr .no { height: 22px; display: flex; justify-content: space-between; align-items: center; font: 600 12px ${MONO}; color: #DFE3E2; padding: 0 3px; white-space: nowrap; } .u2fr .no em { font-style: normal; } .u2fr .no .ad { color: #FFB4A8; } .u2fr.away img { visibility: hidden; } .u2fr.dead .no .ad { font: 500 10.5px ${FONT}; }
@@ -126,7 +126,7 @@ body.ui2:not(.u2desk) .u2row .u2range::-webkit-slider-thumb { height: 48px; marg
 .u2t .v { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body.ui2 .u2dock .u2t::after { display: none; }
 /* 360 px phones: "Vignettatura" whole beside its button (measured) */
-@media (max-width: 374px) { .u2dock .u2t { font-size: 11px; } body.ui2:not(.u2desk) .u2row { column-gap: 5px; } body.ui2:not(.u2desk) .u2row .u2name, body.ui2:not(.u2desk) .u2ask span { font-size: 15px; } body.ui2:not(.u2desk) .u2row .u2val { min-width: 48px; font-size: 16px; } body.ui2:not(.u2desk) .u2row .u2reset { font-size: 13px; } body.ui2:not(.u2desk) .u2auto { padding: 0 8px; } }
+@media (max-width: 374px) { .u2dock .u2t { font-size: 11px; } body.ui2:not(.u2desk) .u2row { column-gap: 5px; } body.ui2:not(.u2desk) .u2row .u2name, body.ui2:not(.u2desk) .u2ask span { font-size: 15px; } body.ui2:not(.u2desk, .u2fine) .u2row .u2val { min-width: 48px; font-size: 16px; } body.ui2:not(.u2desk) .u2row .u2reset { font-size: 13px; } body.ui2:not(.u2desk) .u2auto { padding: 0 8px; } }
 
 /* --- over the photo */
 .m-glow { background: var(--seg); z-index: -1; }
@@ -168,7 +168,7 @@ body.ui2:not(.u2desk) .u2sl .u2track::before, body.ui2:not(.u2desk) .u2sl .u2fil
 /* --- the welcome */
 body.ui2 #empty { color: var(--muted); gap: 12px; } #empty h2 { font-size: 27px !important; font-weight: 650 !important; letter-spacing: -.03em !important; }
 #empty #helloFilm { flex: 0 1 252px; min-height: 182px; /* two bands, the chosen one and a cut one: the list goes on */ width: 100%; max-width: 452px; margin: 4px 0; } @media (min-width: 484px) { #empty #helloFilm { border-radius: var(--r); } }
-@media (max-height: 720px) { #empty > img { width: 64px; height: 64px; } }
+@media (max-height: 720px) { #empty > img { width: 64px; height: 64px; } } @media (max-height: 650px) { body.ui2 #empty { gap: 9px; } }
 body.ui2 #empty .btn { width: min(calc(100% - 32px), 420px); min-height: 52px; border-radius: var(--r); background: var(--pri); color: var(--onpri); font: 600 17px ${FONT}; padding: 0 20px; } body.ui2 #empty .btn.ghost { background: none; color: var(--fg); border: 1.5px solid var(--fg); }
 :is(#helloResume, #helloDone):not([hidden]) { width: min(calc(100% - 32px), 420px); } #helloResume img { border-radius: 4px; }
 .btn { border-radius: var(--r); } .btn.ghost { border-color: var(--line); } body.ui2 #logPanel { background: var(--bg); } body.ui2 #logPanel pre { background: var(--key); } body.ui2 #logPanel .btn { background: var(--pri); color: var(--onpri); border-radius: var(--r); } body.ui2 #logPanel .btn.ghost { background: none; color: var(--fg); border: 1.5px solid var(--fg); }
@@ -210,4 +210,9 @@ body.u2desk .matrow { flex-wrap: wrap; height: auto; padding: 4px 0 4px 5px; } b
 body.u2desk .u2sheet { border: 0; border-radius: 12px; }
 /* on its side: the panel is a column, what is left of it stays empty under the strip */
 body.ui2.u2side .u2slot { flex: none; } body.ui2.u2side #u2 { border-left: 1px solid var(--line); }
+/* and the roll in two: the sheet, its panel beside it; the picker beside the photo; every control over the whole screen; the welcome's two buttons in a row */
+body.u2side.u2roll:not(.u2picking) #u2roll { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template: "sheet rec" auto "sheet pan" minmax(0, 1fr) / minmax(0, 1fr) 360px; } body.u2side .u2sheetg { grid-area: sheet; } body.u2side #u2roll .u2rec { grid-area: rec; } body.u2side .u2pan { grid-area: pan; }
+body.u2side.u2picking #stage { position: relative; inset: auto; visibility: visible; } body.u2side.u2picking .u2pstrip { display: none; }
+body.ui2.u2side .u2allsheet .u2sheet { left: 0; width: auto; margin: 0; }
+body.ui2.u2side #empty { flex-flow: row wrap; justify-content: center; align-content: safe center; gap: 8px 12px; } body.u2side #empty > :is(h2, .fine) { flex: 0 0 100%; margin: 0; text-align: center; } body.u2side #empty #helloFilm { flex: 0 0 min(100% - 32px, 640px); max-width: none; height: 132px; min-height: 0; } body.ui2.u2side #empty .btn { flex: 0 1 314px; min-height: 48px; }
 `;
