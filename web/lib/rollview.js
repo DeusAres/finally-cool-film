@@ -104,6 +104,7 @@ export function initRoll(api) {
       if (my !== bringing) return false;
       if (!ok) { it.dead = true; hold(null); paint(); return false; }
       live = it; Object.assign(it, api.now());
+      if (api.live()?.after) hold(null);   // it may have been on screen before it was `live` (rendered)
     } else cur = i;
     paint(); soon();
     return true;
@@ -206,16 +207,16 @@ export function initRoll(api) {
     paint(); soon();
     return Object.assign(() => { for (const [it, st, was] of saved) if (it !== live && untouched(it, st, was)) { Object.assign(it, was); mark(it); } paint(); soon(); keep(); }, { n: saved.length });
   }
-  /** What changed between the edit states `from` and `to` of the photo in hand, on those that had the same as it. */
-  function spread(from, to) {
+  /** What changed between the edit states `from` and `to` of the photo in hand, on those that had the same as it (`all`: on every one). */
+  function spread(from, to, all = false) {
     const auto = api.autoOn(), keys = Object.keys(to.v).filter((id) => id !== 'ev' && !same(from.v[id], to.v[id]) && !(auto && AUTO_KEYS.includes(id)));
     const filmed = filmIn(from) !== filmIn(to), scanned = from.scanner !== to.scanner;
     return each((st, it) => {
       let next = st;
       const set = (x) => { next = { ...next, ...x }; };
-      if (filmed && filmIn(st) === filmIn(from)) next = withFilm(next, filmIn(to));
-      if (scanned && st.scanner === from.scanner) set({ scanner: to.scanner });
-      const v = Object.fromEntries(keys.filter((id) => same(st.v[id], from.v[id])).map((id) => [id, to.v[id]]));
+      if (filmed && (all || filmIn(st) === filmIn(from))) next = withFilm(next, filmIn(to));
+      if (scanned && (all || st.scanner === from.scanner)) set({ scanner: to.scanner });
+      const v = Object.fromEntries(keys.filter((id) => all || same(st.v[id], from.v[id])).map((id) => [id, to.v[id]]));
       if (Object.keys(v).length) set({ v: { ...next.v, ...v } });
       // the operator's keys: Auto's are looked for again for another film or scanner, and go with the switch
       const autos = (x) => Object.fromEntries(AUTO_KEYS.map((id) => [id, x])), none = AUTO_KEYS.every((id) => next.v[id] === null || +next.v[id] === 0);
@@ -232,7 +233,7 @@ export function initRoll(api) {
     if (seen() || ui.choosing()) {
       const a = json(from), b = json(to), i = walk ? runs.findLastIndex((r) => r.from === b && r.to === a) : -1;
       if (i >= 0) runs.splice(i, 1)[0].back();
-      else if (ui.choosing() || walk) { const back = spread(from, to); if (back.n) { runs.push({ from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } }
+      else if (ui.choosing() || walk) { const back = spread(from, to); if (back.n) { runs.push({ from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } else if (!walk) offer(from, to); }
     }
     paint(); keep();
   }
@@ -252,8 +253,8 @@ export function initRoll(api) {
   }
   /** The film, the scanner and the look changed on the opened photo, offered to the others. */
   function offer(from, to) {
-    if (seen() || items.length < 2 || json(lookOf(from)) === json(lookOf(to))) return;
-    ui.note('Cambiato solo su questa foto', { action: 'Usa per tutte', run: () => { const back = spread(from, to); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
+    if (items.length < 2 || json(lookOf(from)) === json(lookOf(to))) return;
+    ui.note('Cambiato solo su questa foto', { action: 'Usa per tutte', run: () => { const back = spread(from, to, true); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
   }
 
   // ---------- the thumbnails ----------

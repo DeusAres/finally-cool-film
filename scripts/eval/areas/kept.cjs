@@ -141,7 +141,13 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2roll .u2rec button'); await p.waitForTimeout(400); await p.click('#u2pk [data-film=kodak_portra_160]'); await p.click('#u2pkdone'); await p.waitForTimeout(SLOW_MS + 600); await u.quiet();
     const on = [await film()]; await cell(2); on.push(await film()); await cell(1); await p.click('#u2undo'); await p.waitForTimeout(300); await u.quiet();
     const off = [await film()]; for (const n of [2, 3]) { await cell(n); off.push(await film()); }
-    ok('a stock chosen from the sheet and Fatto at once: every photo\'s', on.every((f) => f === 'kodak_portra_160'), on.join()); ok('and Annulla takes it back from all', off.every((f) => f === 'kodak_gold_200'), off.join()); await p.context().close();
+    ok('a stock chosen from the sheet and Fatto at once: every photo\'s', on.every((f) => f === 'kodak_portra_160'), on.join()); ok('and Annulla takes it back from all', off.every((f) => f === 'kodak_gold_200'), off.join());
+    await p.click('#u2dropit'); await p.waitForTimeout(200); const fewer = await p.locator('#u2roll .u2fr:not(.add)').count(); await u.quiet(); await p.click('#u2pill button'); await p.waitForTimeout(300); const again = await p.locator('#u2roll .u2fr:not(.add)').count(); ok('Togli offers its Annulla while the next photo opens', fewer === 2 && again === 3, `${fewer}, ${again}`); await p.context().close();
+  };
+  const seen = async () => {   // on to photos whose thumbnail is not there yet: each is on screen once it is developed
+    const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), file('b.jpg'), file('c.jpg')]); await u.quiet();
+    const out = []; await p.click('#u2openit'); for (let i = 0; i < 2; i++) { await p.click('#u2next'); await p.waitForTimeout(300); await u.quiet(); out.push(await p.evaluate(() => getComputedStyle(document.getElementById('wrap')).visibility)); }
+    ok('a photo opened before its thumbnail is on screen', out.every((v) => v === 'visible'), out.join()); await p.context().close();
   };
   const unsaved = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg')); await u.quiet();
@@ -150,7 +156,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack()]); await Promise.all([opening(), sheet()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack()]); await Promise.all([opening(), sheet(), seen()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

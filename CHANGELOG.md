@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.0**: **Interfaccia nuova: il rullino come un provino a contatto, le pellicole come etichette.**
+  - Le foto stanno su un provino nero, già sviluppate, con quella in mano cerchiata a matita rossa. Pellicola e scanner scelti da lì valgono per tutte, e Annulla li toglie da tutte.
+  - Ogni pellicola è una fascia col suo colore e il suo carattere, in Colore e Bianco e nero; le tue foto restano sopra mentre scegli.
+  - Foto aperta grande, con un comando alla volta sul righello; «Tutti» apre tutti i comandi con i loro valori. Una correzione è di quella foto finché non tocchi «Usa per tutte».
+  - «Salva» fa il file di una foto o di tutto il rullino, ognuna con le sue correzioni. Se la pagina si chiude, il rullino si riprende com'era.
+  - Computer: provino, foto e comandi in un'unica schermata, su fondo chiaro o scuro.
 - **v6.30**: **Transizioni: ogni passaggio si segue con l'occhio, e un tocco non aspetta mai.**
   - La foto si sviluppa sotto i tuoi occhi; pellicola, scanner e preset sfumano da un'immagine all'altra; rotazione, ritaglio, zoom e Cornice si muovono con la foto. Nessuno sviluppo in più.
   - Fogli: seguono il dito e si chiudono anche con un colpetto. Libreria: la foto esce dalla sua cella e ci rientra.

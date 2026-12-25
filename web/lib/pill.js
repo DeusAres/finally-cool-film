@@ -45,6 +45,7 @@ export function initPill(stage, st, quiet) {
   stage.insertAdjacentHTML('beforeend', '<div id="u2pill" role="status" aria-live="polite" hidden><i></i><span></span><button hidden></button></div>');
   const el = stage.querySelector('#u2pill'), text = el.querySelector('span'), btn = el.querySelector('button');
   let timer = 0, wait = 0, noteUntil = 0, shown = 0;   // shown: the number of the message on screen
+  const offered = () => up && !btn.hidden && performance.now() < noteUntil;   // a way back is on screen: work going on does not take its place (Togli: the next photo opens at once)
   let up = false;   // said now; `el.hidden` follows once it has left
   const NUDGE = { by: 14 };   // px down from the top and back (a choice)
   const hide = () => {
@@ -64,6 +65,7 @@ export function initPill(stage, st, quiet) {
   const line = () => {
     clearTimeout(wait);
     const t = st.textContent, s = says(t, st.dataset.say);
+    if (s?.busy && offered()) return;
     if (s && !quiet(t)) { noteUntil = 0; show({ ...s, tap: s.stay ? () => st.click() : null }); }
     else if (performance.now() >= noteUntil) hide();   // a render that lands under a note leaves it its time
   };
@@ -79,7 +81,7 @@ export function initPill(stage, st, quiet) {
     },
     developing() {
       clearTimeout(wait);
-      wait = setTimeout(() => { noteUntil = 0; show({ text: 'Sviluppo la pellicola…', busy: true, ms: GIVE_UP_MS }); }, SLOW_MS);
+      wait = setTimeout(() => { if (offered()) return; noteUntil = 0; show({ text: 'Sviluppo la pellicola…', busy: true, ms: GIVE_UP_MS }); }, SLOW_MS);
     },
     /** Say the status line as it is now (what kept it quiet is gone). */
     sync: line,
