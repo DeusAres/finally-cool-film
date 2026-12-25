@@ -2,6 +2,8 @@
 // hover; touch: a long press (a tap is left to the label's own gestures: double tap = 0, a chip's tap = choose). One bubble,
 // placed above the label (below it near the top of the screen). No DOM state elsewhere: app.js calls attachTips once.
 
+import { MOTION, enter } from './motion.js';
+
 const TIPS = {
   // Scanner
   scanNone: 'La pellicola così com’è: colori e luci come li ha registrati il negativo.',
@@ -70,10 +72,12 @@ function make() {
 }
 function show(el, text) {
   if (!bubble) make();
+  const was = !bubble.hidden;
   bubble.textContent = text; bubble.hidden = false;
   const r = el.getBoundingClientRect(), b = bubble.getBoundingClientRect();
   const x = Math.min(Math.max(GAP_PX, r.left), innerWidth - b.width - GAP_PX);
   const y = r.top - b.height - GAP_PX >= GAP_PX ? r.top - b.height - GAP_PX : r.bottom + GAP_PX;
+  if (!was) enter(bubble, { dur: MOTION.quick });
   bubble.style.left = `${x}px`; bubble.style.top = `${y}px`;
 }
 /** Show `text` by `el` now, for the time it takes to read it (a tap on a control's "?", ui2.js). */

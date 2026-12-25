@@ -139,7 +139,7 @@ const watchFrame = async () => {
   // nothing to reset: said, and no Annulla that would undo something else; an edit after it takes its Annulla away
   await p.click('.u2reset'); await u.quiet(); for (let i = 0; i < 2; i++) { await p.click('#u2menu'); await p.click('#u2resetall'); await p.waitForTimeout(260); }
   const film = () => p.evaluate(() => document.getElementById('stock').value), f0 = await film(); ok('nothing to reset: no Annulla', !(await u.vis('#u2pill button')) && await film() === f0, await u.pill());
-  await p.click('[data-step="1"]'); await p.click('#u2menu'); await p.click('#u2resetall'); await p.waitForTimeout(260); const offered = await u.vis('#u2pill button'); await p.click('[data-step="1"]'); await p.waitForTimeout(50); ok('Annulla of a reset: only while it is the last edit', offered && !(await u.vis('#u2pill button')));
+  await p.click('[data-step="1"]'); await p.click('#u2menu'); await p.click('#u2resetall'); await p.waitForTimeout(260); const offered = await u.vis('#u2pill button'); await p.click('[data-step="1"]'); await p.waitForTimeout(250); ok('Annulla of a reset: only while it is the last edit', offered && !(await u.vis('#u2pill button')));
   // the Cornice reset with the rest: its button, its options, the next start
   await p.evaluate(() => { const e = document.getElementById('frame'); e.value = 3; e.dispatchEvent(new Event('input')); }); await p.waitForTimeout(700); await p.click('#u2menu'); await p.click('#u2resetall'); await p.waitForTimeout(260);
   ok('Azzera tutte takes the Cornice away', await p.evaluate(() => localStorage.getItem('fcf_frame') === 'none' && document.querySelector('#frameChips .on').dataset.f === '0' && document.getElementById('frameOptsRow').hidden));
@@ -185,7 +185,7 @@ const watchFrame = async () => {
 
   // ---------- phone, reduced motion: nothing slides, blurs or breathes
   u = await open(PHONE, { reducedMotion: 'reduce', hint: true }); p = u.p;
-  await p.evaluate(() => { window.__moved = []; const a = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (k.some((f) => (f.transform && !/^none$|\(0px\)/.test(f.transform) && f.transform !== 'matrix(1, 0, 0, 1, 0, 0)') || /blur\((?!0)/.test(f.filter ?? ''))) window.__moved.push(this.className || this.id); return a.call(this, k, o); }; });
+  await p.evaluate(() => { window.__moved = []; const a = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (k.some((f) => [f.translate, f.rotate, f.scale].some((v) => v && v !== 'none') || (f.transform && !/^none$|\(0px\)/.test(f.transform) && f.transform !== 'matrix(1, 0, 0, 1, 0, 0)') || /blur\((?!0)/.test(f.filter ?? ''))) window.__moved.push(this.className || this.id); return a.call(this, k, o); }; });
   await p.setInputFiles('#pick', photo); await p.waitForTimeout(150); const busy = await p.evaluate(() => document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations === Infinity).length); await u.quiet();
   ok('the first photo tells the gesture', /Tieni il dito/.test(await u.pill()), await u.pill());
   await u.group('scanner'); await u.group('base'); await u.tool('grain');

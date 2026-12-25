@@ -2,6 +2,8 @@
 // stays the app's own log line (render times, tiles; the checks read it); the pill says its messages in plain Italian and keeps
 // quiet about the numbers. A tap on a message does what a tap on the status line does (the log, or a reload when it asks for one).
 
+import { enter, leave } from './motion.js';
+
 const NOTE_MS = 2600, ACTION_MS = 6000;   // a note's stay, one with an action to tap (choices: time to read, time to decide)
 const SLOW_MS = 500;                      // a development shorter than this says nothing (a frame from the cache, a fast phone)
 const GIVE_UP_MS = 20000;                 // a development that never reports back stops being announced
@@ -43,13 +45,20 @@ export function initPill(stage, st, quiet) {
   stage.insertAdjacentHTML('beforeend', '<div id="u2pill" role="status" aria-live="polite" hidden><i></i><span></span><button hidden></button></div>');
   const el = stage.querySelector('#u2pill'), text = el.querySelector('span'), btn = el.querySelector('button');
   let timer = 0, wait = 0, noteUntil = 0, shown = 0;   // shown: the number of the message on screen
-  const hide = () => { clearTimeout(timer); el.hidden = true; noteUntil = 0; };
+  let up = false;   // said now; `el.hidden` follows once it has left
+  const NUDGE = { by: 14 };   // px down from the top and back (a choice)
+  const hide = () => {
+    clearTimeout(timer); noteUntil = 0;
+    if (!up) return;
+    up = false; leave(el, { to: 'top', ...NUDGE }).then((gone) => { if (gone) el.hidden = true; });
+  };
   function show({ text: t, busy = false, stay = false, ms = 0, action = '', run = null, tap = null }) {
     clearTimeout(timer); shown++;
     text.textContent = t; el.classList.toggle('busy', busy); el.classList.toggle('stay', stay);
     btn.hidden = !action; btn.textContent = action;
     btn.onclick = (e) => { e.stopPropagation(); hide(); run?.(); };
     el.onclick = tap; el.hidden = false;
+    if (!up) { up = true; enter(el, { from: 'top', ...NUDGE }); }   // another message in its place: only the words change
     if (ms) timer = setTimeout(hide, ms);
   }
   const line = () => {
@@ -65,7 +74,7 @@ export function initPill(stage, st, quiet) {
       const ms = stay ? 0 : action ? ACTION_MS : NOTE_MS;
       noteUntil = stay ? Infinity : performance.now() + ms;
       show({ text: t, ms, action, run });
-      const my = shown, on = () => my === shown && !el.hidden;
+      const my = shown, on = () => my === shown && up;
       return { text(x) { if (on()) text.textContent = x; }, drop() { if (on()) hide(); } };
     },
     developing() {
