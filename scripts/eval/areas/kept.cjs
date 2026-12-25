@@ -150,7 +150,7 @@ const val = (id) => document.getElementById(id).value;
     ok('a photo opened before its thumbnail is on screen', out.every((v) => v === 'visible'), out.join());
     // the picker's previews are of the photo in hand: another one, with another film, is not under the last one's
     await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pkbar [data-tab=Ilford]'); await p.waitForTimeout(600); await u.quiet(); await p.click('.u2pkgo.prev'); await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(2500);
-    const other = await p.evaluate(() => [document.getElementById('stock').value, document.querySelectorAll('#peek img').length, document.querySelector('.u2pkbar .on').dataset.tab].join()); ok('from the picker to another photo: its film, no preview left over it', other === 'kodak_gold_200,0,Kodak', other); await p.context().close();
+    const other = await p.evaluate(() => [document.getElementById('stock').value, document.querySelectorAll('#peek canvas').length, document.querySelector('.u2pkbar .on').dataset.tab].join()); ok('from the picker to another photo: its film, no preview left over it', other === 'kodak_gold_200,0,Kodak', other); await p.context().close();
   };
   const unsaved = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg')); await u.quiet();

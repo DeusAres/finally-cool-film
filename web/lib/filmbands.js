@@ -32,6 +32,7 @@ function band({ id }) {
 
 const FOLLOW_MS = 55;     // the band under the finger opens, and the last one closes, this fast (a time constant, a choice: a quick finger leaves a wave behind it)
 const OUT_PX = 44;        // let go this far above or under the list: nothing is chosen (a finger's height)
+const CALM_MS = 300;      // and what it stopped on is chosen, a whole development, if no finger is back on it for this long (a choice: the preview is there at once)
 const REST_MS = 130;      // a wheel without a finger that has not moved for this long has stopped (iOS before 26 has no scrollend; longer than between two of its scroll events)
 
 /** What the two lists of bands share. `items`: [{ id, html }]; `wrap(html)`: around each. how open each band is, 0 to 1, one in all: its own room and the
@@ -39,11 +40,18 @@ const REST_MS = 130;      // a wheel without a finger that has not moved for thi
 function bandsIn(box, items, value, wrap = (html) => html) {
   box.setAttribute('role', 'radiogroup');
   box.innerHTML = `<div class="u2bandsin">${items.map((x) => wrap(x.html)).join('')}</div>`;
-  const inner = box.firstElementChild, bands = [...inner.querySelectorAll('.u2band')], n = bands.length;
+  const inner = box.firstElementChild, bands = [...inner.querySelectorAll('.u2band')], n = bands.length, laid = [];
   return {
     inner, bands, n, chosen: () => Math.max(0, items.findIndex((x) => x.id === value())),
     /** `from`: how open is what is before the first (a wheel: half, so that the open one is in the middle). */
-    lay(open, from = 0) { let c = from; bands.forEach((b, i) => { b.style.setProperty('--w', open[i].toFixed(4)); b.style.setProperty('--c', c.toFixed(4)); c += open[i]; }); },
+    lay(open, from = 0) {
+      let c = from;
+      bands.forEach((b, i) => {
+        const w = open[i].toFixed(4), before = c.toFixed(4); c += open[i];
+        if (laid[i] === w + before) return;   // most have not moved: not styled again
+        laid[i] = w + before; b.style.setProperty('--w', w); b.style.setProperty('--c', before);
+      });
+    },
     say(i) { bands.forEach((b, j) => { b.setAttribute('aria-checked', String(j === i)); b.tabIndex = j === i ? 0 : -1; }); },
     /** A radio group's keys: the arrows choose the next one round, Home / End the ends; not the Libreria's too (its arrows change photo). */
     keys(take, at) {
@@ -113,39 +121,48 @@ export function bandWheel(box, { items, value, choose, aim = () => {}, hold = ()
   const { bands, n, chosen, lay, say, keys } = bandsIn(box, items, value, (html) => `<div class="u2notch">${html}</div>`);
   box.classList.add('wheel');
   // hand: someone has turned it; a scroll nobody asked for (the room changes, the browser snaps again) must not choose the film beside
-  let finger = false, hand = false, turning = false, going = -1, mid = chosen(), timer = 0, frame = 0;   // going: the band a tap has asked for, on its way
+  let timer = 0, was = -1;   // was: where it was at the last look
+  let finger = false, hand = false, turning = false, going = -1, mid = chosen(), frame = 0;   // going: the band a tap has asked for, on its way
   const pitch = () => bands[0].parentElement.offsetHeight, place = () => (pitch() ? box.scrollTop / pitch() : mid);
   const draw = () => { frame = 0; const p = place(); lay(bands.map((_, i) => Math.max(0, 1 - Math.abs(p - i))), -0.5); };
   const middle = (i) => { if (i !== mid) { mid = i; aim(items[i].id); } };
   const bring = (i, smooth) => box.scrollTo({ top: i * pitch(), behavior: smooth && !reduced() ? 'smooth' : 'instant' });
   const soon = () => { clearTimeout(timer); timer = setTimeout(rest, REST_MS); };
+  const move = () => { if (!turning) { turning = true; hold(true); box.classList.add('turning'); } };
   const take = (i) => { if (i !== chosen()) choose(items[i].id); say(chosen()); };
   function rest() {
     clearTimeout(timer);
     if (finger) return;
-    hand = false;
+    if (!turning || !pitch()) { hand = false; return; }
+    if (box.scrollTop !== was) { was = box.scrollTop; soon(); return; }   // a busy page is late with its scroll events: still going
+    middle(going >= 0 ? going : Math.max(0, Math.min(n - 1, Math.round(place()))));
+    timer = setTimeout(stop, CALM_MS);
+  }
+  /** It stops, now: the one in the middle, or the one a tap asked for, is chosen. */
+  function stop() {
+    clearTimeout(timer); hand = false;
     if (!turning || !pitch()) return;
     const i = going >= 0 ? going : Math.max(0, Math.min(n - 1, Math.round(place())));
-    turning = false; going = -1; middle(i); take(i);
+    turning = false; going = -1; hold(false); box.classList.remove('turning'); middle(i); take(i);
     if (Math.abs(place() - i) > 0.02) bring(i, true);
   }
-  const go = (i) => { going = i; turning = true; middle(i); take(i); bring(i, true); soon(); };
+  const go = (i) => { going = i; move(); middle(i); take(i); bring(i, true); soon(); };
   box.addEventListener('scroll', () => {
     frame ||= requestAnimationFrame(draw);
     if (!turning && !hand) return;
-    turning = true;
+    move();
     if (going < 0) middle(Math.max(0, Math.min(n - 1, Math.round(place()))));
     soon();
   }, { passive: true });
-  box.addEventListener('touchstart', () => { finger = hand = true; going = -1; hold(true); }, { passive: true });
-  for (const ev of ['touchend', 'touchcancel']) box.addEventListener(ev, (e) => { if (!e.touches.length) { finger = false; hold(false); soon(); } }, { passive: true });
+  box.addEventListener('touchstart', () => { finger = hand = true; going = -1; clearTimeout(timer); hold(true); }, { passive: true });
+  for (const ev of ['touchend', 'touchcancel']) box.addEventListener(ev, (e) => { if (!e.touches.length) { finger = false; if (!turning) hold(false); soon(); } }, { passive: true });
   box.addEventListener('wheel', () => { hand = true; going = -1; soon(); }, { passive: true });
   bands.forEach((b, i) => { b.onclick = () => go(i); });
   keys(go, () => mid);
   const mark = () => { say(chosen()); if (finger || turning) return; mid = chosen(); bring(mid, false); draw(); };
   new ResizeObserver(() => { if (pitch()) { box.style.setProperty('--pad', `${(box.clientHeight - pitch()) / 2}px`); mark(); } }).observe(box);
   mark();
-  return { mark, moving: () => finger || turning, settle() { finger = false; rest(); }, go: (id) => go(items.findIndex((x) => x.id === id)), at: () => items[mid].id };
+  return { mark, moving: () => finger || turning, settle() { finger = false; stop(); }, go: (id) => go(items.findIndex((x) => x.id === id)), at: () => items[mid].id };
 }
 /** The films as a wheel in `box`. */
 export const filmWheel = (box, api) => { box.setAttribute('aria-label', 'Pellicola'); return bandWheel(box, { ...api, items: STOCKS.map(band) }); };
@@ -236,7 +253,7 @@ export const BANDS_CSS = `
 .u2bands:not(.wheel) { touch-action: pan-x; }
 /* the wheel: cells as high as a closed band hold the snap points still while the bands in them move; --pad: the first and the last reach the middle */
 .u2bands.wheel { display: block; scroll-snap-type: y mandatory; touch-action: pan-x pan-y; } .wheel .u2bandsin { padding: var(--pad, 0) 0; overflow: visible; } .u2notch { height: 46px; scroll-snap-align: center; } .u2pklist .wheel { background: var(--film); } .wheel .u2band { height: calc(46px + var(--e)); margin: 0; }
-.u2bands.wheel :is(.u2band, .u2band > *, small) { transition: none; } @media (prefers-reduced-motion: no-preference) { .u2bands.wheel .u2band :is(span, svg) { transition: translate var(--m-quick) var(--m-in), opacity var(--m-quick) var(--m-in); } }
+.u2bands.wheel :is(.u2band, .u2band > *, small) { transition: none; } @media (prefers-reduced-motion: no-preference) { .u2bands.wheel:not(.turning) .u2band :is(span, svg) { transition: translate var(--m-quick) var(--m-in), opacity var(--m-quick) var(--m-in); } }
 @media (prefers-reduced-motion: reduce) { .u2bands .u2bandsin :is(.u2band, .u2band > *, small) { transition: none; } }
 body.ui2 .u2band:focus-visible { outline: 3px solid #14110F; outline-offset: -5px; border-radius: 0; }
 /* narrower than the longest name open beside its words and the tick (Ultramax 400: 384 px) */
@@ -258,7 +275,7 @@ body.u2desk .u2pkscan .u2tool { height: auto; padding: 0; display: grid; grid-te
 .u2pkscan .u2seg { margin: 0; } .u2pkscan .u2sayrow { display: contents; } .u2pkscan .u2sauto { grid-row: 1; grid-column: 2; height: 50px; border-width: 0; padding: 0 14px; } .u2pkscan .u2say { display: none; }
 /* the photos of the roll either side, over the photo (phone) */
 .u2pkgo { display: none; } body.u2picking.u2many:not(.u2desk) .u2pkgo { display: grid; place-items: center; position: absolute; top: 50%; margin-top: -22px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r); background: var(--chip); color: #F0F2F1; } .u2pkgo svg { width: 22px; height: 22px; } .u2pkgo:disabled { visibility: hidden; } .u2pkgo.prev { left: 6px; } .u2pkgo.next { right: 6px; }
-#peek { position: absolute; pointer-events: none; } #peek img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#peek { position: absolute; pointer-events: none; } #peek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* desktop: a card over the sheet, the photo in sight (D3). The bands: the window's height less what the card has around them (273 px: its top 113, 24 under it, tabs, scanner,
    gaps), shared by sixteen and the chosen one, up to the drawing's 36 and 48 */
 body.u2desk #u2pk { position: fixed; z-index: 45; top: 113px; left: 20px; width: clamp(280px, calc(32.6vw - 20px), 450px); max-height: calc(100dvh - 137px); box-sizing: border-box; padding: 10px; gap: 8px; background: var(--card2); border-radius: var(--r); box-shadow: 0 0 0 2px var(--fg); }

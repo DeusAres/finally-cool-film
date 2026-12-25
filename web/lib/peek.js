@@ -3,7 +3,7 @@
 // it (app.js), and it goes.
 import { MOTION, enter, leave } from './motion.js';
 
-const STILL_MS = 90;     // the bands have stopped on one (a choice: longer than between two steps of a slow turn): what is missing may be developed
+const STILL_MS = 160;    // the bands have stopped on one (a choice: longer than between two steps of a slow turn): what is missing may be developed
 const LATER_MS = 120;    // and it is looked at again this often while the engine is taken (a choice)
 const GIVE_UP_MS = 4000; // chosen and closed: a render that does not come leaves the photo as it is
 
@@ -32,37 +32,56 @@ export function initPeek({ host, develop, key, free, log }) {
     if (!next) return;
     if (!free()) { later(LATER_MS); return; }
     busy = true;
-    const k = of; let got = false;
+    const k = of, t0 = performance.now(); let got = false;
     try {
       const blob = await develop(next);
-      if (blob && key() === k) { made.set(idOf(next), URL.createObjectURL(blob)); got = true; }
+      if (blob && key() === k) { made.set(idOf(next), URL.createObjectURL(blob)); got = true; log(`peek ${idOf(next)}: ${Math.round(performance.now() - t0)} ms`); }   // the log says what was under way if the page is closed
     } catch (e) { made.set(idOf(next), null); got = true; log(`peek ${idOf(next)}: ${e?.message || e}`); } finally { busy = false; }
     if (got && on && want && idOf(want) === idOf(next)) show();
     later(got ? 0 : LATER_MS);
   }
+  // One canvas for all of them, each blended over the last: turned fast, a layer per band passed was too much for the phone (user, 2026-12-25: closed)
+  const cv = document.createElement('canvas'), g = cv.getContext('2d');
+  let blend = 0;
   function hide(dur = MOTION.quick) {
     seq++; shown = '';
-    for (const el of [...host.children]) leave(el, { dur, easing: MOTION.mix }).then((gone) => { if (gone) el.remove(); });
+    leave(cv, { dur, easing: MOTION.mix }).then((gone) => { if (gone) clear(); });
   }
-  /** What is wanted, over what is seen; until it is there, what is seen stays. */
+  function clear() { cancelAnimationFrame(blend); cv.remove(); cv.width = cv.height = 0; }   // its memory too (iOS)
+  /** `img` over what the canvas has, in MOTION.quick. */
+  function over(img) {
+    cancelAnimationFrame(blend);
+    let last = performance.now(), left = MOTION.quick;
+    const step = (t) => {
+      const dt = Math.max(1, t - last); last = t;
+      g.globalAlpha = Math.min(1, dt / left); left -= dt;   // the same share of what is left each time: even, whatever the frame rate
+      g.drawImage(img, 0, 0, cv.width, cv.height);
+      if (left > 0) blend = requestAnimationFrame(step);
+    };
+    blend = requestAnimationFrame(step);
+  }
+  /** What is wanted, over what is seen; until it is there, what is seen stays. One is decoded at a time: those passed meanwhile are skipped. */
+  let decoding = false;
   async function show() {
     const id = idOf(want);
     if (id === screen) { if (shown) hide(); return; }
     const url = made.get(id);
-    if (!url || shown === id) return;
-    const my = ++seq, img = new Image(); img.alt = ''; img.src = url;
-    try { await img.decode(); } catch { return; }
-    if (my !== seq) return;
-    const under = [...host.children];
-    shown = id; host.append(img);
-    enter(img, { dur: MOTION.quick }).then(() => under.forEach((el) => el.remove()));
+    if (!url || shown === id || decoding) return;
+    const my = seq, img = new Image(); img.src = url;
+    decoding = true;
+    try { await img.decode(); } catch { return; } finally { decoding = false; }
+    if (my !== seq) { if (want && on) show(); return; }
+    if (idOf(want) !== id) { show(); return; }
+    if (shown) { shown = id; over(img); return; }
+    clear(); shown = id; cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    g.globalAlpha = 1; g.drawImage(img, 0, 0); host.append(cv); enter(cv, { dur: MOTION.quick });
   }
   return {
     /** The bands are there: `all()`, what they can choose now, in their order. */
     open(all) { on = true; list = all; fresh(); later(STILL_MS); },
     /** The one in the middle of the bands, or under the finger. */
     aim(x) { if (!on) return; want = x; at = performance.now(); fresh(); show(); later(STILL_MS); },
-    /** A finger is on them. */
+    /** A finger is on them, or they still turn. */
     hold(is) { down = is; if (!is) later(STILL_MS); },
     /** They are gone; what is shown stays until it is the photo. */
     close() { on = false; down = false; clearTimeout(timer); if (shown) setTimeout(() => { if (!on && shown) hide(); }, GIVE_UP_MS); },
@@ -70,6 +89,6 @@ export function initPeek({ host, develop, key, free, log }) {
     /** app.js: the photo has been rendered whole as `x`. */
     rendered(x) { screen = idOf(x); if (shown && (!on || !want || idOf(want) === screen)) hide(MOTION.standard); },
     /** Another photo is coming: nothing of the last one stays over it. */
-    drop() { seq++; shown = ''; screen = ''; host.replaceChildren(); },
+    drop() { seq++; shown = ''; screen = ''; clear(); },
   };
 }

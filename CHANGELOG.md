@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.2.1**: **Ghiera: molto meno lavoro quando la giri veloce (la pagina si chiudeva).**
+  - La pellicola è sviluppata una volta sola, quando la ghiera si ferma davvero: prima bastava una sosta di un attimo. L'anteprima si vede comunque subito.
+  - Una sola immagine sopra la foto, prima una per ogni etichetta attraversata; le scritte non si animano mentre gira.
+  - Da provare su iPhone: la chiusura non si riproduce sul computer.
 - **v7.2**: **Scelta della pellicola: la foto grande, le etichette sotto come una ghiera.**
   - La foto resta in mano a mezzo schermo e cambia mentre giri: le etichette scorrono, quella al centro si apre, e quando si ferma è scelta. Le anteprime si preparano da sole, dalla più vicina; con più foto si passa all'altra con un dito di lato.
   - Le pellicole sono per marca: Kodak, Fujifilm, Ilford, Altre in alto saltano alla loro prima.

@@ -11,7 +11,7 @@ const BIG = 2e5;
 // Big resources held at rest, at most, by label: the chain's three buffers and its readback, the film cache (developed and exposed,
 // full and reduced), the preview, the export tile's window; the rest are tables.
 const HELD = { img_a: 1, img_b: 1, img_c: 1, readback: 1, film_cache: 4, frame: 1, full_window: 1, scan_lut: 1, tc_lut: 1, input_gain_lut: 1 };
-const WALK = ['open', 'turn', 'slider', 'export', 'turn', 'open', 'export'];
+const WALK = ['open', 'bands', 'turn', 'slider', 'export', 'turn', 'open', 'export'];
 (async () => {
   const t0 = Date.now(), browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader'] }), errs = [];
   const p = await browser.newPage({ viewport: { width: 400, height: 800 }, acceptDownloads: true }); p.setDefaultTimeout(300000); p.on('pageerror', (e) => errs.push(e.message));
@@ -39,6 +39,8 @@ const WALK = ['open', 'turn', 'slider', 'export', 'turn', 'open', 'export'];
     slider: () => p.evaluate(async () => {
       for (const [id, v] of [['ev', 0.5], ['hypersharp', 0.6]]) { const e = document.getElementById(id); e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); await new Promise((r) => setTimeout(r, 400)); }
     }),
+    // the picker: the films' previews (lib/peek.js), two of them chosen
+    bands: async () => { await p.click('#u2look'); await p.waitForTimeout(5000); for (const f of ['kodak_portra_400', 'fujifilm_c200']) { await p.evaluate((f) => document.querySelector(`#u2pk [data-film=${f}]`).click(), f); await p.waitForTimeout(1500); } await p.click('#u2pkdone'); },
     export: async () => { const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => document.getElementById('export').click())]); await dl.delete(); },
   };
   const run = async (s) => { await step[s](); await p.waitForTimeout(300); await idle(); return p.evaluate(() => __gpu.lost.splice(0)); };

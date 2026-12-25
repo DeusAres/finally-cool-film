@@ -91,7 +91,7 @@ const watch = () => {
 
   // the bands: the picker comes up under the photo; a band tapped while it still does is taken; closed at once and opened again
   const W = '#u2pk [data-page=films]';
-  const wheel = () => p.evaluate((W) => { const l = [...document.querySelectorAll(`${W} .u2band`)], f = M.box(W), mid = (f[1] + f[3]) / 2; return { film: M.$('#stock').value, open: l.filter((x) => +x.style.getPropertyValue('--w') > 0.5).map((x) => x.dataset.film).join(), middle: l.find((x) => { const r = x.parentElement.getBoundingClientRect(); return r.top <= mid && r.bottom > mid; })?.dataset.film, tab: M.$('.u2pkbar .on')?.dataset.tab, over: document.querySelectorAll('#peek img').length, status: M.$('#status').textContent, x: (f[0] + f[2]) / 2, y: f[3] - 30 }; }, W);
+  const wheel = () => p.evaluate((W) => { const l = [...document.querySelectorAll(`${W} .u2band`)], f = M.box(W), mid = (f[1] + f[3]) / 2; return { film: M.$('#stock').value, open: l.filter((x) => +x.style.getPropertyValue('--w') > 0.5).map((x) => x.dataset.film).join(), middle: l.find((x) => { const r = x.parentElement.getBoundingClientRect(); return r.top <= mid && r.bottom > mid; })?.dataset.film, tab: M.$('.u2pkbar .on')?.dataset.tab, over: document.querySelectorAll('#peek canvas').length, status: M.$('#status').textContent, x: (f[0] + f[2]) / 2, y: f[3] - 30 }; }, W);
   const say = (s) => `${s.film}, open ${s.open}, middle ${s.middle}, ${s.tab}, over ${s.over}`;
   await p.evaluate(() => { M.$('#u2look').click(); M.at(100); }); const w0 = await wheel(); await u.touch('touchStart', [100, w0.y]); await u.touch('touchEnd');
   const taken = await p.evaluate(() => M.$('#stock').value); ok('a band tapped while the bands come up', taken !== w0.film, taken);
@@ -104,6 +104,11 @@ const watch = () => {
   ok('a finger turns the bands: the photo as the one in the middle, and chooses nothing', w3.open !== w2.open && w3.over === 1 && w3.film === w2.film && w3.status === w2.status, say(w3));
   await u.touch('touchEnd'); await p.waitForTimeout(700); await u.quiet(); await p.waitForTimeout(400); const w4 = await wheel();
   ok('let go: the one it stops on is chosen', w4.film === w4.open && w4.film === w4.middle && w4.film !== w2.film && !w4.over, say(w4)); ok('and settles', !(r = await u.rest()), r);
+  // turned as fast as a finger can, stopping for a moment now and then (user, 2026-12-25: the page closed): one development at the end, one picture over the photo
+  await p.evaluate(() => { window.__chosen = 0; M.$('#stock').addEventListener('change', () => window.__chosen++); window.__most = 0; new MutationObserver(() => { window.__most = Math.max(window.__most, M.$('#peek').children.length); }).observe(M.$('#peek'), { childList: true }); });
+  for (let k = 0; k < 16; k++) { const up = k % 4 !== 3, y = up ? w2.y : w2.y - 150; await u.touch('touchStart', [w2.x, y]); for (let i = 1; i <= 4; i++) { await u.touch('touchMove', [w2.x, y + (up ? -1 : 1) * 34 * i]); await p.waitForTimeout(8); } await u.touch('touchEnd'); await p.waitForTimeout(k % 3 ? 40 : 200); }
+  const during = await p.evaluate(() => window.__chosen); await p.waitForTimeout(1500); await u.quiet(); await p.waitForTimeout(400); const wf = await wheel(), fast = await p.evaluate(() => [window.__chosen, window.__most]);
+  ok('turned fast: nothing developed until it stops, one picture over the photo', during === 0 && fast[0] === 1 && fast[1] <= 1 && wf.film === wf.middle, `${during}, then ${fast.join(', ')}; ${say(wf)}`);
   await p.click('.u2pkbar [data-tab=Fujifilm]'); await p.waitForTimeout(700); await u.quiet(); const w5 = await wheel(); ok('a maker: its first film', w5.film === 'fujifilm_c200' && w5.middle === w5.film && w5.tab === 'Fujifilm', say(w5));
   await p.click('.u2pkbar [data-tab=Altre]'); await p.evaluate(() => M.$('#u2pkdone').click()); ok('Fatto while they turn: the one asked for', (await wheel()).film === 'harman_phoenix_200', (await wheel()).film); await u.quiet();
   // the scanner beside them: by its name, or a finger sideways
