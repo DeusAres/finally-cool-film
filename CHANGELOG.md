@@ -2,6 +2,8 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.1**: **Pellicole: si scorrono col dito, si applicano quando lo alzi.**
+  - La fascia sotto il dito si apre e le altre le fanno posto. Finché tieni il dito giù non si sviluppa niente; se esci dalla lista resta la pellicola di prima.
 - **v7.0**: **Interfaccia nuova: il rullino come un provino a contatto, le pellicole come etichette.**
   - Le foto stanno su un provino nero, già sviluppate, con quella in mano cerchiata a matita rossa. Pellicola e scanner scelti da lì valgono per tutte, e Annulla li toglie da tutte.
   - Ogni pellicola è una fascia col suo colore e il suo carattere, in Colore e Bianco e nero; le tue foto restano sopra mentre scegli.
