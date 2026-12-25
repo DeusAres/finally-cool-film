@@ -75,6 +75,8 @@ export function bandList(box, { kind = null, value, choose }) {
   });
   const mine = (fn) => (e) => { if (e.pointerId === finger?.id) { finger.y = e.clientY; fn?.(); } };
   box.addEventListener('pointermove', mine());
+  // no gesture of the browser's own in it: a quick flick read as a fling took the next tap, wherever it was (Chromium)
+  box.addEventListener('touchmove', (e) => { if (finger && e.cancelable) e.preventDefault(); }, { passive: false });
   box.addEventListener('pointerup', mine(() => drop(true)));
   for (const ev of ['pointercancel', 'lostpointercapture']) box.addEventListener(ev, mine(() => drop(false)));
   box.addEventListener('click', (e) => { if (slid && e.detail) e.stopPropagation(); }, { capture: true });

@@ -15,7 +15,7 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
  * scrolled half away. */
 const shortReach = (reach) => [...document.querySelectorAll('header button, #u2 button, #u2 .u2pick, #stage .chip, #stage button, #stage label.btn, #u2mascot canvas, .u2modal button')].filter((e) => {
   const modal = document.querySelector('.u2modal'), r = e.getBoundingClientRect(), d = reach / 2 - 1;
-  const clip = parseFloat(getComputedStyle(e).clipPath.split(' ')[2]) || 0, x = r.left + r.width / 2, y = r.top + (r.height - clip) / 2;   // the mascot's hidden part
+  const clip = parseFloat(getComputedStyle(e).clipPath.split(' ')[2]) || 0, x = r.left + r.width / 2, under = e.matches('.u2band') ? -parseFloat(getComputedStyle(e).marginBottom) * (1 - e.style.getPropertyValue('--w')) : 0, y = r.top + (r.height - clip - under) / 2;   // the mascot's hidden part, a closed band's under the next
   const strip = (e.closest('.u2bands, .u2tools, #cropFormats, #gridFormats') ?? document.body).getBoundingClientRect();
   if (e.closest('.u2bands') && (y - d < strip.top || y + d > strip.bottom)) return false;
   if (!r.width || e.disabled || getComputedStyle(e).visibility === 'hidden' || (modal && !modal.contains(e)) || x - d < strip.left || x + d > strip.right) return false;
