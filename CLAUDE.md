@@ -10,6 +10,8 @@ The user writes Italian; answer in Italian, short, human bullet points.
    before any other work.
 4. The interface is beautiful and consistent: film, edit, undo, export on the phone without explanations or cut text.
 5. Fast, and the saved photo is the one on screen: the `export` area passes, a scanner switch takes under a second.
+6. The photos cannot be told from analogue ones (user, 2026-12-26: "voglio tutto non distinguibile da analogica"). Measured by the blind jury (`eval/giuria/`):
+   done when fresh judges place ours and real scans no better than chance on camera raws. Today they get all of them. A fault they name is measured on real scans before it is touched.
 
 ## Rules against going round in circles (user, 2026-12-23: goals "chiari e precisi", not work that is "ripetitivo")
 1. One release, one theme, written in one sentence before starting.
