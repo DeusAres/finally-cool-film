@@ -87,7 +87,8 @@ const RAIL = 5.5;                      // film edge to picture: (35 - 24) / 2
 const GAP = 2.0;                       // rebate past each end of the picture, up to the cut: the inter-frame gap (38 mm pitch - 36), so its holes are whole ones
 const CARRIER_MM = 1.2;                // the mat's colour beyond the film's edges and the strip's ends (brief)
 const PERF = { along: 1.98, across: 2.79, pitch: 4.75 };   // KS perforation and pitch (its corners: PERF_ROUND)
-const PERF_EDGE = 2.2;                 // hole centre from the film edge: within the 2.0-2.4 mm of real 35 mm; leaves a 1.9 mm band for the edge print
+const PERF_EDGE = 3.4;                 // hole centre from the film edge: the hole starts 2.01 mm in (ISO 1007), outside it the edge print, inside it 0.7 mm to the
+                                       // picture (7.10: it was 2.2, with the print between the holes and the picture; the user's Portra 400 negative: holes 2.1-4.9 mm)
 const PERF_RAMP = [1 * PX12, 3.5 * PX12];   // mm: a punched edge, sharp (brief: "soft 1 px"); a hole where the film lies less flat is softer. Visual
 // No two holes alike (7.8, user: "troppo puliti e uniformi"): the punch, the camera's teeth and the film's shrinkage. All visual, larger than a
 // new film's tolerance (ISO 1007: ~0.01 mm) so that it shows at a screen's size.
@@ -102,9 +103,9 @@ const PERF_RIM = 0.32, PERF_RIM_MM = 0.03;   // the cut edge catching light: its
 const RIM = [150, 122, 100];           // its colour: the bare base's; a silver film's is grey (MONO)
 const FILM_EDGE_RAMP = 1.5 * PX12;     // mm: the film's slit edge, in focus like the gate's
 const MASK_RAMP = 3 * PX12;            // mm: the carrier's mask at the strip's ends, above the film. Visual
-// Edge print: frame numbers, arrows and the stock's name (opts.name: the chip's short one, no maker's mark, no DX code), drawn as vector strokes.
+// Edge print: frame numbers, the arrow, the stock's name (opts.name: the chip's short one, no maker's mark) and the DX edge code, drawn as vector
+// strokes in the 2 mm between the film's edge and the holes.
 const PRINT = {
-  height: 0.95,                        // mm, glyph skeleton height (the stroke adds its width: ~1.1 mm caps, as on Kodak 135)
   stroke: 0.15,                        // stroke width, in glyph heights
   ramp: 0.06,                          // mm, edge softness: the latent image is printed by a light source through the base
   glow: 0.11,                          // mm, halo falloff: light spread in the emulsion
@@ -112,10 +113,15 @@ const PRINT = {
   grain: 0.3,                          // ± relative strength: the print is an exposure, so it has the emulsion's grain
   peak: 0.85,                          // the strongest the print gets (screen over the rebate): dense but not white. Visual
 };
-// Labels and positions (mm from the picture's left end) on the top and bottom rail; '>' is the arrow, '#' the frame's number (opts.no),
-// '+' the next one's, '@' the stock's name: between the numbers, room for ~14 mm (the longest, ULTRAMAX 400, takes 11.5). A frame's pattern: it
-// repeats every 38 mm (the frame pitch) with the next numbers, as far as the film shows (perforata: a picture longer than 36 mm).
-const PRINT_ITEMS = [[0, 1.2, '>#'], [0, 5.8, '@'], [0, 20.2, '>#A'], [1, 10.7, '>+'], [1, 29.7, '>+A']];
+// Where it lies, measured on the user's Portra 400 negative (2026-12-26; 5.1 px a mm: to ~0.1 mm). Mm along from the picture's start, `inset` of
+// the line's middle from its film edge, `h` the glyphs' skeleton height (the stroke adds its width). '#' is the frame's number (opts.no), '@' the
+// stock's name; `end`: the text ends there. A frame's pattern: it repeats every 38 mm (the frame pitch) with the next numbers, as far as the film shows.
+const PRINT_TEXT = [
+  { rail: 0, at: 6, text: '#', inset: 0.95, h: 1.03 }, { rail: 0, at: 13.4, text: '@', inset: 0.95, h: 1.03 },
+  { rail: 1, at: 6.75, end: true, text: '#', inset: 0.98, h: 1.12 }, { rail: 1, at: 25.6, end: true, text: '#A', inset: 1.25, h: 0.75 }];
+const PRINT_ARROW = { rail: 1, from: 21.9, to: 25.5, inset: 0.4, head: 0.75, half: 0.17, line: 0.09 };   // under the half frame's number: its line's width, its head
+// The DX edge code, one per half frame (`half` 0, 1): two tracks of 31 modules, the clock by the holes and the data by the edge.
+const PRINT_CODE = { rail: 1, at: [7.2, 26.1], module: 12.8 / 31, clock: [1.05, 2.15], data: [0.1, 1.05], gain: 0.82 };
 const FRAME_PITCH = 38;                // mm, 135: picture 36 + gap 2
 
 // perforata: the picture spans the film's width (FILM_W), the holes and print over it; light fogs the edges.
@@ -352,7 +358,7 @@ const arc = (cx, cy, rx, ry, a0, a1, n = 12) =>
   Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; });
 const PI = Math.PI;
 const SIX = [[...arc(0.31, 0.5, 0.29, 0.5, -0.3 * PI, -PI, 8), [0.02, 0.69]], arc(0.31, 0.69, 0.29, 0.31, 0, 2 * PI, 20)];
-// Glyph skeletons: polylines in a box 1 high (y down), `w` wide; '>' is a filled triangle (an arrow).
+// Glyph skeletons: polylines in a box 1 high (y down), `w` wide.
 const GLYPHS = {
   '0': { w: 0.6, lines: [arc(0.3, 0.5, 0.3, 0.5, 0, 2 * PI, 24)] },
   '1': { w: 0.36, lines: [[[0.02, 0.22], [0.28, 0], [0.28, 1]]] },
@@ -386,7 +392,6 @@ const GLYPHS = {
   'X': { w: 0.62, lines: [[[0, 0], [0.62, 1]], [[0.62, 0], [0, 1]]] },
   '-': { w: 0.34, lines: [[[0, 0.52], [0.34, 0.52]]] },
   ' ': { w: 0.2, lines: [] },
-  '>': { w: 0.5, fill: [[0, 0.24], [0.5, 0.52], [0, 0.8]] },   // smaller than a digit, as printed
 };
 const TRACKING = 0.32;                 // gap between glyphs, in glyph heights (stroke included)
 
@@ -398,51 +403,75 @@ function segDist(x, y, ax, ay, bx, by) {
   return Math.sqrt(ex * ex + ey * ey);
 }
 
-/** One glyph placed in film mm: segments (flat [ax, ay, bx, by, ...]), a filled triangle or none, and its box in film px. */
-function placeGlyph(gl, x0, ym, u, ML, MS, gain) {
-  const h = PRINT.height, top = ym - h / 2, P = ([x, y]) => [x0 + x * h, top + y * h];
-  const segs = [], tri = gl.fill ? gl.fill.map(P).flat() : null;
-  for (const line of gl.lines || [gl.fill.concat([gl.fill[0]])]) {
-    const pts = line.map(P);
+/** A mark of the print: segments (flat [ax, ay, bx, by, ...], `half` mm to each side), a filled triangle or a filled `rect`, and its box in film px. */
+function mark(g, gain, x0, y0, x1, y1, { segs = [], half = 0, tri = null, rect = null }) {
+  const { u, ML, MS } = g, r = half + 5 * PRINT.glow;
+  return { segs, half, tri, rect, gain, box: [ML + (x0 - r) * u, MS + (y0 - r) * u, ML + (x1 + r) * u, MS + (y1 + r) * u] };
+}
+/** One glyph `h` mm high, its left end at `x0` and its middle at `ym`. */
+function placeGlyph(g, gl, x0, ym, h, gain) {
+  const top = ym - h / 2, segs = [];
+  for (const line of gl.lines) {
+    const pts = line.map(([x, y]) => [x0 + x * h, top + y * h]);
     for (let i = 1; i < pts.length; i++) segs.push(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
   }
-  const reach = PRINT.stroke * h + 5 * PRINT.glow;
-  return { segs, tri, gain,
-    box: [ML + (x0 - reach) * u, MS + (top - reach) * u, ML + (x0 + gl.w * h + reach) * u, MS + (top + h + reach) * u] };
+  return mark(g, gain, x0, top, x0 + gl.w * h, top + h, { segs, half: PRINT.stroke * h / 2 });
+}
+const textWidth = (text, h) => ([...text].reduce((w, ch) => w + GLYPHS[ch].w + TRACKING, 0) - TRACKING) * h;
+
+/** The bars of a DX edge code, [first module, modules] of the clock and of the data: the data 101010, the stock's number (7 + 4 bits), the frame's (6)
+ * and its half (1), a 0, the parity, 0101. The stock's is made up from its name: we have no list of the true ones (unverified). */
+function dxCode(name, no, half) {
+  let id = 0;
+  for (const ch of name) id = (id * 31 + ch.charCodeAt(0)) % 2047;
+  const bits = (v, n) => v.toString(2).padStart(n, '0').slice(-n), body = `${bits(id >> 4, 7)}0${bits(id, 4)}${bits(no, 6)}${half}0`, runs = (t) => [...t.matchAll(/1+/g)].map((m) => [m.index, m[0].length]);
+  const data = `101010${body}${[...body].filter((b) => b === '1').length % 2}0101`;
+  return { clock: runs(`11111${'01'.repeat(11)}0111`), data: runs(data) };
 }
 
-/** The edge print's glyphs: each rail's text on its line `lines[rail]` (mm across, from the picture's top), PRINT_ITEMS
- * repeated every FRAME_PITCH (the frame number +1 each; none before 0) from `from` to `to` mm along the picture's start. */
-function edgePrint(R, g, lines, from, to, { no, name }) {
-  const { u, ML, MS } = g, glyphs = [];
-  const items = [];
+/** The edge print's marks, PRINT_TEXT and the rest repeated every FRAME_PITCH (the frame's number +1 each; none before 0) wherever they show from `from`
+ * to `to` mm along the picture's start. `edges`: the film's two edges, mm across from the picture's top. */
+function edgePrint(R, g, edges, from, to, { no, name }) {
+  const marks = [], y = (rail, inset) => edges[rail] + (rail ? -inset : inset), shows = (a, b) => b > from && a < to;
   for (let k = Math.floor((from - FRAME_PITCH) / FRAME_PITCH); k * FRAME_PITCH < to; k++) {
-    for (const [rail, x, label] of PRINT_ITEMS) {
-      const at = k * FRAME_PITCH + x;
-      if (at >= from && at < to && no + k >= 0) items.push([rail, at, label.replace('#', no + k).replace('+', no + k + 1).replace('@', name)]);
+    const x0 = k * FRAME_PITCH, n = no + k;
+    if (n < 0) continue;
+    const even = () => 0.85 + 0.15 * R();   // the printing head's flicker: each word's strength, then each glyph's
+    for (const { rail, at, end, text, inset, h } of PRINT_TEXT) {
+      const label = text.replace('#', n).replace('@', name), w = textWidth(label, h), gain = even();
+      let xm = x0 + at - (end ? w : 0);
+      if (!shows(xm, xm + w)) continue;
+      for (const ch of label) {
+        // each glyph a touch off the line too
+        marks.push(placeGlyph(g, GLYPHS[ch], xm, y(rail, inset) + (R() - 0.5) * 0.03, h, gain * (0.92 + 0.08 * R())));
+        xm += (GLYPHS[ch].w + TRACKING) * h;
+      }
+    }
+    const A = PRINT_ARROW, a = x0 + A.from, b = x0 + A.to, ya = y(A.rail, A.inset);
+    if (shows(a, b)) {
+      const gain = even(), neck = b - A.head;
+      marks.push(mark(g, gain, a, ya, neck, ya, { segs: [a, ya, neck, ya], half: A.line / 2 }), mark(g, gain, neck, ya - A.half, b, ya + A.half, { tri: [neck, ya - A.half, b, ya, neck, ya + A.half], segs: [neck, ya - A.half, b, ya, b, ya, neck, ya + A.half, neck, ya + A.half, neck, ya - A.half] }));
+    }
+    const C = PRINT_CODE;
+    for (const half of [0, 1]) {
+      const c0 = x0 + C.at[half], code = dxCode(name, n, half), gain = C.gain * even();
+      for (const track of ['clock', 'data']) for (const [i, len] of code[track]) {
+        const bx = c0 + i * C.module, bw = len * C.module, ys = C[track].map((m) => y(C.rail, m)).sort((p, q) => p - q);
+        if (shows(bx, bx + bw)) marks.push(mark(g, gain * (0.95 + 0.05 * R()), bx, ys[0], bx + bw, ys[1], { rect: [bx, ys[0], bx + bw, ys[1]] }));
+      }
     }
   }
-  for (const [rail, x, label] of items) {
-    const ym = lines[rail], gain = 0.85 + 0.15 * R();
-    let xm = x;
-    for (const ch of label) {
-      const gl = GLYPHS[ch];
-      // each glyph a touch off the line and of its own strength: the printing head's flicker
-      glyphs.push(placeGlyph(gl, xm, ym + (R() - 0.5) * 0.03, u, ML, MS, gain * (0.92 + 0.08 * R())));
-      xm += (gl.w + TRACKING) * PRINT.height;
-    }
-  }
-  return glyphs;
+  return marks;
 }
 
-/** The print's strength (0..1) at film mm (xm, ym) inside the glyph `G`'s box. */
+/** The print's strength (0..1) at film mm (xm, ym) inside the mark `G`'s box. */
 function glyphInk(G, xm, ym) {
   let d = Infinity;
   const s = G.segs;
   for (let i = 0; i < s.length; i += 4) d = Math.min(d, segDist(xm, ym, s[i], s[i + 1], s[i + 2], s[i + 3]));
-  const half = PRINT.stroke * PRINT.height / 2;
-  if (G.tri && inTriangle(G.tri, xm, ym)) d = -d;
-  else if (!G.tri) d -= half;
+  if (G.rect) { const [x0, y0, x1, y1] = G.rect; d = Math.max(x0 - xm, xm - x1, y0 - ym, ym - y1); }
+  else if (G.tri && inTriangle(G.tri, xm, ym)) d = -d;
+  else d -= G.half;
   const core = smooth(0.5 - d / PRINT.ramp), glow = PRINT.halo * Math.exp(-Math.max(0, d) / PRINT.glow);
   return Math.min(1, core + glow) * G.gain;
 }
@@ -464,16 +493,14 @@ function strip(R, g, o) {
   // the carrier's mask past the strip's ends: straight, a little skewed (±0.04 mm across the film)
   const skew0 = (R() - 0.5) * 0.08, skew1 = (R() - 0.5) * 0.08;
   const filmRamp = rampPx(FILM_EDGE_RAMP, u), maskRamp = rampPx(MASK_RAMP, u);
-  // the print: centred between the holes' inner edge and the picture; this frame's
-  const band = RAIL - PERF_EDGE - PERF.across / 2;
-  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], 0, L / u, o), FW);
+  const byCol = printColumns(edgePrint(R, g, [-RAIL, S / u + RAIL], -GAP, L / u + GAP, o), FW);
   // boxes where the film certainly covers (fin) or certainly does not (fout): most pixels skip the edges' maths
   const wob = (0.005 + Math.max(Math.abs(skew0), Math.abs(skew1))) * u + Math.max(filmRamp, maskRamp) + 1;
   const ex = GAP * u, ey = RAIL * u;
   return { top, bot, skew0, skew1, filmRamp, maskRamp, holes: punch(R, u, [-RAIL + PERF_EDGE, S / u + RAIL - PERF_EDGE], L / u, GAP), byCol, Lm: L / u, Sm: S / u,
     fin: [ML - ex + wob, MS - ey + wob, ML + L + ex - wob, MS + S + ey - wob],
     fout: [ML - ex - wob, MS - ey - wob, ML + L + ex + wob, MS + S + ey + wob],
-    // the print lies between the holes and the picture: rows from the holes' centres in
+    // the print lies between the film's edge and the holes: rows from their centres out
     printBand: [MS - (RAIL - PERF_EDGE) * u, MS + S + (RAIL - PERF_EDGE) * u] };
 }
 
@@ -554,12 +581,12 @@ function inkAt(F, x, y, xm, ym, cx, cy) {
 
 // ---------- over the picture (perforata) ----------
 
-/** perforata's geometry: the holes' rows, the print's lines (between the holes and the picture's usual edge, as on intera),
+/** perforata's geometry: the holes' rows, the print (between the film's edge and the holes, as on intera),
  * the leak's grid, the outer black's ramp. Film mm from the picture's corner: x along, y across (0..FILM_W). */
 function sprockets(R, g, o) {
-  const { u, L, S, FW } = g, Lm = L / u, Sm = S / u, band = RAIL - PERF_EDGE - PERF.across / 2;
+  const { u, L, S, FW } = g, Lm = L / u, Sm = S / u;
   const T = { Lm, Sm, edgeRamp: rampPx(FILM_EDGE_RAMP, u), seed: (R() * 4294967296) >>> 0,
-    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], 0, Lm, o), FW), holes: punch(R, u, [PERF_EDGE, Sm - PERF_EDGE], Lm) };
+    byCol: printColumns(edgePrint(R, g, [0, Sm], 0, Lm, o), FW), holes: punch(R, u, [PERF_EDGE, Sm - PERF_EDGE], Lm) };
   const nx = T.nx = Math.ceil(Lm / FOG_STEP) + 2, ny = Math.ceil(FOG_REACH / FOG_STEP) + 2;
   T.fog = [0, 1].map((i) => Float32Array.from({ length: nx * ny }, (_, k) => { const e = Math.floor(k / nx) * FOG_STEP; return leak(T, i, (k % nx) * FOG_STEP, i ? Sm - e : e, e); }));
   return T;
@@ -610,7 +637,7 @@ function shadePerforata(F, x, y, cx, cy, out, o) {
     const t = Math.min(1, fogAt(T, i, xm, edge) * (1 + FOG_GRAIN * grainAt(F.P, cx, cy)));
     if (t > 0) { fogInto(F.P, F.h, t); over(c, F.h, t); }
   }
-  if (edge < RAIL) { const t = inkAt(F, x, y, xm, ym, cx, cy); if (t) over(c, F.P.print, t); }
+  if (edge < PERF_EDGE) { const t = inkAt(F, x, y, xm, ym, cx, cy); if (t) over(c, F.P.print, t); }
   // the holes (the user's colour) and their cut edge, then past the film's edges and the frame's ends the scan's black (no film, no choice)
   const hole = edge < PERF_EDGE + PERF.across ? holeCover(T.holes, i, xm, ym, F.rim) : 0;
   if (hole > 0) { holeInto(F.P, F.hole, F.h, cx, cy); over(c, F.h, hole); }
@@ -642,7 +669,7 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
   rebateInto(P, c, x, y, cx, cy);
   if (y < F.MS || y > F.MS + F.S) {
     const band = F.strip.printBand;
-    if (y > band[0] && y < band[1]) {
+    if (y < band[0] || y > band[1]) {
       const t = inkAt(F, x, y, xm, ym, cx, cy);
       if (t) for (let k = 0; k < 3; k++) c[k] = 255 - (255 - c[k]) * (1 - t * P.print[k] / 255);   // screen: light added
     }

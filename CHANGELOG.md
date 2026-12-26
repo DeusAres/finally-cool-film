@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.10**: **Cornici Intera e Perforata: le scritte stanno fuori dai fori, come sulla pellicola vera.**
+  - Dal bordo verso la foto: scritte, fori, foto. Prima erano tra i fori e la foto. Posizioni prese da un negativo Portra 400 vero.
+  - Sotto ci sono anche il codice a barre, il numero piccolo del mezzo fotogramma e la freccia lunga. Il codice cambia con la pellicola e col numero, ma non è quello ufficiale della marca.
 - **v7.9**: **Cornice Intera: la pellicola è tagliata subito dopo la foto, niente più blocchi neri sopra e sotto.**
   - È il fotogramma ritagliato dal rullino, con i suoi 8 fori interi per lato. Prima la pellicola vuota si allungava per tenere le proporzioni della foto.
   - Per averla in 3:4, 4:5 o 1:1: Bordo > formato, oppure salva con Instagram. La foto resta intera e più grande di prima.

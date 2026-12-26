@@ -110,6 +110,12 @@ for (const le of [true, false]) for (const full of [true, false]) {
   let same = true; for (let y = 0; y < h; y += 170) { const n = Math.min(170, h - y), b = new Uint8ClampedArray(w * n * 4); drawFrame(b, 'perforata', 7, w, h, 0, y, w, n, o); for (let i = 0; i < b.length && same; i++) same = b[i] === a[y * w * 4 + i]; }
   ok(same, 'perforata in strips');
 }
+// intera, from the film's edge in: the edge print, the holes, a bare 0.7 mm, the picture (the user's Portra 400 negative)
+{
+  const w = 1440, h = 960, u = w / 36, { mx, my } = frameMargins('intera', w, h), W = w + 2 * mx, a = new Uint8ClampedArray(W * (h + 2 * my) * 4); drawFrame(a, 'intera', 5, w, h, 0, 0, W, h + 2 * my, { ...FRAME_OPTS, name: 'GOLD 200' });
+  const lit = (mm0, mm1, up) => { let n = 0; for (let d = Math.round(mm0 * u); d < mm1 * u; d++) { const y = up ? my - 5.5 * u + d : my + h + 5.5 * u - d; for (let x = mx; x < mx + w; x++) if (a[(Math.round(y) * W + x) * 4] > 110) n++; } return n; };
+  for (const up of [true, false]) ok(lit(0.2, 1.9, up) > 2000 && lit(4.95, 5.4, up) === 0, `intera's print ${up ? 'above' : 'below'}: ${lit(0.2, 1.9, up)} px outside the holes, ${lit(4.95, 5.4, up)} inside`);
+}
 // the mat's formats (mat.js): the whole at the ratio within a pixel a side, the asked width at least everywhere, no more than needed on one pair
 for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) for (const r of [1, 0.8, 0.75, 0.5625]) for (const f of [0, 0.01, 0.1]) {
   const { x, y } = matMargins(W, H, f, r), b = Math.round(Math.max(W, H) * f), w = W + 2 * x, h = H + 2 * y;
