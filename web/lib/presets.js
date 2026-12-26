@@ -8,6 +8,11 @@ import { TONE_STEPS } from './look.js';
 
 const KEY = 'fcf_presets';
 
+// Controls removed since a look was saved (5.2: v3's Contrasto, Alte luci, Bianchi, Nero, always 0 in v4; 7.9: intera's print along the strip):
+// dropped from a preset and from a photo's kept state / base / patch, or it would never match today's snapshot, which lacks them.
+const REMOVED_IDS = ['contrast', 'highlight', 'whites', 'black', 'framePrint'];
+export const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[id]; return s; };
+
 // ver 2 (4.66): Tono luci / ombre in -5..+5 (look.js TONE_STEPS); a preset saved before holds -1..+1, the same level x 5.
 const VER = 2;
 const migrate = (p) => (p.ver >= VER ? p : { ...p, ver: VER,
@@ -17,7 +22,7 @@ const migrate = (p) => (p.ver >= VER ? p : { ...p, ver: VER,
 export function loadPresets() {
   try {
     const a = JSON.parse(store.get(KEY) || '[]');
-    return Array.isArray(a) ? a.filter((p) => p && typeof p.name === 'string' && p.v && typeof p.v === 'object').map(migrate) : [];
+    return Array.isArray(a) ? a.filter((p) => p && typeof p.name === 'string' && p.v && typeof p.v === 'object').map((p) => dropRemoved(migrate(p))) : [];
   } catch { return []; }
 }
 

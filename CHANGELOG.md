@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.9**: **Cornice Intera: la pellicola è tagliata subito dopo la foto, niente più blocchi neri sopra e sotto.**
+  - È il fotogramma ritagliato dal rullino, con i suoi 8 fori interi per lato. Prima la pellicola vuota si allungava per tenere le proporzioni della foto.
+  - Per averla in 3:4, 4:5 o 1:1: Bordo > formato, oppure salva con Instagram. La foto resta intera e più grande di prima.
+  - Tolto «Tutte le scritte»: serviva solo sulla pellicola vuota.
 - **v7.8**: **Cornice Perforata: fori e aloni come sulla pellicola vera, non più puliti e tutti uguali.**
   - Aloni: la luce esce dai fori, più da uno che dall'altro, entra nella foto a lingue, va dal rosso all'arancio chiaro dove è forte, ed è diversa sopra e sotto. Prima era una sfumatura dritta, uguale sui due lati.
   - Fori (anche in Intera): ognuno un filo diverso per posto, forma e angoli, qualcuno consumato, col bordo tagliato che prende luce. Ogni foto ha i suoi, e il file salvato ha quelli che vedi.

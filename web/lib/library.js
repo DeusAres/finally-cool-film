@@ -22,7 +22,7 @@ import { DESK, store, isTyping, sleep, uniqueName } from './util.js';
 import { PENCIL } from './skin.js';
 import { APP, pickFolder, folders, listFolder, fileOf } from './android.js';
 import { readRating } from './exif.js';
-import { loadPresets } from './presets.js';
+import { dropRemoved, loadPresets } from './presets.js';
 import { toJpeg } from './thumbjpeg.js';
 import { isRaw } from './raw.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
@@ -52,10 +52,6 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A partial snapshot `p` laid over `s` (the sliders merged, the rest replaced): a preset, a paste, two patches in a row. */
 const over = (s, p) => ({ ...s, ...p, v: { ...s.v, ...p.v } });
-// Sliders removed since a record was written (5.2: v3's Contrasto, Alte luci, Bianchi, Nero, always 0 in v4): dropped from a
-// kept state / base / patch, so a photo is not shown as edited because its old snapshot has keys today's snapshot lacks.
-const REMOVED_IDS = ['contrast', 'highlight', 'whites', 'black'];
-const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[id]; return s; };
 
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the

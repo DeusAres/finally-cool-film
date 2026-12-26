@@ -42,7 +42,7 @@ const GROUPS = [
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 // A slider with no tool of its own, set by a button of the tool it belongs to (sliderPane): alone it does nothing. id of the tool: its id
 const PART = { vignette: 'falloff' };
-export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'framePrint', 'frameNo'];
+export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'frameNo'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
   .filter((id) => id !== 'scan' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
@@ -761,22 +761,18 @@ export function initUI2(api) {
     const fc = $('frameChips');
     fc.className = 'u2seg';
     fc.innerHTML = FRAME_STYLES.map((st, i) => `<button role="radio" data-f="${i}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
-    // the holes' colour (intera, perforata) and intera's print (this frame's only, or on along the strip): one row under the styles
-    const hc = $('holeColor'), pr = $('framePrint'), all = $('printAll'), no = $('frameNo'), foRow = $('frameOptsRow');
+    // the holes' colour (intera, perforata) and the frame's number: one row under the styles
+    const hc = $('holeColor'), no = $('frameNo'), foRow = $('frameOptsRow');
     hc.value = store.get('fcf_holeColor') || HOLE_SWATCHES[0];
-    pr.value = store.get('fcf_framePrint') ?? pr.value;
     no.innerHTML = Array.from({ length: 37 }, (_, i) => `<option>${i}</option>`).join('');   // a 36-exposure roll's, 0 to 36
     no.value = store.get('fcf_frameNo') ?? FRAME_OPTS.no;
     no.addEventListener('input', () => { store.set('fcf_frameNo', no.value); syncF(); });
     const syncHoleSw = swatchRow($('holeSwatches'), hc, HOLE_SWATCHES);
-    all.onclick = () => { pr.value = pr.value === '1' ? '0' : '1'; haptic(); pr.dispatchEvent(new Event('input')); };
     hc.addEventListener('input', () => { store.set('fcf_holeColor', hc.value); syncF(); });
-    pr.addEventListener('input', () => { store.set('fcf_framePrint', pr.value); syncF(); });
     const syncF = () => {
       fc.querySelectorAll('[data-f]').forEach((x) => { const on = +x.dataset.f === +fr.value; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
       const st = FRAME_STYLES[+fr.value];
       foRow.hidden = st !== 'intera' && st !== 'perforata';
-      all.hidden = st !== 'intera'; all.setAttribute('aria-pressed', String(pr.value === '1'));
       syncHoleSw(); no.classList.toggle('on', +no.value !== FRAME_OPTS.no);
       const width = { nero: np, limato: fp }[st], home = st === 'nero' ? NERO_DEFAULT : FILED_DEFAULT;
       fpRow.hidden = !width; $('neroRuler').hidden = width !== np; $('filedRuler').hidden = width !== fp;
@@ -1285,8 +1281,8 @@ body.u2desk .u2pre { padding-top: 12px; }
 .u2sws button.on { outline: 2px solid var(--accent); outline-offset: -6px; }
 .u2pick { background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); } .u2pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
 .u2hex { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); }
-/* Cornice: the styles, and under them what the chosen one has: limato's width (value and dial) or the holes' colour and intera's
-   print. On the phone the strip's chip is its title: that row's height goes to the two rows of buttons */
+/* Cornice: the styles, and under them what the chosen one has: limato's width (value and dial) or the holes' colour and the
+   frame's number. On the phone the strip's chip is its title: that row's height goes to the two rows of buttons */
 .u2tr .cornice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; row-gap: 6px; } .cornice :is(#frameChips, #frameOptsRow) { grid-column: 1 / -1; }
 .cornice #frameChips button { flex: 1 1 auto; padding: 0 5px; } .cornice:has(#filedRow[hidden]) #frameOut { display: none; } .cornice #frameOut { font-size: 13px; line-height: 1.2; }
 :not(.u2list) > .u2tr .cornice :is(.tilthead, #filedRow) { order: 1; } :not(.u2list) > .u2tr .cornice .tilthead label { display: none; } :not(.u2list) > .u2tr .cornice #frameOut { width: 72px; }
@@ -1295,10 +1291,9 @@ body.u2desk .u2pre { padding-top: 12px; }
 .matrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; } .bordo .u2hex { margin-left: auto; margin-right: 12px; }
 .u2menu { -webkit-appearance: none; appearance: none; padding-right: 22px !important; background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 13px) 50% / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, var(--muted) 50%) calc(100% - 8px) 50% / 5px 5px no-repeat, #0f0e0d padding-box !important; }   /* a menu: its arrow */
  .u2menu.on { color: var(--accent); }
-#frameNo { flex: none; padding: 0 19px 0 6px !important; } .u2tr #printAll { padding: 0 5px; }
-.u2list .frameopts:not([hidden]) { flex-wrap: wrap; justify-content: flex-start; } .u2list #holeSwatches { flex-basis: 100%; } .u2list :is(#frameNo, #printAll) { padding-left: 12px !important; } .u2list #printAll { padding-right: 12px; }   /* the column is narrower than a phone */
-#printAll, .u2tr .u2menu { flex: 0 1 auto; min-width: 0; height: 44px; border: solid transparent; border-width: 3px 0; border-radius: 12px; background: #0f0e0d padding-box; color: var(--muted); padding: 0 10px; font: 500 13px/1.1 -apple-system, system-ui, sans-serif; }
-#printAll[aria-pressed="true"] { background-color: #40372d; color: #fff; }
+#frameNo { flex: none; padding: 0 19px 0 6px !important; }
+.u2list .frameopts:not([hidden]) { flex-wrap: wrap; justify-content: flex-start; } .u2list #holeSwatches { flex-basis: 100%; } .u2list #frameNo { padding-left: 12px !important; }   /* the column is narrower than a phone */
+.u2tr .u2menu { flex: 0 1 auto; min-width: 0; height: 44px; border: solid transparent; border-width: 3px 0; border-radius: 12px; background: #0f0e0d padding-box; color: var(--muted); padding: 0 10px; font: 500 13px/1.1 -apple-system, system-ui, sans-serif; }
 .u2nav { display: flex; border-top: 1px solid #ffffff14; padding: 2px 6px max(4px, calc(env(safe-area-inset-bottom) - 16px)); }
 body.ui2 #status { display: none; }   /* its messages: pill.js; its numbers: the menu's Log */
 /* the crop box's handles over the histogram (4.86: it hid the top handles), Adatta still above */

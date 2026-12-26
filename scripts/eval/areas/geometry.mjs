@@ -79,9 +79,9 @@ for (const A of [0.75, 1, 4 / 3, 2.2]) {
 for (const [W, H] of FRAMES) for (const s of FRAME_STYLES) {
   const m = frameMargins(s, W, H);
   ok(Number.isInteger(m.mx) && Number.isInteger(m.my) && m.mx >= 0 && m.my >= 0 && (s !== 'none' || (m.mx === 0 && m.my === 0)), `frameMargins ${s} ${W}x${H} ${JSON.stringify(m)}`);
-  // perforata is laid over the picture; intera's canvas keeps the picture's ratio (within a px)
+  // perforata is laid over the picture; intera is the frame cut from its roll: 40 x (24 + 11) mm of film for a 36 mm picture and 1.2 mm around
   if (s === 'perforata') ok(m.mx === 0 && m.my === 0, `frameMargins perforata ${W}x${H} over the picture ${JSON.stringify(m)}`);
-  if (s === 'intera') ok(Math.abs((W + 2 * m.mx) * H / W - (H + 2 * m.my)) <= 1, `frameMargins intera ${W}x${H} keeps the ratio ${JSON.stringify(m)}`);
+  if (s === 'intera') { const u = Math.max(W, H) / 36, [a, b] = W >= H ? [m.mx, m.my] : [m.my, m.mx]; ok(Math.abs(a - 3.2 * u) <= 1 && Math.abs(b - 6.7 * u) <= 1, `frameMargins intera ${W}x${H} cut past the picture ${JSON.stringify(m)}`); }
 }
 // how a JPEG was shot (exif.js readShot), either byte order; null when a value is missing
 for (const le of [true, false]) for (const full of [true, false]) {
@@ -94,7 +94,7 @@ for (const le of [true, false]) for (const full of [true, false]) {
 }
 // the edge print (filmframe.js): every stock's name can be written, from frame 0 to 36, and changes the film around the picture
 {
-  const draw = (o) => { const w = 300, h = 200, { mx, my } = frameMargins('intera', w, h), W = w + 2 * mx, H = h + 2 * my, a = new Uint8ClampedArray(W * H * 4); drawFrame(a, 'intera', 5, w, h, 0, 0, W, H, { ...FRAME_OPTS, repeat: true, ...o }); return a.reduce((s, v) => s + v, 0); };
+  const draw = (o) => { const w = 300, h = 200, { mx, my } = frameMargins('intera', w, h), W = w + 2 * mx, H = h + 2 * my, a = new Uint8ClampedArray(W * H * 4); drawFrame(a, 'intera', 5, w, h, 0, 0, W, H, { ...FRAME_OPTS, ...o }); return a.reduce((s, v) => s + v, 0); };
   const bare = draw({});
   for (const f of FILMS) for (const no of [0, 36]) { let s = 0; try { s = draw({ name: f.short.toUpperCase(), no }); } catch (e) { s = String(e); } ok(s > bare, `edge print ${f.short} ${no}: ${s}`); }
 }

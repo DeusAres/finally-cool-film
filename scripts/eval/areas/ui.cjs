@@ -23,7 +23,7 @@ const shortReach = (reach) => [...document.querySelectorAll('header button, #u2 
   return [[-d, 0], [d, 0], [0, -d], [0, d]].some(([dx, dy]) => { const h = document.elementFromPoint(x + dx, y + dy); return !h || !e.contains(h); });
 }).map((e) => `${e.id || e.getAttribute('aria-label') || e.textContent.trim()} ${Math.round(e.offsetWidth)}x${Math.round(e.offsetHeight)}`);
 /** Names and values wider than their box. */
-const cutText = () => [...document.querySelectorAll('#u2 .u2t span:not(.v), #u2 .u2seg button, #u2 .u2name, #u2 .u2val, #printAll')].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.trim());
+const cutText = () => [...document.querySelectorAll('#u2 .u2t span:not(.v), #u2 .u2seg button, #u2 .u2name, #u2 .u2val')].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.trim());
 const boxOf = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
 /** Every animation frame from now on: the film frame lies around the image on the canvas (window.__off: the sizes when it did not). */
 const watchFrame = async () => {
@@ -140,9 +140,8 @@ const watchFrame = async () => {
   const c1 = await u.box('#cropBox'); ok('1:1', Math.abs(c1.w - c1.h) < 2);
   await p.click('.u2t[data-t=frame]'); await p.click('#frameChips [data-f="3"]'); await u.quiet(); await above('Cornice intera');   // at once: before the cropped render lands
   let short = await p.evaluate(shortReach, REACH); ok('Cornice intera: finger reach', !short.length, short.join(', '));
-  const print = await p.evaluate(() => document.getElementById('framePrint').value); await p.click('#printAll'); ok('Tutte le scritte', await p.evaluate(() => document.getElementById('framePrint').value) !== print);
   const [off, seen] = await p.evaluate(() => [[...new Set(window.__off)], window.__seen]); ok('the frame lies around the image on the canvas', seen > 0 && !off.length, off.join('; ') || 'not seen');
-  await p.click('#u2undo'); await p.click('#u2undo'); await u.quiet();
+  await p.click('#u2undo'); await u.quiet();
   // presets and Azzera tutte, with their way back
   await u.group('presets'); await p.fill('.u2pname', 'Prova'); await p.click('.u2psave'); await p.waitForTimeout(50);
   const kept = await p.evaluate(() => localStorage.getItem('fcf_presets')); ok('a preset saved is the one worn', /Prova/.test(kept) && await p.locator('.u2pitem.on').count() === 1);

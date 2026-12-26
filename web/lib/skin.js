@@ -147,13 +147,13 @@ body.u2picking:not(.u2desk) #u2pill { top: calc(72px + env(safe-area-inset-top))
 .u2seg { background: var(--seg); border-radius: var(--r); padding: 3px; margin: 0; } .u2seg button { color: var(--fg); border-radius: 4px; font: 550 15px ${FONT}; } .u2seg button.on { background: var(--segon); color: var(--fg); }
 /* swatches: a 26 px dot in a finger's 44, ringed when chosen (E6) */
 .u2sws { margin-left: -8px; } .u2sws :is(button, .u2pick) { box-shadow: none; overflow: visible; } .u2sws :is(button, .u2pick)::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1px #6B7377; pointer-events: none; } .u2sws button.on { outline: none; } .u2sws button.on::after { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4.5px var(--fg); }
-.u2tr .u2menu, #printAll { background-color: var(--seg) !important; color: var(--fg); border-radius: var(--r); border-width: 0; font: 550 13px/1.15 ${FONT}; } .u2menu.on { color: var(--accent); } #printAll[aria-pressed="true"] { background-color: var(--pri) !important; color: var(--onpri); }
+.u2tr .u2menu { background-color: var(--seg) !important; color: var(--fg); border-radius: var(--r); border-width: 0; font: 550 13px/1.15 ${FONT}; } .u2menu.on { color: var(--accent); }
 .u2tr #cropLock[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); } .u2say { color: var(--muted); }
 /* the phone's Bordo (E7) and Cornice (E6): colour and format on the row under the scale, or under the styles */
 body.ui2:not(.u2desk) .u2tr[data-tr=border] :is(.tilthead, #borderRuler) { display: none; } .matrow, .u2tr .frameopts:not([hidden]) { height: 56px; }
 body.ui2:not(.u2desk) .u2tr .cornice { row-gap: 0; padding-top: 8px; } body.ui2:not(.u2desk) .cornice #frameChips button { font-size: 13.5px; padding: 0 4px; min-height: 44px; } body.ui2:not(.u2desk) .cornice #filedRow { padding-top: 6px; }
 .matfmt { position: relative; display: flex; align-items: center; height: 44px; padding-left: 8px; border-radius: var(--r); background: var(--seg); font: 550 13px ${FONT}; white-space: nowrap; } .u2tr .matfmt .u2menu { background-color: transparent !important; padding-left: 4px; }
-body.ui2:not(.u2desk) .u2tr #printAll { width: 62px; padding: 0 4px; white-space: normal; } body.ui2:not(.u2desk) .u2tr #holeSwatches { flex: none; }
+body.ui2:not(.u2desk) .u2tr #holeSwatches { flex: none; }
 
 /* --- sheets: the header is the title, one main action */
 .u2scrim { background: var(--veil); } .u2sheet { background: var(--bg); border: 0; border-radius: 14px 14px 0 0; color: var(--fg); } .u2hdl { background: var(--line); } .u2sheet h2 { font-size: 21px; font-weight: 650; letter-spacing: -.02em; } .u2x { color: var(--fg); }

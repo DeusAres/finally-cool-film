@@ -16,10 +16,8 @@
 //     bianco, tipo 0.25 %");
 //   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, the app's mat around (6.24:
 //     it had the carrier's own off-white, a second, dirtier white inside the mat's). The
-//     canvas keeps the picture's aspect (5.6, user: "rispetti l'aspect ratio della foto"): the rails add more across the
-//     film than the gaps along it, so the strip runs on past the inter-frame gap into its blank neighbours (unexposed film:
-//     rebate, holes going on) until it is as long as the aspect asks; the edge print this frame's only, or on along the whole
-//     strip, numbered on (the user's choice, FRAME_OPTS.repeat);
+//     strip is cut in the gaps, just past the picture, as a frame cut from its roll (7.9, user: "un bel ritaglio sensato"; from 5.6 it ran on
+//     into blank film until the canvas had the picture's aspect: two black blocks. A format for the whole is the Bordo's, mat.js);
 //   - perforata (5.6): the picture spread over the whole width of the film, as a sprocket-hole camera or a scan of the
 //     whole strip exposed to its edges (user's reference: an Instagram post of such a frame): the holes, the edge print and
 //     the light fogging the film's edges drawn OVER the picture, nothing added around it (the aspect stays).
@@ -86,7 +84,7 @@ const FILED_RAMP = 2.5 * PX12;         // mm: the carrier sits above the film, a
 
 // intera: 135 film (ISO 1007), mm.
 const RAIL = 5.5;                      // film edge to picture: (35 - 24) / 2
-const GAP = 2.0;                       // rebate past each end of the picture: the inter-frame gap (38 mm pitch - 36)
+const GAP = 2.0;                       // rebate past each end of the picture, up to the cut: the inter-frame gap (38 mm pitch - 36), so its holes are whole ones
 const CARRIER_MM = 1.2;                // the mat's colour beyond the film's edges and the strip's ends (brief)
 const PERF = { along: 1.98, across: 2.79, pitch: 4.75 };   // KS perforation and pitch (its corners: PERF_ROUND)
 const PERF_EDGE = 2.2;                 // hole centre from the film edge: within the 2.0-2.4 mm of real 35 mm; leaves a 1.9 mm band for the edge print
@@ -183,18 +181,10 @@ function layout(style, W, H, width = style === 'nero' ? NERO_DEFAULT : FILED_DEF
   const reach = Math.ceil((filedBand(width) + FILED_ROUGH) * L + rampPx(FILED_RAMP, u) / 2);   // limato: the band's furthest, its soft edge whole
   const m = style === 'nero' ? [width * L, width * L]
     : style === 'limato' ? [reach, reach]
-    : style === 'intera' ? interaMargins(L, S, u) : [0, 0];
+    : style === 'intera' ? [(GAP + CARRIER_MM) * u, (RAIL + CARRIER_MM) * u] : [0, 0];
   const ML = Math.round(m[0]), MS = Math.round(m[1]);
-  // intera: the film beyond each end of the picture, mm (the carrier's white past it)
-  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: filedBand(width) * L, ends: ML / u - CARRIER_MM };
+  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: filedBand(width) * L };
 }
-/** intera's margins [along, across] (px): across, the rail and the carrier; along, at least the gap and the carrier, and as
- * much more film as makes the canvas L : S (the picture's aspect). */
-function interaMargins(L, S, u) {
-  const MS = Math.round((RAIL + CARRIER_MM) * u);
-  return [Math.max((GAP + CARRIER_MM) * u, ((S + 2 * MS) * L / S - L) / 2), MS];
-}
-
 /** Integer px added on each side of a W x H picture: left = right = mx, top = bottom = my. */
 export function frameMargins(style, W, H, width) {
   const g = layout(style, W, H, width);
@@ -474,13 +464,13 @@ function strip(R, g, o) {
   // the carrier's mask past the strip's ends: straight, a little skewed (±0.04 mm across the film)
   const skew0 = (R() - 0.5) * 0.08, skew1 = (R() - 0.5) * 0.08;
   const filmRamp = rampPx(FILM_EDGE_RAMP, u), maskRamp = rampPx(MASK_RAMP, u);
-  // the print: centred between the holes' inner edge and the picture; this frame's only, or on along the whole strip (`repeat`)
+  // the print: centred between the holes' inner edge and the picture; this frame's
   const band = RAIL - PERF_EDGE - PERF.across / 2;
-  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], o.repeat ? -g.ends : 0, L / u + (o.repeat ? g.ends : 0), o), FW);
+  const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], 0, L / u, o), FW);
   // boxes where the film certainly covers (fin) or certainly does not (fout): most pixels skip the edges' maths
   const wob = (0.005 + Math.max(Math.abs(skew0), Math.abs(skew1))) * u + Math.max(filmRamp, maskRamp) + 1;
-  const ex = g.ends * u, ey = RAIL * u;
-  return { top, bot, skew0, skew1, filmRamp, maskRamp, holes: punch(R, u, [-RAIL + PERF_EDGE, S / u + RAIL - PERF_EDGE], L / u, g.ends), byCol, Lm: L / u, Sm: S / u, ends: g.ends,
+  const ex = GAP * u, ey = RAIL * u;
+  return { top, bot, skew0, skew1, filmRamp, maskRamp, holes: punch(R, u, [-RAIL + PERF_EDGE, S / u + RAIL - PERF_EDGE], L / u, GAP), byCol, Lm: L / u, Sm: S / u,
     fin: [ML - ex + wob, MS - ey + wob, ML + L + ex - wob, MS + S + ey - wob],
     fout: [ML - ex - wob, MS - ey - wob, ML + L + ex + wob, MS + S + ey + wob],
     // the print lies between the holes and the picture: rows from the holes' centres in
@@ -502,7 +492,7 @@ function filmCover(F, x, y, xm, ym) {
   const ix = x <= 0 ? 0 : x >= F.FW - 1 ? F.FW - 1 : x | 0, u = F.u;
   const side = Math.max(F.MS - RAIL * u + T.top[ix] - y, y - (F.MS + F.S + RAIL * u - T.bot[ix]));
   const t = (ym - T.Sm / 2) / T.Sm;
-  const end = Math.max(-T.ends + T.skew0 * t - xm, xm - (T.Lm + T.ends + T.skew1 * t)) * u;
+  const end = Math.max(-GAP + T.skew0 * t - xm, xm - (T.Lm + GAP + T.skew1 * t)) * u;
   return inside(side, T.filmRamp) * inside(end, T.maskRamp);
 }
 
@@ -666,20 +656,20 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
 const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perforata: shadePerforata };
 
 /** Everything a style draws from (style, seed, W, H, the options). The same fields for every style, so every scene has one shape. */
-function buildScene(style, seed, W, H, { width, hole, repeat, mono, no, name }) {
+function buildScene(style, seed, W, H, { width, hole, mono, no, name }) {
   const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g);
   const opening = style === 'limato' ? filedOpening(R, g) : null;
   const P = palette(R() * 4294967296, g, mono);
-  const T = style === 'intera' ? strip(R, g, { repeat, no, name }) : style === 'perforata' ? sprockets(R, g, { no, name }) : null;
+  const T = style === 'intera' ? strip(R, g, { no, name }) : style === 'perforata' ? sprockets(R, g, { no, name }) : null;
   // perforata: the picture is untouched between the rails' fog and the ends' black
   const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, FOG_REACH * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - FOG_REACH * g.u - 1] : G.safe;
   return { ...g, gate: G, safe, filed: opening, strip: T, P, hole, c: new Float64Array(4), h: new Float64Array(3), rim: new Float64Array(1) };
 }
 
 /** The frame's options (the user's, Cornice): Spessore of nero and limato (fraction of the long side; undefined: the style's default), the
- * holes' colour (sRGB 0-255), intera's print on along the whole strip or this frame's only. And the film's: mono, a silver one. */
-export const FRAME_OPTS = { width: undefined, hole: HOLE, repeat: false, mono: false, no: 12, name: '' };
-export const frameOptsKey = (o) => `${o.width}|${+o.mono}|${o.hole.join(',')}|${+o.repeat}|${o.no}|${o.name}`;
+ * holes' colour (sRGB 0-255), the frame's number. And the film's: mono, a silver one. */
+export const FRAME_OPTS = { width: undefined, hole: HOLE, mono: false, no: 12, name: '' };
+export const frameOptsKey = (o) => `${o.width}|${+o.mono}|${o.hole.join(',')}|${o.no}|${o.name}`;
 
 let cached = null;                     // the last scene: an export draws the same frame strip after strip
 function scene(style, seed, W, H, opts) {
