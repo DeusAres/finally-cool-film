@@ -8,7 +8,8 @@
 import { num, signed } from './util.js';
 import { reduced } from './motion.js';
 
-const PX_PER_DEG = 10, BIG = 5, SNAP = 0.5;
+const PX_PER_DEG = 20,   // (Raddrizza: 10 until 7.3; a photo is straightened by a degree or two, and 30 px of finger were 2.6)
+   BIG = 5, SNAP = 0.5;
 const COAST_MS = 130;      // let go moving, the speed falls by e in this long: a flick goes on for about a third of a second (a choice)
 const COAST_FROM = 0.15;   // px per ms: slower than this it stays where the finger left it (a choice)
 const SETTLE_MS = 45;      // and it comes to rest on the value, or turns to one set from outside, this fast (a time constant, a choice)
@@ -28,9 +29,9 @@ addEventListener('fcf-tone', () => document.querySelectorAll('.dial').forEach((e
  * written, if anywhere; `onDrag(active)`: moved by hand, until it is at rest.
  * Units (defaults: Raddrizza's degrees): `fmt(v)` the output, `tickLabel(d)` a big tick's number, `tick` the small ticks' spacing,
  * `big` the big (numbered) ticks' spacing, `px` px per unit, `snap` the drag's snap distance to `home` (default 0), `origin` a value with a
- * numbered tick, `step` if not the input's. `onReset`: what a double tap does. */
+ * numbered tick, `step` if not the input's. `onReset`: what a double tap does; `coasts`: let go moving, it runs on. */
 export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tickLabel = num, tick = 1, big = BIG, px = PX_PER_DEG, snap: snapTo = SNAP, home = 0, origin = 0,
-  step = +input.step || 0.1, onReset = null, canvas = document.createElement('canvas') } = {}) {
+  step = +input.step || 0.1, onReset = null, coasts = true, canvas = document.createElement('canvas') } = {}) {
   const min = +input.min, max = +input.max, g = canvas.getContext('2d');
   el.classList.add('dial'); el.prepend(canvas);
   if (!el.querySelector('.needle')) el.append(Object.assign(document.createElement('span'), { className: 'needle' }));
@@ -146,7 +147,7 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
     const tap = !drag.moved && e.type === 'pointerup' && e.timeStamp - drag.t < 300;
     const moved = drag.moved, still = e.type !== 'pointerup' || e.timeStamp - drag.at > 60;   // it had stopped before it lifted
     drag = null;
-    if (moved && !still && !reduced() && Math.abs(speed) > COAST_FROM) coast(speed); else if (moved) { hold(false); settle(); }
+    if (coasts && moved && !still && !reduced() && Math.abs(speed) > COAST_FROM) coast(speed); else if (moved) { hold(false); settle(); }
     if (!tap) { lastTap = 0; return; }
     if (lastTap && e.timeStamp - lastTap < 400) { lastTap = 0; if (onReset) onReset(); else { set(home); settle(); } } else lastTap = e.timeStamp;
   };
@@ -176,5 +177,5 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
 
   new ResizeObserver(draw).observe(el);
   show();
-  return { set, sync, get: () => value };
+  return { set, sync, rest: settle, get: () => value };
 }

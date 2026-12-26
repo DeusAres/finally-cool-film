@@ -1117,7 +1117,9 @@ $('rotR').addEventListener('click', () => turn(1));
 // Tape-measure dial (lib/ruler.js) over the hidden #tilt range input: the angle goes into the input pass (lib/tilt.js) of the
 // preview and the export. It is relative to the displayed frame, so it stays across the quarter turns (rotations about the same
 // centre commute); a new photo and Azzera impostazioni set it to 0. While it is dragged, a ninths grid lies over the frame.
-const tiltDial = tiltRuler($('tiltRuler'), $('tilt'), $('tiltOut'));   // the grid: cropUI.guide, all the time Trasforma is open
+const tiltDial = tiltRuler($('tiltRuler'), $('tilt'), $('tiltOut'), { coasts: false });   // it stays where the finger leaves it: a precise one (user, 2026-12-26)
+for (const [id, d] of [['tiltLess', -1], ['tiltMore', 1]]) $(id).onclick = () => { tiltDial.set(+$('tilt').value + d * +$('tilt').step); tiltDial.rest(); };
+   // the grid: cropUI.guide, all the time Trasforma is open
 $('tilt').addEventListener('input', () => { sliderInput('tilt'); if (photo) render(); });   // a dial drag: the reduced preview too
 $('tiltLabel').addEventListener('dblclick', () => tiltDial.set(0));
 /** Back to no tilt and the whole frame without a render (new photo: its own first render follows). */

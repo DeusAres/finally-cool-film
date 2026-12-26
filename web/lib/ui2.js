@@ -54,7 +54,7 @@ export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(s.scanner ? { 
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Short names for the strip (the full label, from the row, is the big slider's title).
 const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
-const SHORT = { stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Luce', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
+const SHORT = { stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temperat.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
   ca: 'Aberraz.', vignette: 'Vignett.', dust: 'Polvere' };
@@ -72,6 +72,8 @@ const I = {
   ev: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
   dens: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor"/>',
   temp: '<path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/>',
+  cold: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/><path d="M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>',
+  warm: '<path d="M12 3c.6 3.4 5.5 5.6 5.5 10.6A5.5 5.5 0 0 1 12 21a5.5 5.5 0 0 1-5.5-6.3c.2-1.9 1.2-3 2-3.9.4 1.3 1 2 1.9 2.3C10 9.6 10.3 5.800 12 3z"/>',
   tint: '<circle cx="9" cy="10" r="5"/><circle cx="15" cy="10" r="5"/><circle cx="12" cy="15" r="5"/>',
   drop: '<path d="M12 3.2c3.6 4.2 6 7.2 6 10.3a6 6 0 0 1-12 0c0-3.1 2.4-6.1 6-10.3z"/>',
   grain: '<circle cx="7" cy="8" r="1.2"/><circle cx="13" cy="6" r="1"/><circle cx="17" cy="11" r="1.3"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="17" r="1.1"/><circle cx="6" cy="18" r=".9"/>',
@@ -113,6 +115,8 @@ const I = {
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
   ig: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/>',
 };
+/** One step back or on of slider `id`: its sign and its words. Temperatura's are cold and warm: warmer light is fewer kelvin, and a + that took them away read as wrong. */
+export const stepSays = (id, d) => (id === 'temp' ? (d < 0 ? ['cold', 'più fredda'] : ['warm', 'più calda']) : d < 0 ? ['minus', 'un passo indietro'] : ['save', 'un passo avanti']);
 const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
   labGrad: 'curve', labHi: 'hi', labLo: 'lo', labSat: 'sat', labBright: 'ev', htLo: 'lo', htHi: 'hi', hypersharp: 'sharp',
   halation: 'glow', texture: 'weave', clarity: 'gem', sharp: 'sharp', ca: 'fringe', vignette: 'corners', dust: 'dust' };
@@ -122,7 +126,7 @@ const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
 export const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
-// (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (the tilt dial's 10 px per tick);
+// (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (10 px per tick);
 // swatches; the app reads #borderPct / #borderColor (app.js). The Cornice (filmframe.js) sits next to it: #frame.
 const FILED_TICK = 0.05, FILED_BIG = 0.25, FILED_PX = 300;
 const NERO_TICK = 0.25, NERO_BIG = 0.5, NERO_PX = 110;   // the Bordo nero's (6.24): 0.25-3 %
@@ -419,7 +423,7 @@ export function initUI2(api) {
       <div class="u2track">${DESK.matches ? '' : '<div class="u2dial" aria-hidden="true"></div>'}<span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${stepOf(el)}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
       <span class="u2val" role="button" tabindex="0" title="Regolazione fine">${valueOf(id)}</span>
       <div class="u2acts"><button class="u2ask" aria-label="Cosa fa ${name}">${svg('info')}<span aria-hidden="true">${name}</span></button>
-        <button class="u2step" data-step="-1" aria-label="${name}: un passo indietro">${svg('minus')}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: un passo avanti">${svg('save')}</button>
+        <button class="u2step" data-step="-1" aria-label="${name}: ${stepSays(id, -1)[1]}">${svg(stepSays(id, -1)[0])}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: ${stepSays(id, 1)[1]}">${svg(stepSays(id, 1)[0])}</button>
         <button class="u2reset" aria-label="Azzera ${name}" title="Azzera"${modified(id) ? '' : ' disabled'}>${svg('reset')}<span>Azzera</span></button></div></div>`;
   }
   const SCAN_KIND = { scanNone: 'none', scanFrontier: 'frontier', scanNoritsu: 'noritsu' };
@@ -705,6 +709,7 @@ export function initUI2(api) {
   const mo = new MutationObserver(() => draw(false));
   for (const id of ['labRows', 'neutralRows', 'frontierRows']) if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   // a crop / tilt edit, a classic reset: values in the strip follow, and the edit is committed
+  $('tiltLess').innerHTML = svg('minus'); $('tiltMore').innerHTML = svg('save');
   for (const id of ['tilt']) $(id)?.addEventListener('change', commit);
   // Trasforma: every button (a tap or a key), a dial or the crop box let go, also by the system. The frame around the picture is part of
   // the edit state since 4.66 (MAT_IDS); the Griglia, a viewing aid, is not: nothing to commit then
@@ -1086,7 +1091,7 @@ export function initUI2(api) {
   const mascot = initMascot($('stage'), {
     brief: () => (DESK.matches ? (document.body.matches('.lbstrip:not(.u2movie)') ? api.library().hint : null) : onSheet() ? roll?.advice : undefined),
     scanner: scannerNow, bw: () => filmCard($('stock').value).kind === 'bw',
-    has: visible, openTool, name: (id) => SHORT[id] || labelOf(id), modified,
+    has: visible, openTool, name: (id) => CELL[id] || labelOf(id), modified,
     renderDefault: api.renderDefault,
   });
   let hinted = !!store.get('fcf_hint');
@@ -1108,7 +1113,7 @@ export function initUI2(api) {
     counted(n) { saves.desk = n > 1 ? `${EXPORT} ${n}` : EXPORT; saySave(); $('u2forlook').hidden = n < 2; },
     /** The sheet came or went. */
     screen() { closePicker(); syncTone(); syncCrop(); if (!onSheet()) api.fit(); syncDock(); mascot.again(); },
-    lookBar: (bar) => syncLookBar(bar, $('stock').value, SCANNER_NAME[scannerNow()]),
+    lookBar: (bar, whose) => syncLookBar(bar, $('stock').value, SCANNER_NAME[scannerNow()], whose),
     says: (id, v) => api.format(id, v),
     /** One step of slider `id`, as its − / + (the sheet's own). */
     step(id, d) {
@@ -1216,7 +1221,7 @@ body.lbon #empty > :not(.lbhint, .btn, img) { display: none; } body.ui2:not(.lbo
 .u2row .u2name { grid-area: name; font-size: 14px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   overflow: hidden; touch-action: manipulation; cursor: default; user-select: none; -webkit-user-select: none; }
 .u2row .u2track { grid-area: track; }
-/* 8ch of the value's monospace (tabular) font: the longest one-word value (Standard, look.js toneName); two-word ones wrap (molto basso) */
+/* 8ch of the value's monospace (tabular) font: the longest one-word value (Normal, look.js toneName); two-word ones wrap (molto basso) */
 .u2row .u2val { grid-area: val; width: min(8ch, 84px); font-size: 14px; line-height: 1.15; text-align: right; overflow-wrap: anywhere; }
 .u2acts { display: contents; } .u2ask { grid-area: ask; } .u2step { grid-area: back; } .u2auto { grid-area: auto; } .u2auto + .u2step, .u2step + .u2step { grid-area: on; } .u2reset { grid-area: rst; }
 .u2track { position: relative; height: 40px; --th: 28px; }

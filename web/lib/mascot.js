@@ -101,7 +101,7 @@ export function fitAgainst(s, ref) {
   return { k, tA: median(idx.map((i) => s.A[i] - k * ref.A[i])), tB: median(idx.map((i) => s.B[i] - k * ref.B[i])) };
 }
 
-const SHORT_OF = { labSat: 'Saturazione', vibrance: 'Vividezza', temp: 'Temperatura luce' };
+const SHORT_OF = { labSat: 'Saturazione', vibrance: 'Vividezza', temp: 'Temperatura' };
 
 /** The first advice for statistics `s` (analyse), or null. `scanner`: 'none' | 'frontier' | 'noritsu'; `has(id)`: the tool
  * is shown; `ref`: the statistics of the same frame as this scanner gives it with every slider at its default, or null;
@@ -137,7 +137,7 @@ export function advise(s, scanner, has, ref = null, modified = () => false, bw =
     const what = byA ? (ca > 0 ? 'il magenta' : 'il verde') : (cb > 0 ? 'il giallo-arancio' : 'il blu');
     // a cast the sliders made: the slider that made it (on the blue-yellow axis the light's colour first), else the axis' own
     const t = (shifted && (byA ? [own, 'temp'] : ['temp', own]).find(mod)) || pick(own, 'temp');
-    const how = t === 'temp' ? 'riporta Temperatura luce verso 0' : t === 'mshift' ? 'sposta Magenta ↔ Verde dall\'altra parte' : 'sposta Giallo ↔ Blu dall\'altra parte';
+    const how = t === 'temp' ? 'riporta Temperatura al valore di partenza' : t === 'mshift' ? 'sposta Magenta ↔ Verde dall\'altra parte' : 'sposta Giallo ↔ Blu dall\'altra parte';
     const vs = shifted ? 'rispetto alla stessa scansione senza ritocchi' : 'più di qualunque scansione vera di Gold 200';
     if (t) return { key: 'cast', text: `I colori virano verso ${what} (${vs}). Se non è voluto, ${how}.`, tool: t };
   }
@@ -146,7 +146,7 @@ export function advise(s, scanner, has, ref = null, modified = () => false, bw =
   // colour there is), else the saturation of the scanner shown
   const ratio = fit && ref.chroma > 1 ? s.chroma / ref.chroma : 1, vsRef = `x${num(ratio, 1)} rispetto alla scansione senza ritocchi`;
   const satTool = () => ['labSat', 'vibrance', 'temp'].find(mod) || pick('labSat', 'vibrance');
-  const name = (t, verb) => (t === 'temp' ? 'riporta Temperatura luce verso 0' : `${verb} ${SHORT_OF[t] || 'la saturazione'}`);
+  const name = (t, verb) => (t === 'temp' ? 'riporta Temperatura al valore di partenza' : `${verb} ${SHORT_OF[t] || 'la saturazione'}`);
   if (ratio > SAT_UP || s.chroma > CHROMA_MAX) {
     const t = satTool();
     return { key: 'sat', text: `Colori molto più carichi del normale (${ratio > SAT_UP ? vsRef : 'oltre ogni scansione vera di Gold 200'}). La pellicola non è fluo: ${name(t, 'abbassa')}.`, tool: t };

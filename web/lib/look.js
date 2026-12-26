@@ -30,7 +30,7 @@ export const LAB_D_EV = 0.25;
 // the lights pay: slope +1..+2 EV 15.7 -> 9.4 L*/EV at Hard5. The key clamps at k 2.9 (c = 1) and the grey ramp stays monotone up
 // to c ~ 0.85 (dips 0.3 L* from c 0.9; eval/out/gradazione_levels.png).
 export const GRAD_C = [-0.383, -0.271, -0.145, 0, 0.074, 0.157, 0.25, 0.34, 0.43],
-  GRAD_NAMES = ['Soft3', 'Soft2', 'Soft1', 'Normal', 'Hard1', 'Hard2', 'Hard3', 'Hard4', 'Hard5'];
+  GRAD_NAMES = ['Soft 3', 'Soft 2', 'Soft 1', 'Normal', 'Hard 1', 'Hard 2', 'Hard 3', 'Hard 4', 'Hard 5'];
 // Tono luci / ombre (Tone Adjustment, one level each way): highlight key +-0.5 (Hard: opener, brighter lights, 4.31 gentler, see
 // frontier.rs HIGHLIGHT_UP; Soft, 4.56: a softer curve above mid grey, lights lower and more separation in the top stops, see
 // frontier.rs SOFT_FULL); the frame's brightness is Densità's (the negative as a whole, the shoulder keeps the whites' detail);
@@ -39,7 +39,7 @@ export const GRAD_C = [-0.383, -0.271, -0.145, 0, 0.074, 0.157, 0.25, 0.34, 0.43
 // same full level (Soft 5 / Hard 5 = the old Soft / Hard); the engine's keys are continuous (frontier.rs: highlight in -1..1,
 // monotone; black_lift linear), so each step is a fifth of the old one. Presets saved before store +-1 (presets.js migrates).
 export const TONE_HI = 0.5, TONE_LO = 0.15, TONE_STEPS = 5;
-export const toneName = (v) => (v ? `${v < 0 ? 'Soft' : 'Hard'} ${Math.abs(v)}` : 'Standard');
+export const toneName = (v) => (v ? `${v < 0 ? 'Soft' : 'Hard'} ${Math.abs(v)}` : 'Normal');
 // Saturazione: 5 % per step on the scanner's saturation. Bright (Fujifilm: "saturation of primary colors ... without affecting
 // the saturation of neutral colors or skin tones", IS&T ICIS 2006): +8 % per step on the green, cyan, blue and magenta knots of
 // hue_saturation (red / yellow, where skin sits, untouched; greys have no hue).

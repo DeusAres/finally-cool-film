@@ -164,6 +164,9 @@ const val = (id) => document.getElementById(id).value;
       await p.evaluate(() => document.getElementById('u2redo').click()); await p.waitForFunction(() => document.getElementById('stock').value === 'kodak_ektar_100', null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(300); await u.quiet();
       const on = await both(); ok('Ripeti gives it again', /^(kodak_ektar_100,?){3}$/.test(on), on);
     }
+    // one of the two with another film: the header says whose it is
+    const heads = () => p.evaluate(() => [...document.querySelectorAll('#u2roll .u2rec small')].map((e) => e.textContent).join()), alike = await heads(); await p.click('#u2openit'); await p.waitForTimeout(400); await p.evaluate(() => { const e = document.getElementById('stock'); e.value = 'kodak_gold_200'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(400); await u.quiet(); await p.click('#u2back'); await p.waitForTimeout(500);
+    const apart = await heads(); ok('films that differ: the header says whose', alike === 'Pellicola,Scanner' && /^Pellicola · foto \d,Scanner$/.test(apart), `${alike}; ${apart}`);
     const said = await p.evaluate(() => [...EV].join()); ok('photos on their way: Esposizione reads 0 all along', said === '0', said); await p.context().close();
   };
   const unsaved = async () => {

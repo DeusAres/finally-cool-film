@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.4**: **Ogni comando dice dove va, e ha lo stesso nome dappertutto.**
+  - Temperatura: un fiocco e una fiamma al posto di − e +. Prima il + scaldava la foto ma abbassava il numero.
+  - Raddrizza: − e + da un decimo di grado; la rotella è due volte più fine e resta dove la lasci.
+  - Rullino: se le foto hanno pellicole o scanner diversi, in alto c'è scritto di quale foto sono («Pellicola · foto 3»).
+  - Nomi: «Temperatura» ovunque (era anche «Luce» e «Temperatura luce»), «Normal» per tutte le posizioni neutre dello scanner, i consigli senza parole accorciate.
 - **v7.3.2**: **Annulla e i numeri dicono sempre il vero** (trovati dal criticone).
   - Rullino: quello che dai a tutte le foto si annulla da qualunque foto, anche da una che non avevi ancora aperto. Prima Annulla lì era spento.
   - Mentre una foto si apre l'Esposizione resta a 0: per un attimo mostrava un numero che non era il suo.

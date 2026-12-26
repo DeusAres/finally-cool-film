@@ -142,7 +142,7 @@ body.u2picking:not(.u2desk) #u2pill { top: calc(72px + env(safe-area-inset-top))
 
 /* --- Trasforma's blocks, segments, swatches, menus */
 .u2tr { padding: 0 12px; } .u2tr .tilthead label { font-size: 16px; font-weight: 650; } .u2tr .iconbtn { box-shadow: inset 0 0 0 1.5px var(--line); } .u2tr .iconbtn:active { background-color: var(--seg); }
-.u2tr .dial { background: var(--key); border-radius: var(--r); } .u2tr #tiltRuler { height: 56px; margin-top: 4px; }
+.u2tr .dial { background: var(--key); border-radius: var(--r); } .u2tr #tiltRuler { height: 56px; flex: 1; min-width: 0; } .tiltrow { display: flex; gap: 4px; margin-top: 4px; background: var(--key); border-radius: var(--r); } .tiltrow .u2step { width: 46px; height: 56px; flex: none; background: none; color: var(--fg); border-radius: var(--r); } .tiltrow .u2step:active { background: var(--seg); }
 .u2tr output, .u2tr .tilthead output:is(#tiltOut, #cropOut, #frameOut) { color: var(--fg); font-family: inherit; font-size: 14px; font-weight: 600; } .u2tr output.on { color: var(--accent) !important; }
 .u2seg { background: var(--seg); border-radius: var(--r); padding: 3px; margin: 0; } .u2seg button { color: var(--fg); border-radius: 4px; font: 550 15px ${FONT}; } .u2seg button.on { background: var(--segon); color: var(--fg); }
 /* swatches: a 26 px dot in a finger's 44, ringed when chosen (E6) */

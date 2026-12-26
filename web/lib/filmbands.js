@@ -169,10 +169,12 @@ export const filmWheel = (box, api) => { box.setAttribute('aria-label', 'Pellico
 
 /** The film and the scanner as the header says them (desktop) and the roll: two buttons, the film's in its own colour. */
 export const LOOK_BAR = ['Pellicola', 'Scanner'].map((name) => `<button aria-haspopup="true"><span><small>${name}</small><b></b></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`).join('');
-export function syncLookBar(bar, film, scanner) {
+/** `whose`: { film, scan }: whose each is, where the roll's photos do not all have the same ("foto 3"). */
+export function syncLookBar(bar, film, scanner, whose = {}) {
   const [f, s] = bar.querySelectorAll('b');
   bar.firstElementChild.style.setProperty('--label', filmCard(film).label);
   f.textContent = bandName(film); s.textContent = scanner;
+  [['Pellicola', whose.film], ['Scanner', whose.scan]].forEach(([name, of], i) => { bar.children[i].querySelector('small').textContent = of ? `${name} · ${of}` : name; });
 }
 
 /** The whole picker. Phone: the makers and Fatto in `bar`, the pages in `body` and their names under them; desktop: the two tabs in `bar`, the bands (or the

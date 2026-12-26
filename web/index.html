@@ -271,7 +271,7 @@
         <button type="button" class="iconbtn" id="rotL" aria-label="Ruota di 90° a sinistra"><svg viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M5 9a8 8 0 1 1 1.5 8.5"/></svg></button>
         <button type="button" class="iconbtn" id="rotR" aria-label="Ruota di 90° a destra"><svg viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19 9a8 8 0 1 0-1.5 8.5"/></svg></button>
       </div></div>
-    <div id="tiltRuler" role="slider" tabindex="0" aria-labelledby="tiltLabel" aria-valuemin="-45" aria-valuemax="45" aria-valuenow="0" aria-orientation="horizontal"><span class="needle"></span></div>
+    <div class="tiltrow"><button type="button" class="u2step" id="tiltLess" aria-label="Raddrizza: un decimo a sinistra"></button><div id="tiltRuler" role="slider" tabindex="0" aria-labelledby="tiltLabel" aria-valuemin="-45" aria-valuemax="45" aria-valuenow="0" aria-orientation="horizontal"><span class="needle"></span></div><button type="button" class="u2step" id="tiltMore" aria-label="Raddrizza: un decimo a destra"></button></div>
     <input type="range" id="tilt" min="-45" max="45" step="0.1" value="0" hidden tabindex="-1">
   </div>
   <div class="crop">
@@ -300,7 +300,7 @@
   </div>
   </div>
   <div class="pane" data-pane="color" role="tabpanel" hidden>
-  <div class="row"><label for="temp">Temperatura luce</label><input type="range" id="temp" min="-2000" max="2000" step="50" value="0"><output for="temp"></output></div>
+  <div class="row"><label for="temp">Temperatura</label><input type="range" id="temp" min="-2000" max="2000" step="50" value="0"><output for="temp"></output></div>
   <div class="row"><label for="vibrance">Vividezza</label><input type="range" id="vibrance" min="0" max="100" step="1" value="0"><output for="vibrance"></output></div>
   </div>
   <div class="pane" data-pane="film" role="tabpanel" hidden>

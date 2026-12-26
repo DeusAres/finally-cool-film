@@ -11,7 +11,7 @@ import { thumbFromImage } from './library.js';
 import { LOOK_BAR } from './filmbands.js';
 import { enter } from './motion.js';
 import { DESK, signed } from './util.js';
-import { svg, lookOf } from './ui2.js';
+import { svg, stepSays, lookOf } from './ui2.js';
 
 const QUIET_MS = 500;    // the thumbnails go on this long after the last touch (a choice: longer than between two taps of a run)
 const LATER_MS = 250;    // and look again this often while the engine is taken (a choice)
@@ -32,7 +32,7 @@ export function initRoll(api) {
   document.querySelector('header').insertAdjacentHTML('afterend', `<section id="u2roll" aria-label="Il rullino">
     <div class="u2rec">${LOOK_BAR}</div><div class="u2sheetg" role="listbox" aria-label="Foto"></div>
     <div class="u2pan"><div class="u2pt"><b></b><button class="u2msc" hidden><canvas></canvas><span></span></button></div>
-      <div class="u2keys">${KEYS.map(([id, name]) => `<div><div class="u2kn">${name}</div><div class="u2k3" data-id="${id}"><button data-d="-1" aria-label="${name}: meno">${svg('minus')}</button><b></b><button data-d="1" aria-label="${name}: più">${svg('save')}</button></div></div>`).join('')}</div>
+      <div class="u2keys">${KEYS.map(([id, name]) => `<div><div class="u2kn">${name}</div><div class="u2k3" data-id="${id}"><button data-d="-1" aria-label="${name}: ${stepSays(id, -1)[1]}">${svg(stepSays(id, -1)[0])}</button><b></b><button data-d="1" aria-label="${name}: ${stepSays(id, 1)[1]}">${svg(stepSays(id, 1)[0])}</button></div></div>`).join('')}</div>
       <div class="u2two"><button class="u2sec" id="u2openit">Apri: tutti i comandi</button><button class="u2sec" id="u2dropit">Togli</button></div></div></section>`);
   const box = document.getElementById('u2roll'), grid = box.querySelector('.u2sheetg'), q = (s) => box.querySelector(s);
   let items = [], cur = 0, live = null;   // live: the item the engine has, its settings on the controls
@@ -70,7 +70,8 @@ export function initRoll(api) {
     body.classList.toggle('u2many', n > 1);
     ui.place(cur, n, seen());
     if (!it) return;
-    ui.lookBar(q('.u2rec'));
+    const mixed = (of) => new Set(items.map((x) => shown(x).state).filter(Boolean).map(of)).size > 1, whose = `foto ${cur + 1}`;
+    ui.lookBar(q('.u2rec'), { film: mixed(filmIn) && whose, scan: mixed((st) => st.scanner) && whose });
     q('.u2pt b').textContent = `Foto ${cur + 1}`;
     for (const [id] of KEYS) {
       const k = q(`[data-id=${id}]`), v = id === 'ev' ? evOf(it) : shown(it).state?.v[id];
