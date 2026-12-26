@@ -932,6 +932,11 @@ async function loadPhoto(file, fresh = true) {
   setBusy(loadMark, true);
   try {
     log(`photo: ${file.name} ${file.type} ${(file.size / 1e6).toFixed(1)} MB`);
+    if (photo?.full || loupeBusy) {   // the last one's full frame and its tiles (~70 MB, zoomed in): not under this decode
+      while (rendering || loupeBusy) await sleep(20);
+      if (my !== loadSeq) return;
+      loupe.sync(null); dropFullFrame();
+    }
     if (await isRaw(file)) {
       // DNG (raw.js): scene-linear Rec.2020, half-float frame; output in Display P3.
       if (!gpu) throw new Error('I file RAW (DNG / ORF / NEF) richiedono WebGPU');
@@ -977,7 +982,7 @@ async function loadPhoto(file, fresh = true) {
     if (my !== loadSeq) { log(`load superseded: ${file.name} (${e?.message || e})`); return; }   // the newer pick owns the status
     log('load error: ' + (e?.stack || e));
     status('Errore: ' + (e?.message || e), '', fileError(e));
-    if (photo === prev && prev) photoUsable();   // failed decode: the previous photo is still shown, keep it usable
+    if (photo === prev && prev) { photoUsable(); loupe.sync(loupeKey(ui())); scheduleLoupe(); }   // failed decode: the previous photo is still shown, keep it usable
   } finally {
     if (my === loadSeq) { loadingPhoto = false; loadMark = null; if (!rendering && !exporting) setBusy(null); }
   }
@@ -1350,6 +1355,8 @@ async function loadFullFrame(scale) {
   const p = photo, rot = p.rot || 0;
   if (gpu && p.full?.scale === scale && p.full.rot === rot) return p.full.frame;
   dropFullFrame();
+  await smallDecode?.catch(() => {});   // a thumbnail being read (smallOf): not two whole decodes at once
+  if (photo !== p) throw SUPERSEDED;
   const gen = fullGen, live = () => gen === fullGen, { fw, fh } = fullSize(), longCap = Math.round(Math.max(fw, fh) * scale);
   let frame;
   if (p.preview.raw) {
@@ -1361,17 +1368,13 @@ async function loadFullFrame(scale) {
     const bitmap = await decodeFull(p.file);
     try {
       if (!live()) throw SUPERSEDED;
-      if (gpu && scale === 1) {
-        // Native size: decoded and uploaded a strip at a time, so the full
-        // frame (~50 MB at 12 MP, plus its canvas) is never in memory.
-        frame = { data: null, w: fw, h: fh, p3: false, slot: FULL_SLOT };
+      if (gpu) {
+        // Decoded and uploaded a strip at a time, so the full frame (~50 MB at 12 MP, plus its canvas) is never in memory.
+        const k = Math.min(1, longCap / Math.max(fw, fh));
+        frame = { data: null, w: Math.round(fw * k), h: Math.round(fh * k), p3: false, slot: FULL_SLOT };
         sf.alloc_frame(FULL_SLOT, frame.w, frame.h);
-        forEachStrip(bitmap, (data, y0, rows, p3) => { sf.set_frame_rows(FULL_SLOT, data, y0); frame.p3 = p3; }, rot);
-      } else {
-        frame = { ...decodeRGBA(bitmap, longCap, rot), slot: FULL_SLOT };
-        // GPU: the pixels live in the frame texture; drop them for the tile loop.
-        if (gpu) { uploadFrame(frame.data, frame.w, frame.h, FULL_SLOT); frame.data = null; }
-      }
+        forEachStrip(bitmap, (data, y0, rows, p3) => { sf.set_frame_rows(FULL_SLOT, data, y0); frame.p3 = p3; }, rot, longCap);
+      } else frame = { ...decodeRGBA(bitmap, longCap, rot), slot: FULL_SLOT };
     } finally { bitmap.close(); }
   }
   if (gpu && live() && photo === p && (p.rot || 0) === rot) p.full = { frame, scale, rot };
@@ -1439,6 +1442,7 @@ async function exportFull(ig = false, deliver = download) {
     const scale = ig ? Math.min(1, IG_SUPER * Math.max(igFit.iw, igFit.ih) / Math.max(ecw, ech)) : exportScale(c);
     enc = await openEncoder();   // before the decode: a dead encoder fails the export at once
     status('Esporto: decodifica…');
+    if (gpu) sf.drop_films();   // the preview's, ~72 MB: the decode and the tiles are the most the page ever holds
     const frame = await fullFrame(scale);   // { data (CPU path only), w, h, p3, raw, slot }
     const { w, h } = outFrame(frame.w, frame.h, c), { p3 } = frame;   // the output frame: the crop of the decoded source
     // v3.36: the mat keeps the photo's aspect (a 3:4 photo exports at exactly 3:4): bFrac of the long side on the long edges,
@@ -1621,9 +1625,10 @@ function pastOf(past, now) {
 /** What the photo on screen has now, to be opened again with (openItem). */
 const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto() });
 
-// Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept for the last SMALL_KEPT photos (~0.8 MB each) so
-// that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
-const SMALL_PX = HYPER_THUMB_PX, SMALL_KEPT = 12;
+// Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept up to SMALL_BYTES (a JPEG ~0.8 MB, a raw ~14: its
+// Hyper Tone thumbs are there for each turn; twelve were 170) so that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
+const SMALL_PX = HYPER_THUMB_PX, SMALL_BYTES = 32e6;   // (a choice: two raws, or every JPEG of a long roll)
+const bytesOf = (x) => (ArrayBuffer.isView(x) ? x.byteLength : x && typeof x === 'object' ? Object.values(x).reduce((n, y) => n + bytesOf(y), 0) : 0);
 const smalls = new Map();   // File -> its preview, the last used at the end
 let smallDecode = null;     // the one being read: a photo asked for waits for it (loadPhoto), never two decodes in memory at once
 async function smallOf(file) {
@@ -1640,7 +1645,7 @@ async function smallOf(file) {
     try { pv = await smallDecode; } finally { smallDecode = null; }
   }
   smalls.delete(file); smalls.set(file, pv);
-  if (smalls.size > SMALL_KEPT) smalls.delete(smalls.keys().next().value);
+  while (smalls.size > 1 && bytesOf([...smalls.values()]) > SMALL_BYTES) smalls.delete(smalls.keys().next().value);
   return pv;
 }
 /** Nothing of the user's is under way: the engine may be used for something they did not ask for. */

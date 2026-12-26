@@ -122,6 +122,13 @@ pub fn free_frame(slot: u32) -> Result<(), JsError> {
     Ok(())
 }
 
+/// Free the developed films kept for the preview (`WgpuBackend::drop_films`).
+#[wasm_bindgen]
+pub fn drop_films() -> Result<(), JsError> {
+    gpu()?.drop_films();
+    Ok(())
+}
+
 /// Make a data file visible to the engine, e.g. `data/profiles/kodak_gold_200.json`.
 #[wasm_bindgen]
 pub fn register_file(path: &str, bytes: Vec<u8>) {

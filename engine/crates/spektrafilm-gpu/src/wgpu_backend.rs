@@ -1105,6 +1105,12 @@ impl WgpuBackend {
         }
     }
 
+    /// Give the kept films up (~72 MB for a 2000 px preview): before an export's full decode, the most a page ever holds; the next
+    /// preview render that needs one develops it again. Copied only, never in a bind group: `destroy` frees them at once.
+    pub fn drop_films(&self) {
+        self.io.lock().unwrap().film.clear();
+    }
+
     /// The next input passes sample the preview.
     pub fn use_frame(&self) {
         self.io.lock().unwrap().at = None;

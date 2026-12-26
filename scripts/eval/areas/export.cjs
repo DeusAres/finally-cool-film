@@ -83,6 +83,13 @@ const moveAll = () => {
   ok('during an export the strip marks the photo on screen', during === 'a.jpg', during); ok('the export is of its photo', /^a_/.test((await file)?.suggestedFilename() ?? '')); await p.waitForFunction(() => document.querySelector('#lbstrip .cur')?.title === 'b.jpg', null, { timeout: 5000 }).catch(() => {}); await u.quiet();
   ok('then the one asked for opens', await cur() === 'b.jpg' && await vib() === 0, `${await cur()} ${await vib()}`); await p.click('#lbstrip [title="a.jpg"]'); await p.waitForTimeout(300); await u.quiet(); ok('an edit made meanwhile is the first photo\'s', await vib() === 40, await vib());
 
+  // a photo over the export's size, read a strip at a time: the whole one's pixels, no seam (common.js forEachStrip), in every turn
+  const off = await p.evaluate(async ([b64, shrinkTo]) => {
+    const { decodeRGBA, forEachStrip } = await import('./lib/common.js'), b = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob(), { resizeWidth: 5712, resizeHeight: 4284 }), out = [];
+    for (let rot = 0; rot < 4; rot++) { const a = decodeRGBA(b, shrinkTo, rot); let most = 0, rows = 0; forEachStrip(b, (d, y0, n) => { rows += n; for (let i = 0, o = y0 * a.w * 4; i < d.length; i++) most = Math.max(most, Math.abs(d[i] - a.data[o + i])); }, rot, shrinkTo); out.push(rows === a.h ? most : -1); }
+    return out;
+  }, [small.buffer.toString('base64'), 4080]); ok('a 24 MP photo read in strips: the whole one within 2/255', off.every((d) => d >= 0 && d <= 2), off.join());
+
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`export: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

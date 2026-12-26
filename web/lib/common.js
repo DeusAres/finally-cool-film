@@ -149,22 +149,29 @@ export function turnRGBA(data, w, h, q) {
 
 
 /**
- * `bitmap` at its native size as 8-bit RGBA, a strip of rows at a time:
- * fn(data, y0, rows, p3). The same pixels as decodeRGBA(bitmap, Infinity, rot) (a 1:1 draw
- * is a copy), without the whole frame and its canvas in memory at once.
+ * `bitmap` scaled to fit `longSide` as 8-bit RGBA, a strip of rows at a time:
+ * fn(data, y0, rows, p3). The pixels of decodeRGBA(bitmap, longSide, rot) (scaled: within 2/255, 24 MP to 12.5 in Chromium), without the whole frame and its canvas in
+ * memory at once (a phone's 24 MP photo, exported at 12.5: ~100 MB less). Scaled, each strip draws the whole bitmap in its place and
+ * keeps its own rows: drawn from a band of the source, the smoothing would stop at the band's edges and leave a seam.
  * `rot`: quarter turns clockwise; each output strip draws only the source band it covers.
  */
-export function forEachStrip(bitmap, fn, rot = 0) {
-  const bw = bitmap.width, bh = bitmap.height;
+export function forEachStrip(bitmap, fn, rot = 0, longSide = Infinity) {
+  const s = Math.min(1, longSide / Math.max(bitmap.width, bitmap.height)), bw = Math.round(bitmap.width * s), bh = Math.round(bitmap.height * s);
   const w = rot & 1 ? bh : bw, H = rot & 1 ? bw : bh, step = stripRows(w);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = Math.min(step, H);
   const ctx = canvas.getContext('2d', { colorSpace: 'display-p3' });
   const p3 = ctx.getContextAttributes?.().colorSpace === 'display-p3';
-  ctx.imageSmoothingEnabled = false;   // 1:1: an exact copy, strip edges included
+  ctx.imageSmoothingEnabled = s < 1;   // 1:1: an exact copy, strip edges included
+  ctx.imageSmoothingQuality = 'high';
   for (let y0 = 0; y0 < H; y0 += step) {
     const rows = Math.min(step, H - y0);
-    if (rot & 3) {
+    if (s < 1) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, w, rows);
+      ctx.setTransform(...turnTransform(rot, bw, bh, y0));
+      ctx.drawImage(bitmap, 0, 0, bw, bh);
+    } else if (rot & 3) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, w, rows);
       ctx.setTransform(...turnTransform(rot, bw, bh, y0));
