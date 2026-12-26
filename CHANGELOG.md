@@ -2,6 +2,8 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.11**: **Istogramma: si accende dal menu ⋯.**
+  - Sul telefono c'era già, ma solo toccando il numero di un valore. Acceso, resta sopra i comandi anche per le foto dopo, finché non lo nascondi.
 - **v7.10**: **Cornici Intera e Perforata: le scritte stanno fuori dai fori, come sulla pellicola vera.**
   - Dal bordo verso la foto: scritte, fori, foto. Prima erano tra i fori e la foto. Posizioni prese da un negativo Portra 400 vero.
   - Sotto ci sono anche il codice a barre, il numero piccolo del mezzo fotogramma e la freccia lunga. Il codice cambia con la pellicola e col numero, ma non è quello ufficiale della marca.

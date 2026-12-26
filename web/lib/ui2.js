@@ -234,12 +234,13 @@ export function initUI2(api) {
   const syncLight = () => { for (const b of $('u2light').children) { const on = b.dataset.tone === toneChosen(); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.onclick = () => tone(b.dataset.tone); } };
   syncTone(); syncLight();
 
-  // --- the histogram, on the phone where Regolazione fine turned it on, and until it is turned off; A/B (desktop), Adatta with the zoom beside it
+  // --- the histogram, on the phone once asked for (the ⋯ menu; Regolazione fine), until it is turned off; A/B (desktop), Adatta with the zoom beside it
+  const histoOn = () => document.body.classList.contains('u2histo');
   const histogram = (on) => { document.body.classList.toggle('u2histo', on); store.set('fcf_histo', on ? '1' : null); $('u2finehist').setAttribute('aria-pressed', String(on)); };
   histogram(store.get('fcf_histo') === '1');
   $('u2forlook').onclick = () => { flush(); api.library().useForAll(); };
   $('u2forall').onclick = () => { flush(); roll.forAll([sel[group], ...(PART[sel[group]] ? [PART[sel[group]]] : [])]); haptic(); };
-  $('u2finehist').onclick = () => { histogram(!document.body.classList.contains('u2histo')); haptic(); };
+  $('u2finehist').onclick = () => { histogram(!histoOn()); haptic(); };
   $('fit').append($('zoomLabel'));
   const cmp = $('compare'), hold = (on) => cmp.dispatchEvent(new PointerEvent(on ? 'pointerdown' : 'pointerup'));   // A/B's own press (app.js)
   cmp.title = 'Originale: tieni premuto (tasto O)';
@@ -825,6 +826,7 @@ export function initUI2(api) {
     sheet('Altro', `${update ? go2('u2update', 'redo', 'Aggiorna', 'c’è una versione nuova', true) : ''}
       ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto', 'dal computer, una o più')}${go2('u2lib', 'sheet', 'Libreria', 'tutte le foto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto', 'una o più, al posto di queste')}
       <div class="u2ground"><span>Fondo della foto</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
+      ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : 'spento: tocca per vederlo sopra i comandi')}
       ${tools.hidden ? '' : go2('u2resetall', 'reset', 'Azzera tutte le modifiche', 'torna alla pellicola com’è')}
       ${go2('u2log', 'log', 'Log tecnico', esc(line))}
       ${go2('u2classic', 'base', 'Interfaccia classica', 'quella di prima (si torna da File)')}
@@ -835,6 +837,7 @@ export function initUI2(api) {
       on('u2lib', () => { close(); $('lball').click(); });
       on('u2movie', () => { movie(!document.body.classList.contains('u2movie')); close(); });
       s.querySelectorAll('[data-tone]').forEach((b) => b.onclick = () => { tone(b.dataset.tone); haptic(); close(); });
+      on('u2histmenu', () => { histogram(!histoOn()); haptic(); close(); });
       on('u2resetall', resetAll);
       on('u2log', () => { close(); const { action } = st.dataset; st.dataset.action = ''; st.click(); st.dataset.action = action ?? ''; });   // the log even when the line itself offers a reload
       on('u2classic', () => { store.set('fcf_ui2', '0'); location.replace(location.pathname + location.search.replace(/[?&]ui2\b/, '')); });
