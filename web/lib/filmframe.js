@@ -29,7 +29,7 @@
 // absolute coordinates (hashed noise, geometry built from the seed alone), so any split of the canvas into strips gives
 // the same bytes as one call.
 
-import { FRAME_UM } from './util.js';
+import { FRAME_UM, rng } from './util.js';
 
 export const FRAME_STYLES = ['none', 'nero', 'limato', 'intera', 'perforata'];
 export const FRAME_NAMES = { none: 'Nessuna', nero: 'Bordo nero', limato: 'Carrier limato', intera: 'Pellicola intera', perforata: 'Perforata' };
@@ -139,17 +139,6 @@ const FOG_GRAIN = 0.07;                // ± relative strength, per pixel: an ex
 const FOG_PATCH = 11;                  // mm: the leak's strength wanders along the film on this scale, each edge its own (stronger in places). Visual
 
 // ---------- noise ----------
-
-function rng(seed) {                   // mulberry32
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Uniform [0, 1) from an integer lattice point: stateless, so any pixel in any order gets the same value. */
 function hash(seed, i, j) {

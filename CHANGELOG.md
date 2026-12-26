@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.15**: **Light leak: la luce entrata nella macchina.** (utente: "dobbiamo includere anche i light leaks")
+  - Effetti > Light leak. È luce che arriva sulla pellicola prima dello sviluppo: ogni pellicola e ogni scanner la rendono a modo loro (in bianco e nero è bianca). Rossa dove è poca, arancio e gialla dove è tanta.
+  - Tre forme prese da 20 foto vere: Banda, Vampata, Bordo. Il tasto passa alla prossima, ogni volta diversa; ogni foto ha le sue. Gira con la foto ed è la stessa nel file salvato.
+  - Di base è spenta: le foto già fatte non cambiano.
 - **v7.14**: **Limato preso da una stampa vera.** (utente: "prendi esempio da qualcosa di esistente")
   - La forma è misurata sul portanegativi limato di una stampa di Mark Cohen del 1974: ogni lato è un cuneo inclinato, con uno scalino dove la lima è ripassata e a volte un tratto rosicchiato. Cambia da una foto all'altra.
   - Il nero medio è 0,75 % (era 0,25 %: su una foto grande non si vedeva). Lo Spessore va da 0,2 a 1,5 %; quello scelto prima riparte da 0,75 %.

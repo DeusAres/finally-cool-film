@@ -30,6 +30,7 @@ const DIRECTION = [
   ['clarity', 0.8, 'none', 'spread', +1],      // Chiarezza +: more contrast between areas
   ['sharp', 0.8, 'none', 'hf', +1],            // Nitidezza +
   ['vignette', 1, 'none', 'corner', -1],       // Vignettatura: darker corners
+  ['leak', 1, 'none', 'a', +1],                // Light leak: red light over a part of it
   ['halation', 3, 'none', 'a', +1],            // Halation: red glow around the lights
 ];
 const QUIET = 500;   // ms without a new render = settled (the rest render follows a reduced one at once)

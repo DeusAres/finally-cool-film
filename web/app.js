@@ -16,6 +16,7 @@ import { readShot, withMetadata } from './lib/exif.js';
 import { isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw.js';
 import { invertAnchors, invertUniform, invertCPU } from './lib/invert.js';
 import { iccSegment } from './lib/icc.js';
+import { addLeakCPU, leaksOf, leakUniform } from './lib/leak.js';
 import { extractLens, lensGeometry, lensActive } from './lib/lens.js';
 import { INPUT_WGSL, INPUT_WGSL_HT, WINDOW_AT, inputUniform, NR_Y_MIN } from './lib/lens-gpu.js';
 import { LUMA, lightGains, sceneLight } from './lib/color.js';
@@ -87,6 +88,7 @@ const uiOf = (at) => ({
   ev: +at('ev'),
   mshift: +at('mshift'), yshift: +at('yshift'), vibrance: +at('vibrance'), temp: +at('temp'),
   grain: +at('grain'), halation: +at('halation'), texture: +at('texture'), clarity: +at('clarity'), sharp: +at('sharp'),
+  leak: +at('leak'), leakDraw: +at('leakDraw'),
   ca: +at('ca'), vignette: +at('vignette'), falloff: +at('falloff'), tilt: +at('tilt'), htHi: +at('htHi'), htLo: +at('htLo'), hypersharp: +at('hypersharp'),
   labD: +at('labD'), labGrad: +at('labGrad'), labHi: +at('labHi'), labLo: +at('labLo'), labSat: +at('labSat'), labBright: +at('labBright'),
   nbBright: +at('nbBright'),
@@ -295,6 +297,7 @@ async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(f
       }
     }
   }
+  addLeakCPU(rgb, x0, y0, w, h, leakOf(s, frame));
   const out = engine.process(rgb, w, h), d32 = new Uint32Array(target.buffer, target.byteOffset, w * h);
   const px = new Float32Array(3), inv = invUniform(s);
   for (let p = 0, j = 0; p < w * h; p++, j += 3) {
@@ -304,13 +307,18 @@ async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(f
     d32[p] = (q8(px[0]) | (q8(px[1]) << 8) | (q8(px[2]) << 16) | 0xff000000) >>> 0;
   }
 }
+/** The photo's leaks (leak.js), on the output frame as the lens: its own seed, so a look copied to a roll does not leak the same way twice. */
+function leakOf({ u, crop, photo }, frame) {
+  const o = outFrame(frame.w, frame.h, crop);
+  return leakUniform(leaksOf(photo.grainSeed, u.leakDraw), u.leak, o.w, o.h, photo.rot, !(frame.raw || frame.p3));
+}
 /** The GPU input pass of a render of that region of `frame`: its WGSL, uniform and storage array. `frame` is sampled through
  * normalised coordinates, so a frame smaller than the uploaded one (the reduced preview, render) reads the texture scaled. The
  * full-resolution frame (FULL_SLOT) is read through a window around the tile (lens-gpu.js sourceWindow). */
 function gpuInput(frame, x0, y0, w, h, s) {
   const { u, crop, photo } = s, space = frame.raw ? 'rec2020' : frame.p3 ? 'p3' : 'srgb', light = lightOf(s, space === 'srgb' ? 'srgb' : 'rec2020');
   const ip = inputPass(s), tile = frame.slot === FULL_SLOT ? { span: EXPORT_TILE + 2 * EXPORT_PAD, lift: ip.lift ?? 0 } : null;
-  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(s), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, crop, frameNoise(frame, photo.preview), tile ? frame : photo.preview, tile, frameGrit(frame, photo.preview)) };
+  return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(s), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, crop, frameNoise(frame, photo.preview), tile ? frame : photo.preview, tile, frameGrit(frame, photo.preview), leakOf(s, frame)) };
 }
 /** A fresh copy of the photo's scene-linear thumb at `longSide`: the raw's own (decoded with it, raw.js previewThumb) under its
  * light (what the film is exposed to, so what the meter, the lab's AutoSetup and Hyper Tone read), or the JPEG preview's. */
@@ -1792,7 +1800,7 @@ async function restoreState(st) {
   if (q) await rotate(q === 3 ? -1 : q);
   if (photo !== p) return;   // another photo opened meanwhile: the state was the last one's
   if (photo) photo.dustSeed = st.dust ?? dustSeedOf(photo.file);
-  for (const [id, v] of Object.entries({ matRatio: '0', frameNo: String(FRAME_OPTS.no), ...st.v })) {   // a state from before these (6.26, 6.27) had the photo's own format, frame 12
+  for (const [id, v] of Object.entries({ leak: '0', leakDraw: '0', matRatio: '0', frameNo: String(FRAME_OPTS.no), ...st.v })) {   // a state from before these (7.15, 6.26, 6.27) had no leak, the photo's own format, frame 12
     if (!$(id)) continue;   // a slider removed since the state was saved (5.2: the v3 light sliders, always 0 in v4)
     if (!MAT_IDS.includes(id)) { $(id).value = v; continue; }
     // the frame's controls: their dials, swatches and remembered values follow their input events (ui2.js)

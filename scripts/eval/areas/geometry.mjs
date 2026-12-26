@@ -8,6 +8,8 @@ import { autoDid, scanAuto } from '../../../web/lib/scanauto.js';
 import { readShot } from '../../../web/lib/exif.js';
 import { FILMS } from '../../../web/lib/films.js';
 import { FRAME_OPTS, FRAME_STYLES, drawFrame, frameMargins } from '../../../web/lib/filmframe.js';
+import { addLeakCPU, leakUniform, leaksOf, nextLeak } from '../../../web/lib/leak.js';
+import { turnRows } from '../../../web/lib/util.js';
 
 let fails = 0, checks = 0;
 const ok = (cond, what) => { checks++; if (!cond) { fails++; console.log('FAIL', what); } };
@@ -133,6 +135,23 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
   ok(autoDid(back)[0] === 'aperto le ombre' && !autoDid(fine).length, `autoDid ${autoDid(back)} / ${autoDid(fine)}`);
   const haze = await scanAuto(print([50, 60, 65, 75, 78]), { hyper: true, dim: false });
   ok(haze.keys.labGrad > 0 && haze.to[0] < haze.from[0], `scanAuto hardens a hazy photo ${JSON.stringify(haze.keys)}`);
+}
+// Light leak (leak.js): the same light on a turned photo, in tiles, at another size; none at 0; the kinds take turns over the end of the draws
+{
+  const W = 90, H = 60, field = (rot, w, h, n = 1) => { const u = leakUniform(leaksOf(7, n), 0.6, w, h, rot, false), a = new Float32Array(3 * w * h); addLeakCPU(a, 0, 0, w, h, u); return { u, red: a.filter((_, i) => i % 3 === 0) }; };
+  for (const n of [0, 1, 2, 3, 4, 5]) {
+    const base = field(0, W, H, n).red;
+    ok(Math.max(...base) > 0.18 && base.every((v) => v >= 0 && Number.isFinite(v)), `leak ${n}: light, never less than none (${Math.max(...base)})`);
+    for (const q of [1, 2, 3]) {
+      const [w, h] = q & 1 ? [H, W] : [W, H], out = new Uint32Array(w * h), got = field(q, w, h, n).red;
+      turnRows(new Uint32Array(base.buffer.slice(0)), W, H, q, 0, h, out);
+      ok(new Float32Array(out.buffer).every((v, i) => near(v, got[i], 1e-3 + 1e-3 * v)), `leak ${n} turns with the photo (${q})`);
+    }
+  }
+  const { u, red } = field(0, W, H), tile = new Float32Array(3 * 20 * 10); addLeakCPU(tile, 40, 30, 20, 10, u);
+  ok(tile.filter((_, i) => i % 3 === 0).every((v, i) => near(v, red[(30 + Math.floor(i / 20)) * W + 40 + i % 20], 1e-6)), 'leak: a tile is its part of the whole');
+  const big = field(0, 3 * W, 3 * H).red; ok(red.every((v, i) => near(v, big[(3 * Math.floor(i / W) + 1) * 3 * W + 3 * (i % W) + 1], 1e-4 + 1e-3 * v)), 'leak: the same at another size');
+  ok(leakUniform(leaksOf(7, 0), 0, W, H, 0, false).every((v) => v === 0), 'leak at 0: nothing'); ok(nextLeak(998) === 0 && 998 % 3 === 2, 'leak kinds take turns');
 }
 console.log(`geometry: ${checks - fails}/${checks} ok`);
 process.exit(fails ? 1 : 0);

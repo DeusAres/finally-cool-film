@@ -63,11 +63,11 @@ AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 # its area changed since the deploy branch; the photo cases only for what can move the look. geometry (pure functions, < 1 s)
 # always runs. Area: (files, what it checks).
 AREAS = {
-    'geometry': (re.compile(r'^(web/lib/(tilt|cropui|filmframe)\.js|scripts/eval/areas/geometry\.mjs)$'),
+    'geometry': (re.compile(r'^(web/lib/(tilt|cropui|filmframe|leak)\.js|scripts/eval/areas/geometry\.mjs)$'),
                  'Raddrizza, Ritaglia, quarter turns, frame margins: invariants (node, < 1 s)'),
     'grain': (re.compile(r'^(web/pkg/.*|web/lib/(look|films)\.js|eval/grain/ours\.(py|cjs)|scripts/eval/areas/grain\.py|eval/check/grain_baseline\.json)$'),
               'a wedge with edges, Gold and Tri-X on the scanners: grain strength, colour, size, sharpness (~30 s)'),
-    'sliders': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|lens|lens-gpu|hypertone|invert|output|color|sliders)\.js|'
+    'sliders': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|lens|lens-gpu|leak|hypertone|invert|output|color|sliders)\.js|'
                            r'scripts/eval/areas/sliders\.cjs|eval/check/sliders_baseline\.json)$'),
                 'every slider moves the image its way and by its size (~1 min)'),
     'switch': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(look|films|invert|common)\.js|scripts/eval/areas/switch\.cjs)$'),

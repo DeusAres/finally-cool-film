@@ -9,6 +9,7 @@ import { LENS_CONST, lensGeometry } from './lens.js';
 import { P3_TO_REC2020, LUMA, RGB_TO_XYZ, inv3, displayGainWGSL, DISPLAY_GAIN_LUT } from './color.js';
 import { hyperWGSL } from './hypertone.js';
 import { FRAME_UM, PREVIEW_KPX, NOISE_FLOOR_SIGMAS, wf, wv3 } from './util.js';
+import { LEAK_FLOATS, LEAK_STRUCT, LEAK_WGSL } from './leak.js';
 import { tiltCoef, cropPx, FULL } from './tilt.js';
 
 const { CA_TAPS, ANISO_Y, VIG_T, VIG_KNEE } = LENS_CONST;
@@ -170,6 +171,7 @@ struct P {
   nr: vec4<f32>,                               // the frame's sensor noise floor at this pitch, sigma of: x luminance, yzw R G B (0: unknown, JPEG)
   held: vec4<f32>,                             // the frame as the engine holds it: xy = its size (px; the reduced preview reads it as a smaller one)
   win: vec4<f32>,                              // xy = the texture's first pixel in it; z = the texture's least side, for the engine (sourceWindow)
+  ${LEAK_STRUCT}
 };
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
@@ -178,6 +180,7 @@ struct P {
 @group(0) @binding(4) var<storage, read> inv: array<f32>;   // color.js DISPLAY_GAIN_LUT
 ${displayGainWGSL('inv')}
 ${VIB_WGSL}
+${LEAK_WGSL}
 
 fn src(pos: vec2<f32>) -> vec2<f32> {          // Raddrizza + Ritaglia: output frame px -> source frame px (tilt.js frameMap)
   let q = pos + p.xf.xy;
@@ -383,7 +386,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (p.vib.x > 0.0 && gainOut > 0.0) { c = vibrance(c * gainOut) / gainOut; }
   let i = (id.y * u32(p.regionW) + id.x) * 3u;
   c = vec3<f32>(dot(p.l0.xyz, c), dot(p.l1.xyz, c), dot(p.l2.xyz, c));
-  outBuf[i] = c.r * gainOut; outBuf[i + 1u] = c.g * gainOut; outBuf[i + 2u] = c.b * gainOut;
+  c *= gainOut;
+  if (p.ax.w > 0.0) { c += leak(pos); }
+  outBuf[i] = c.r; outBuf[i + 1u] = c.g; outBuf[i + 2u] = c.b;
 }`;
 
 // Variants of the pass built by text substitution: every anchor must be found, or the variant would silently be the plain pass.
@@ -394,7 +399,8 @@ export const INPUT_WGSL_HT = patch(patch(INPUT_WGSL, 'fn chromaLift(pos: vec2<f3
   '\n  c *= p.expo;\n', `\n  c *= hyperGain(pos, dot(c, p.luma.xyz) + max(${wf(NOISE_FLOOR_SIGMAS)} * p.nr.x, ${wf(NR_Y_MIN)}));\n  c *= p.expo;\n`);
 
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-const UNIFORM_FLOATS = 72;
+const NO_LEAK = new Float32Array(LEAK_FLOATS);
+const UNIFORM_FLOATS = 72 + LEAK_FLOATS;
 /** Where INPUT_WGSL's `win` (x, y, side) sits in its uniform. */
 export const WINDOW_AT = 68;
 
@@ -434,7 +440,7 @@ function sourceWindow(W, H, tilt, { ox, oy }, x0, y0, w, h, span, reach) {
  * holds, when W×H reads it as a smaller one (the reduced preview). `grit`: grit.js's noise, at the pitch of W×H. `tile`: null when the texture holds the whole frame (the
  * preview), or { span, lift } for a tile of the full-resolution one (sourceWindow, tapReach): the window it needs is at WINDOW_AT.
  */
-export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, light = IDENTITY, sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0], held = { w: W, h: H }, tile = null, grit = 0) {
+export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clarity = 0, texture = 0, light = IDENTITY, sharp = 0, vibrance = 0, tilt = 0, crop = FULL, noise = [0, 0, 0, 0], held = { w: W, h: H }, tile = null, grit = 0, leak = NO_LEAK) {
   // W×H: the source frame; the output frame (lens, region, µm scale) is its crop (tilt.js)
   const { ox, oy, w: OW, h: OH } = cropPx(W, H, crop);
   const kpx = Math.max(OW, OH) / FRAME_UM;   // frame px per µm
@@ -455,6 +461,7 @@ export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clari
     ...noise,
     held.w, held.h, 0, 0,
     ...win, 0,
+    ...leak,
   ]);
   if (u.length !== UNIFORM_FLOATS) throw new Error('inputUniform: layout drift');
   return u;

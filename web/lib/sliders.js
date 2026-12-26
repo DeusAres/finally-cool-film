@@ -15,7 +15,7 @@ export const FORMAT = {
   mshift: (v) => signed(v), yshift: (v) => signed(v), vibrance: (v) => `${v}`, temp: (v, photo) => `${lightKelvin(v, photo?.light)} K`,
   grain: (v) => mult2(v / V4_FILM.grain), halation: mult,
   ca: pct, vignette: pct,
-  falloff: pct,
+  falloff: pct, leak: pct, leakDraw: (v) => `${v}`,
   texture: signPct, clarity: signPct, sharp: signPct, dust: pct, frame: (v) => FRAME_NAMES[FRAME_STYLES[v]], htHi: (v) => HYPER_NAMES[v], htLo: (v) => HYPER_NAMES[v], hypersharp: pct,
   labD: (v) => signed(v), labGrad: (v) => GRAD_NAMES[v + 3], labHi: toneName, labLo: toneName,
   labSat: (v) => signed(v), labBright: (v) => signed(v), nbBright: (v) => signed(v),

@@ -5,6 +5,7 @@
 // The strip and one-slider-at-a-time stay for phones and portrait tablets.
 // Built over the app's own controls: the classic panes stay in the page (hidden) and remain the one source of truth: UI 2
 // sets their values and dispatches their events, reads their labels and their formatted outputs. Prototype: user, 2026-11-03.
+import { LEAK_KINDS, nextLeak } from './leak.js';
 import { store, DESK, isTyping, num } from './util.js';
 import { initPill, exportSays, exportedSays, PILL_CSS } from './pill.js';
 import { tipText, bindTip, showTip } from './tips.js';
@@ -33,7 +34,7 @@ const GROUPS = [
   { id: 'base', name: 'Base', icon: 'base', tools: ['ev', 'temp', 'vibrance', 'grain', 'halation'] },
   { id: 'scanner', name: 'Scanner', icon: 'look', tools: ['scan', 'labD', 'nbBright', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'htLo', 'htHi', 'hypersharp', 'mshift', 'yshift'] },
   { id: 'transform', name: 'Trasforma', icon: 'crop', tools: [] },
-  { id: 'effects', name: 'Effetti', icon: 'fx', tools: ['texture', 'clarity', 'sharp', 'ca', 'vignette', 'dust'] },
+  { id: 'effects', name: 'Effetti', icon: 'fx', tools: ['texture', 'clarity', 'sharp', 'ca', 'vignette', 'leak', 'dust'] },
   // Preset (lib/presets.js): the Scanner and Effetti tools saved as a look and applied in one tap
   { id: 'presets', name: 'Preset', icon: 'preset', tools: [] },
 ];
@@ -41,7 +42,7 @@ const GROUPS = [
 // 4.66 (user 2026-12-06): also Base but Esposizione (light, vividness, grain, halation) and the frame around the picture (Bordo:
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 // A slider with no tool of its own, set by a button of the tool it belongs to (sliderPane): alone it does nothing. id of the tool: its id
-const PART = { vignette: 'falloff' };
+const PART = { vignette: 'falloff', leak: 'leakDraw' };
 export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedWidth', 'holeColor', 'frameNo'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
   .filter((id) => id !== 'scan' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
@@ -57,7 +58,7 @@ const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
 const SHORT = { stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temperat.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
-  ca: 'Aberraz.', vignette: 'Vignett.', dust: 'Polvere' };
+  ca: 'Aberraz.', vignette: 'Vignett.', leak: 'Light leak', dust: 'Polvere' };
 // and on the sheet of all the controls, where a full label does not fit its cell
 const CELL = { labD: 'Densità', labBright: 'Bright', nbBright: 'Luminosità', temp: 'Temperatura', htLo: 'HT ombre', htHi: 'HT luci', hypersharp: 'Hyper Sh.', mshift: 'Magenta', yshift: 'Giallo', ca: 'Aberrazione' };
 const I = {
@@ -89,6 +90,7 @@ const I = {
   gem: '<path d="M7 4h10l4 6-9 10L3 10z"/><path d="M3 10h18M9 10l3 10 3-10"/>',
   fringe: '<circle cx="9.5" cy="12" r="6.5"/><circle cx="14.5" cy="12" r="6.5"/>',
   corners: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 10V6.5a2 2 0 0 1 2-2h5zM14 4.5h5a2 2 0 0 1 2 2V10zM21 14v3.5a2 2 0 0 1-2 2h-5zM10 19.5H5a2 2 0 0 1-2-2V14z" fill="currentColor" stroke="none"/>',
+  leak: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M12.5 4.5h4c-1.3 3 1 5-.2 8-.8 2.6.3 5 .2 7h-4c.8-3-.7-5 .1-8 .5-2.5-.6-4.5-.1-7z" fill="currentColor" stroke="none"/>',
   dust: '<path d="M4 15c3-7 6 3 9-3s4-6 7-4"/><circle cx="7" cy="6" r="1.1" fill="currentColor"/><circle cx="17" cy="16" r="1.3" fill="currentColor"/><circle cx="10" cy="19" r=".8" fill="currentColor"/>',
   level: '<path d="M3 12h18"/><path d="M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   // a film strip: the frame and its sprocket holes (Cornice)
@@ -119,7 +121,8 @@ const I = {
 export const stepSays = (id, d) => (id === 'temp' ? (d < 0 ? ['cold', 'più fredda'] : ['warm', 'più calda']) : d < 0 ? ['minus', 'un passo indietro'] : ['save', 'un passo avanti']);
 const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
   labGrad: 'curve', labHi: 'hi', labLo: 'lo', labSat: 'sat', labBright: 'ev', htLo: 'lo', htHi: 'hi', hypersharp: 'sharp',
-  halation: 'glow', texture: 'weave', clarity: 'gem', sharp: 'sharp', ca: 'fringe', vignette: 'corners', dust: 'dust' };
+  halation: 'glow', texture: 'weave', clarity: 'gem', sharp: 'sharp', ca: 'fringe', vignette: 'corners', leak: 'leak', dust: 'dust' };
+const LEAK_ON = 0.6;   // Light leak's button with none on turns it on at this amount: the strength of the middle of the 20 real ones (leak.js)
 // Vignettatura's button: how its corners darken (falloff), three places of a slider that did nothing with no vignette on (6.21). A value in
 // between (an older photo or preset) keeps it and reads as the nearest.
 const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
@@ -418,7 +421,7 @@ export function initUI2(api) {
     const el = $(id), name = labelOf(id);
     // the tool's own button, between the steps
     const own = id === 'ev' && $('auto') ? '<button class="u2auto">Auto</button>' : id === 'vignette' ? '<button class="u2auto"><span></span></button>'
-      : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
+      : id === 'leak' ? '<button class="u2auto"><span></span></button>' : id === 'dust' ? '<button class="u2auto" aria-label="Mescola la polvere"><span>Mescola</span></button>' : '';
     // name, value and Azzera on a line, the scale under it between one step back and one on (skin.js .u2row); the desktop's: name | slider | value
     return `<div class="u2tool u2row${GROUPS.some((g) => sel[g.id] === id) ? ' act' : ''}" data-id="${id}"><button class="u2fback" aria-label="Torna agli strumenti">${svg('left')}</button><span class="u2name">${name}</span>
       <div class="u2track">${DESK.matches ? '' : '<div class="u2dial" aria-hidden="true"></div>'}<span class="u2fill"></span><span class="u2zero"></span><input type="range" class="u2range" min="${el.min}" max="${el.max}" step="${stepOf(el)}" value="${el.value}" aria-label="${name}" aria-valuetext="${valueOf(id)}"></div>
@@ -556,6 +559,7 @@ export function initUI2(api) {
       r.setAttribute('aria-valuetext', valueOf(id)); wheel?.sync();
       steps[0].disabled = +el.value <= min; steps[1].disabled = +el.value >= max;
       if (id === 'vignette') { a.disabled = +el.value === 0; a.firstElementChild.textContent = EDGES[edgeAt()][1]; a.setAttribute('aria-label', `Bordo della vignettatura: ${EDGES[edgeAt()][1].toLowerCase()}`); }
+      if (id === 'leak') { const k = LEAK_KINDS[+$('leakDraw').value % LEAK_KINDS.length]; a.firstElementChild.textContent = k; a.setAttribute('aria-label', `Forma del light leak: ${k.toLowerCase()}. Tocca per un’altra`); }
     };
     let last = +el.value;
     r.oninput = () => {
@@ -601,6 +605,8 @@ export function initUI2(api) {
     sync();
     if (id === 'ev' && a) a.onclick = () => { $('auto').click(); haptic(); };   // the app redraws and commits once it has measured
     if (id === 'vignette') a.onclick = () => { flush(); $('falloff').value = EDGES[(edgeAt() + 1) % EDGES.length][0]; r.oninput(); haptic(); commit(); };
+    // another leak, of the next kind; with none on, the first one shows (LEAK_ON)
+    if (id === 'leak') a.onclick = () => { flush(); if (+el.value) $('leakDraw').value = nextLeak(+$('leakDraw').value); else put(LEAK_ON); r.oninput(); haptic(); commit(); };
     // another set of marks; with Polvere off it also turns it on (app.js DUST_RESEED), a step of its own
     if (id === 'dust') a.onclick = () => { flush(); $('reseed').click(); r.value = el.value; r.oninput(); haptic(); commit(); };
   }

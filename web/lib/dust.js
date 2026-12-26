@@ -30,7 +30,7 @@
 // Marks thinner than ~0.8 px are drawn 0.8 px wide with proportionally lower
 // opacity (same light blocked), so they read the same at preview and 12 MP.
 
-import { FRAME_UM } from './util.js';
+import { FRAME_UM, rng } from './util.js';
 
 const PAPER = [252, 250, 246];       // white of the marks after inversion (scanner white)
 
@@ -40,17 +40,6 @@ const N_SPECKS = 450, N_FIBRES = 8, N_SCRATCHES = 3, N_HAIRLINES = 5;
 // end showed nothing there. From NEGLECTED up, flakes and lint big enough to be seen on it join them, a negative left out of its sleeve
 // (sizes and counts by eye: a choice); below it the field is the measured one, mark for mark.
 const NEGLECTED = 0.3, N_FLAKES = 70, N_LINT = 12;
-
-function rng(seed) {                 // mulberry32
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Marks for a frame with the given aspect (long / short side), from `seed`. */
 export function dustField(seed, aspect) {
