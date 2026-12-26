@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.13**: **Limato: una limatura vera.** Rifatta sulle misure di stampe d'epoca (Winogrand, Cohen).
+  - Ogni lato ha il suo spessore: uno quasi a filo, uno pesante. Pochi tagli lunghi e dritti, qualche scalino dove la lima è ripassata, a volte un punto rovinato vicino a un angolo.
+  - Il bordo verso la foto non è più pulito: ha intacchi e ruvidità, e angoli meno tondi. Lo spessore medio resta quello scelto (0,25 %).
 - **v7.12**: **Istogramma sulla foto, in alto a sinistra.** Sul telefono non occupa più una riga sopra i comandi: quello spazio torna alla foto. Mentre scorri le pellicole si toglie di mezzo.
 - **v7.11**: **Istogramma: si accende dal menu ⋯.**
   - Sul telefono c'era già, ma solo toccando il numero di un valore. Acceso, resta sopra i comandi anche per le foto dopo, finché non lo nascondi.
