@@ -56,7 +56,7 @@ const stage = $('stage'), view = $('view');
 const ctx = view.getContext('2d', { colorSpace: 'display-p3' });
 
 let gpu = false;
-let engine = null;          // sf.Engine for the current photo (its input colour space is fixed at construction)
+let engine = null;          // sf.Engine, kept while the stock and the input colour space stay (syncEngine)
 let engineParams = '';      // JSON last given to `engine.update` (re-sending it is a no-op)
 let engineFilm = '';        // the stock `engine` was built for
 let engineP3 = false;       // and the photo's colour space
@@ -133,6 +133,7 @@ const wholeFrame = ({ photo, crop }, region) => {
 function renderParams(s, { noGrain = false, region = null } = {}) {
   const { u, film, scanner, photo, auto } = s;
   return {
+    settings: { lut_resolution: region?.lowTable ? SCAN_TABLE_LOW : SCAN_TABLE },   // always sent: the engine merges updates
     camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000, lens_blur_um: LENS_BLUR_UM },
     // P3 photos end up in Display P3 (same transfer curve as sRGB, so tones are
     // identical): the engine's sRGB-only gamut compression was squeezing
@@ -187,15 +188,14 @@ function renderParamsJson(s, noGrain = false, tileMm = 0, region = null, filmCac
   return JSON.stringify(tileMm ? deepMerge(p, { camera: { film_format_mm: tileMm } }) : p);
 }
 
-// One engine per photo (the input colour space is fixed at construction); the film and the scanner are all updates.
-/** The engine set up for the shot `s` (built once per photo: the input colour space is fixed at construction), updated with the
- * render params; the parse / merge / rebuild is skipped when they did not change (most sliders are ours: exposure, lens,
+/** The engine set up for the shot `s` (kept from photo to photo; built again for another stock or input
+ * colour space, fixed at construction), updated with the render params; the parse / merge / rebuild is skipped when they did not change (most sliders are ours: exposure, lens,
  * grain, texture). Calibration inputs (camera EV, enlarger filters, ... see spektrafilm-wasm Engine.update) are ignored by
  * update: none of ours change after the build. */
 // The engine's output gamut compression stays off (renderParams). Also at construction: the engine would otherwise build its
 // default compressor's table first (~0.55 s of desktop wasm, once per session), which the first update then drops.
 const NO_GAMUT = { algorithm: 'off' };
-/** Give the engine up (another photo or stock builds a new one). After a panic it is still borrowed and free() throws:
+/** Give the engine up (the next syncEngine builds a new one). After a panic it is still borrowed and free() throws:
  * it is left where it is, a reload clears it. */
 function dropEngine() {
   if (!enginePanicked) engine?.free();
@@ -471,6 +471,14 @@ const invUniform = ({ u, scanner, inv }) => (neutralScan(scanner) ? invertUnifor
 // input events, short enough that the exact render follows at once); then one render if the drag left a reduced preview on
 // screen (render).
 const SLIDER_REST_MS = 250;
+// The engine's scan tables (settings.lut_resolution; the Frontier / Noritsu's has 3x its nodes a side): built again at each value of the
+// sliders below, ~90 ms of the main thread at the full size. While one of them turns the reduced preview has a smaller one: 13 halves
+// the time (Esposizione 2.7 -> 1.2 s for one drag) at a mean 0.13-0.28/255 from the full table, at most 4.7 (9: 0.8 s, at most 8).
+// At rest, in the loupe and in an export: always the full one, the engine's default.
+const SCAN_TABLE = 17, SCAN_TABLE_LOW = 13;
+const LAB_TABLE = new Set(['ev', 'halation', 'labD', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'mshift', 'yshift']);
+/** The slider `id` changes the scanner's table ('Nessuno': its bands read a table that only the halation touches). */
+const turnsTable = (id) => (neutralScan() ? id === 'halation' : LAB_TABLE.has(id));
 let sliderMovedAt = 0, sliderMoved = '', sliderRest = 0;
 const sliding = (id = sliderMoved) => sliderMoved === id && performance.now() - sliderMovedAt < SLIDER_REST_MS;
 function sliderInput(id) {
@@ -624,7 +632,7 @@ async function render() {
       const scale = low ? lowScale(sliderMoved) : 1;
       const frame = low ? { ...pv, w: Math.round(pv.w * scale), h: Math.round(pv.h * scale) } : pv, r = outFrame(frame.w, frame.h);
       photo.reduced = low;   // from the start: a rest timer during this render must still ask for the full one
-      const cs = OUT_SPACE, region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h };
+      const cs = OUT_SPACE, region = { x0: 0, y0: 0, fw: r.w, fh: r.h, W: r.w, H: r.h, lowTable: low && turnsTable(sliderMoved) };
       const g = gpu ? gpuInput(frame, 0, 0, r.w, r.h, s) : null, key = g && renderKey(s, region, g, r, cs);
       if (g) frames.scope(cacheScope(s, cs));
       const hit = key && frames.get(key);
@@ -969,7 +977,7 @@ async function loadPhoto(file, fresh = true) {
       bindPreview(preview);
     }
     if (gpu) log(`loaded${gpuMemory()}`);
-    dropEngine();   // the input colour space is fixed at construction
+    if (enginePanicked) dropEngine();   // (syncEngine builds another for a photo of another stock or colour space)
     // Where the photo starts from (Libreria's base and first undo step), taken before it shows: a slider moved while it develops is an edit.
     // The exposure is the first Auto's (runAuto).
     photo.opened = UI2_SNAPSHOT(); photo.opened.v.ev = null;
@@ -1003,7 +1011,7 @@ function photoUsable() {
 }
 
 /** Libreria (lib/library.js): show `p`, a photo decoded earlier and kept (its preview, AutoSetup, maps), without decoding it
- * again: its frame back on the GPU, a fresh engine (its input colour space is the photo's). Its settings are the library's to
+ * again: its frame back on the GPU. Its settings are the library's to
  * restore; the render follows them. False when a newer pick replaced it. */
 async function adoptPhoto(p) {
   if (exporting) return false;
@@ -1015,7 +1023,7 @@ async function adoptPhoto(p) {
     if (my !== loadSeq) return false;
     photo = p;
     bindPreview(p.preview);
-    dropEngine();
+    if (enginePanicked) dropEngine();   // as loadPhoto
     rotPending = 0;   // the turn is the photo's (photo.rot)
     showPreview({ later: true });
     photoUsable();

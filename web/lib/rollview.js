@@ -265,6 +265,7 @@ export function initRoll(api) {
   let timer = 0, busy = false, touched = 0;
   addEventListener('pointerdown', () => { touched = performance.now(); }, { capture: true });
   addEventListener('pointermove', (e) => { if (e.buttons) touched = performance.now(); }, { capture: true, passive: true });
+  grid.addEventListener('scroll', () => { touched = performance.now(); }, { passive: true });   // it runs on after the finger has left
   const soon = (ms = 0) => { clearTimeout(timer); timer = setTimeout(pump, ms); };
   /** The next thumbnail to develop, those in sight first; only on the sheet (the picker has its own developments, peek.js). */
   async function pump() {

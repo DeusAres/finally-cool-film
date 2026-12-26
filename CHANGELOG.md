@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.7**: **Più fluida con Frontier e Noritsu.**
+  - Mentre giri Esposizione, Halation o i comandi dello scanner la tabella dei colori si rifà più piccola: con Esposizione i fotogrammi più lenti passano da 117 a 33 ms (misurato qui, non su iPhone). Appena ti fermi torna quella piena: la foto ferma e quella salvata sono identiche a prima.
+  - Il foglio dei provini non sviluppa miniature finché scorre, anche quando corre da solo.
+  - Passando alla foto accanto il motore non si ricostruisce più.
 - **v7.6**: **Meno memoria quando salvi: il momento in cui l'iPhone può chiudere la pagina.**
   - Una foto da 24 MP (quelle dell'iPhone 15) si legge a strisce anche quando va ridotta: il picco scende da 486 a 368 MB (misurato qui, non su iPhone). La foto salvata è la stessa (al più 2 livelli su 255 su qualche pixel).
   - «Tutte le foto» non legge più un file mentre sta ancora leggendo una miniatura, e aprire un'altra foto dallo zoom lascia prima quella grande.
