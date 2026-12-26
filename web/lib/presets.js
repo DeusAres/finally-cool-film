@@ -8,9 +8,10 @@ import { TONE_STEPS } from './look.js';
 
 const KEY = 'fcf_presets';
 
-// Controls removed since a look was saved (5.2: v3's Contrasto, Alte luci, Bianchi, Nero, always 0 in v4; 7.9: intera's print along the strip):
+// Controls removed since a look was saved (5.2: v3's Contrasto, Alte luci, Bianchi, Nero, always 0 in v4; 7.9: intera's print along the strip; 7.14: limato's
+// old width, 0.25 % in every saved state: with the measured shape it is a hairline, #filedWidth starts from its own default):
 // dropped from a preset and from a photo's kept state / base / patch, or it would never match today's snapshot, which lacks them.
-const REMOVED_IDS = ['contrast', 'highlight', 'whites', 'black', 'framePrint'];
+const REMOVED_IDS = ['contrast', 'highlight', 'whites', 'black', 'framePrint', 'filedPct'];
 export const dropRemoved = (s) => { if (s?.v) for (const id of REMOVED_IDS) delete s.v[id]; return s; };
 
 // ver 2 (4.66): Tono luci / ombre in -5..+5 (look.js TONE_STEPS); a preset saved before holds -1..+1, the same level x 5.

@@ -10,10 +10,9 @@
 // Styles (FRAME_STYLES):
 //   - nero: the rebate as a thin band (0.5 % of the long side by default, user's choice; Spessore 0.25-3 %) on all sides, cut straight by
 //     the scan crop;
-//   - limato: the darkroom "filed carrier": a thinner band (0.25 % on average by default, Spessore 0.1-1 %), its outer edge the carrier opening filed
-//     by hand (a few long straight cuts, each side its own width), its inner edge the gate's, nicked. No white of its own: beyond the filed edge the frame is transparent,
-//     the app's mat shows (user, 2026-11-08: "la parte nera è troppo spessa e un po' troppo irregolare, senza bordo
-//     bianco, tipo 0.25 %");
+//   - limato: the darkroom "filed carrier": a black band whose outer edge is the carrier's opening filed by hand, each side a long wedge, after a
+//     real one (FILED_SIDES; 0.75 % on average by default, Spessore 0.2-1.5 %). No white of its own: beyond the filed edge the frame is
+//     transparent, the app's mat shows (user, 2026-11-08: "senza bordo bianco");
 //   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, the app's mat around (6.24:
 //     it had the carrier's own off-white, a second, dirtier white inside the mat's). The
 //     strip is cut in the gaps, just past the picture, as a frame cut from its roll (7.9, user: "un bel ritaglio sensato"; from 5.6 it ran on
@@ -59,44 +58,26 @@ const GATE_TILT = 1 * PX12;            // mm, the most two ends of a side differ
 const GATE_RAMP = 1.5 * PX12;          // mm
 const GATE_RADIUS = 0.3;               // mm, corner radius: "slightly rounded". A visual choice, unverified
 
-// nero, limato: widths as fractions of the picture's long side (user's choice: "about 0.5 %").
+// nero: its width as a fraction of the picture's long side (user's choice: "about 0.5 %").
 export const NERO_DEFAULT = 0.005;     // nero: black rebate band (Spessore's default)
-// limato, measured on scans of real prints (Winogrand 1964-73, Cohen 1974; 843 px wide, 2026-12-26): each side has its own width (0.15-0.39 % of the
-// long side in one print) and tapers; the filed edge is a few long, nearly straight cuts, a step where two passes meet, at most one ragged patch;
-// the fine roughness is on the gate's edge, towards the picture. It was the reverse until 7.12. Lengths and depths below: visual, from those.
-// Spessore is the visible black's mean width (a fraction of the long side): the gate's bite + the band + the file's mean reach.
-export const FILED_DEFAULT = 0.0025;   // Spessore's default: the 0.25 % of 2026-11-08
-const FILED_ROUGH = 0.0045;            // the furthest the file reaches past the band. 0.6 % on every side was "un po' troppo irregolare" (user, 2026-11-08), 0.15 % a ruled line on a phone ("piu irregolare", 2026-12-26)
-const FILED_ROUGH_OF = 1.8;            // and never more than this many times Spessore: a hairline is filed finely
-const FILED_MEAN = 0.28;               // of that reach, its mean over the four sides. Measured (30 seeds, 1500 px)
-const FILED_GATE = 0.0007;             // the gate's bite, mean (GATE_EAT, NICK). Measured as above
-const FILED_MIN_BAND = 0.0003;         // the thinnest band: a side the file hardly touched still has its black
-const filedRough = (filed) => Math.min(FILED_ROUGH, FILED_ROUGH_OF * filed);
-const filedBand = (filed) => Math.max(FILED_MIN_BAND, filed - FILED_GATE - FILED_MEAN * filedRough(filed));
-const FILED_SIDES = [0.14, 0.35, 0.6, 0.95];   // how much of the reach each side was filed, dealt out at random: one side hardly touched, one heavy
-const FILED_CUT = [4, 14];             // mm, length of one file cut (straight)
-const FILED_STEP = [3, 9];             // mm between the starts of successive cuts
-const FILED_SLOPE = 0.006;             // mm per mm, the most a cut leans off the side's line
-const FILED_TAPER = 0.05;              // mm per mm: how steeply a cut runs out past its ends
-const FILED_LEAN = 0.7;                // share of a side's depth that is its own line: it leans and bows, the opposite side does not follow
-const FILED_KNEE = 0.6;                // share of the most the file reaches where its depth starts to bend
-const FILED_BURR = 0.002;              // mm, the file's teeth along the edge
-const FILED_PASSES = [1, 3];           // in the whole frame: steps where a second pass of the file ended
-const FILED_PASS = [0.12, 0.3];        // of the reach, their height (0.06-0.16 % of the long side)
-const FILED_EDGE = [0.15, 0.7];        // mm, how fast they rise on one side,
-const FILED_FADE = [3, 9];             // mm, and fade on the other
-const FILED_RAGGED = 0.6;              // chance of the ragged patch, near a corner
-const FILED_TEETH = [1, 2.4];          // mm, its length
-// limato's gate, filed too: nicks and roughness into the picture
-const NICK_FINE = 0.016;               // mm, at its roughest: ~0.012 % of the long side rms over a side, in patches of ~3 mm
-const NICKS = [3, 8];                  // in the whole frame
-const NICK_DEEP = [0.018, 0.036];      // mm (0.05-0.1 %)
-const NICK_LONG = [0.08, 0.35];        // mm, half their length
-const NICK_RADIUS = 0.15;              // mm, the corners: ~0.4 % of the long side on the prints
-// Corner radius of the filed opening, in band widths. The opening is the picture's box grown by the band b: a corner of radius
-// r keeps the picture's corner inside while r <= (2 + sqrt 2) b = 3.4 b, hence at most 2 b. (It was 0.25-0.7 mm, safe with the
-// first 0.5 % band; on the 0.12 % band it cut the picture's corner: the photo showed square past the black, user 2026-11-08.)
-const FILED_RADIUS = [0.5, 2];
+// limato: a real filed carrier, the one of Mark Cohen's 1974 print (Art Institute of Chicago 49374, measured on its 843 px picture, 2026-12-26; user:
+// "prendi esempio da qualcosa di esistente"). Each side is a long wedge: the black's width along it, evenly spaced, over the mean of the four sides
+// (1.26 % of the long side there; here Spessore is that mean).
+export const FILED_DEFAULT = 0.0075;   // the user's choice among 0.45, 0.75 and the print's own width (2026-12-26). It was 0.25 %: at 24 MP, on a phone, a ruled line
+const FILED_SIDES = [
+  [1.58, 1.42, 1.29, 1.13, 1.03, 0.94, 0.90, 0.85, 0.74, 0.52, 0.42, 0.30],
+  [1.62, 1.41, 1.36, 1.37, 1.34, 1.27, 1.21, 1.12, 1.02, 0.87, 0.88, 0.76],
+  [1.26, 1.24, 1.21, 1.20, 1.19, 1.17, 1.16, 1.15, 1.13, 1.12, 1.12, 1.13],
+  [0.70, 0.68, 0.63, 0.60, 0.58, 0.64, 0.69, 0.71, 0.76, 0.81, 0.92, 1.04]];
+const FILED_LEAN = 0.18;               // another photo is not the same carrier: each end of a side is this much wider or narrower (share of the mean). Visual
+const FILED_STEP = [0.12, 0.24];       // the step where a second pass of the file began (0.22 there), sharp on one side (~0.4 mm),
+const FILED_FADE = [5, 9];             // mm, fading on the other (7 there)
+const FILED_TEETH = [2.5, 4];          // mm, the gnawed patch near a corner (3.3 there),
+const FILED_TOOTH = 0.26;              // its teeth's height (0.25 % of the long side there, over the mean)
+const FILED_RAGGED = 0.6;              // chance of it. Visual
+const FILED_SHAKE = 0.014;             // mm: the hand's shake all along the edge, 0.013-0.019 % of the long side rms, ~0.15 mm long, there
+const FILED_LEAST = 0.2;               // the narrowest (0.24 there): the black never breaks
+const FILED_MOST = 2.1;                // the widest the black gets, over the mean: the canvas's margin
 const FILED_RAMP = 2.5 * PX12;         // mm: the carrier sits above the film, a little out of focus. Visual
 
 // intera: 135 film (ISO 1007), mm.
@@ -202,12 +183,12 @@ const rampPx = (mm, u) => Math.max(MIN_RAMP_PX, mm * u);
  * Spessore, nero's and limato's visible black (fraction of the long side). */
 function layout(style, W, H, width = style === 'nero' ? NERO_DEFAULT : FILED_DEFAULT) {
   const L = Math.max(W, H), S = Math.min(W, H), u = style === 'perforata' ? S / FILM_W : L / FRAME_MM;
-  const reach = Math.ceil((filedBand(width) + filedRough(width)) * L + rampPx(FILED_RAMP, u) / 2);   // limato: the band's furthest, its soft edge whole
+  const reach = Math.ceil(FILED_MOST * width * L + rampPx(FILED_RAMP, u) / 2);   // limato: the band's furthest, its soft edge whole
   const m = style === 'nero' ? [width * L, width * L]
     : style === 'limato' ? [reach, reach]
     : style === 'intera' ? [(GAP + CARRIER_MM) * u, (RAIL + CARRIER_MM) * u] : [0, 0];
   const ML = Math.round(m[0]), MS = Math.round(m[1]);
-  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: filedBand(width) * L, rough: filedRough(width) * L };
+  return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: width * L };
 }
 /** Integer px added on each side of a W x H picture: left = right = mx, top = bottom = my. */
 export function frameMargins(style, W, H, width) {
@@ -241,26 +222,11 @@ function rectDist(Q, x, y) {
   return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - rad;
 }
 
-/** limato: the gate's `edges` (px inwards) roughened, with a few nicks into the picture. */
-function nick(R, u, edges) {
-  for (const a of edges) {
-    const sd = (R() * 4294967296) >>> 0;
-    for (let i = 0; i < a.length; i++) {
-      const s = i / u, patch = smooth(0.5 + 0.8 * noise1(sd + 2, s / 3));
-      a[i] += NICK_FINE * u * (0.15 + 0.85 * patch) * (0.4 + 0.7 * noise1(sd, s / 0.05) + 0.5 * noise1(sd + 1, s / 0.17));   // mostly into the picture: the black never breaks
-    }
-  }
-  for (let n = Math.round(between(R, NICKS)); n > 0; n--) {
-    const a = edges[(R() * 4) | 0], c = R() * a.length, half = between(R, NICK_LONG) * u, deep = between(R, NICK_DEEP) * u;
-    for (let i = Math.max(0, Math.ceil(c - half)), e = Math.min(a.length, c + half); i < e; i++) a[i] += deep * (1 - Math.abs(i - c) / half);
-  }
-}
-
 /**
  * The camera gate: the picture's window, its sides moved 1-3 px (at 12 MP) inwards along a slow wave and a slight tilt.
  * `safe`: film-space box where the picture is certainly whole (nothing to draw).
  */
-function gate(R, g, filed) {
+function gate(R, g) {
   const { u, ML, MS, L, S, FW, FH } = g, lenL = L / u, lenS = S / u;
   const eat = (along, origin, len) => {
     const sd = (R() * 4294967296) >>> 0, tilt = (R() - 0.5) * GATE_TILT;
@@ -273,9 +239,8 @@ function gate(R, g, filed) {
   };
   const oL = ML / u, oS = MS / u;
   const l = eat(FH, oS, lenS), r = eat(FH, oS, lenS), t = eat(FW, oL, lenL), b = eat(FW, oL, lenL);
-  if (filed) nick(R, u, [l, r, t, b]);
-  const rad = (filed ? NICK_RADIUS : GATE_RADIUS) * u, ramp = rampPx(GATE_RAMP, u);
-  const inset = (GATE_EAT[1] + GATE_TILT + (filed ? NICK_FINE + NICK_DEEP[1] : 0)) * u + rad + ramp + 2;
+  const rad = GATE_RADIUS * u, ramp = rampPx(GATE_RAMP, u);
+  const inset = (GATE_EAT[1] + GATE_TILT) * u + rad + ramp + 2;
   return { rect: roughRect(ML, MS, ML + L, MS + S, l, r, t, b, [rad, rad, rad, rad]), ramp,
     safe: [ML + inset, MS + inset, ML + L - inset, MS + S - inset] };
 }
@@ -287,46 +252,31 @@ function pictureCover(F, x, y) {
 }
 
 /**
- * The filed opening (limato): the picture's box grown by the band, then by the file (its outer edge ends the black). Each side has its share of
- * the filing and its own line; the opening is the outer envelope of a few long straight cuts, with the rare step where a second pass ended and,
- * in some frames, one ragged patch near a corner.
+ * The filed opening (limato): the picture's box and, on each side, the black measured on a real filed carrier (FILED_SIDES), dealt out and turned by
+ * the seed, its ends leaning a little more or less; one side has the step of a second pass, in some frames one a gnawed patch near a corner.
  */
-/** `d` up to `most`, bending from FILED_KNEE of it: a cut that would go deeper keeps its shape (cut off, it ran dead straight along the canvas). */
-const roll = (most, d) => { const k = FILED_KNEE * most; return d <= k ? d : k + (most - k) * (1 - Math.exp((k - d) / (most - k))); };
 function filedOpening(R, g) {
-  const { u, ML, MS, L, S, FW, FH, band } = g, rough = g.rough / u;
-  const share = FILED_SIDES.map((v) => [R(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v), passes = [0, 0, 0, 0];
-  for (let n = Math.round(between(R, FILED_PASSES)); n > 0; n--) passes[(R() * 4) | 0]++;
-  const ragged = R() < FILED_RAGGED ? (R() * 4) | 0 : -1;
+  const { u, ML, MS, L, S, FW, FH, band } = g, mean = band / u;
+  const order = [0, 1, 2, 3].map((v) => [R(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  const stepped = (R() * 4) | 0, ragged = R() < FILED_RAGGED ? (R() * 4) | 0 : -1;
   const side = (along, k) => {
-    const len = along / u, a = new Float32Array(along), sd = (R() * 4294967296) >>> 0, most = rough * share[k];
-    const each = (from, to, f) => { for (let i = Math.max(0, Math.ceil(from * u)), e = Math.min(along, to * u); i < e; i++) a[i] = Math.max(a[i], f((i + 0.5) / u)); };
-    const lean0 = R(), lean1 = R(), bow = R() - 0.5;
-    const line = (s) => { const t = s / len; return most * FILED_LEAN * Math.max(0, lean0 + (lean1 - lean0) * t + bow * 4 * t * (1 - t)); };
-    let w = R();
-    for (let s = -FILED_CUT[1] / 2; s < len; s += between(R, FILED_STEP)) {
-      w = 0.6 * w + 0.4 * R();                                   // the hand's depth: mean-reverting
-      // straight between its ends; past them it runs out at FILED_TAPER: where it meets its neighbour, a kink, not a step
-      const n = between(R, FILED_CUT), c = s + n / 2, depth = line(c) + most * w * w, slope = (R() - 0.5) * 2 * FILED_SLOPE;
-      const reach = n / 2 + (depth + FILED_SLOPE * n / 2) / FILED_TAPER;
-      each(c - reach, c + reach, (p) => depth + slope * Math.max(-n / 2, Math.min(n / 2, p - c)) - FILED_TAPER * Math.max(0, Math.abs(p - c) - n / 2));
+    const len = along / u, prof = FILED_SIDES[order[k]], turned = R() < 0.5, sd = (R() * 4294967296) >>> 0, a = new Float32Array(along);
+    const e0 = (R() - 0.5) * 2 * FILED_LEAN, e1 = (R() - 0.5) * 2 * FILED_LEAN;
+    const p0 = len * (0.2 + 0.6 * R()), way = R() < 0.5 ? -1 : 1, high = k === stepped ? between(R, FILED_STEP) : 0, fade = between(R, FILED_FADE);
+    const n = k === ragged ? between(R, FILED_TEETH) : 0, q0 = R() < 0.5 ? 1.5 + 1.5 * R() : len - n - 1.5 - 1.5 * R();
+    for (let i = 0; i < along; i++) {
+      const s = (i + 0.5) / u, t = turned ? 1 - s / len : s / len, f = Math.min(prof.length - 1.001, t * (prof.length - 1)), j = f | 0;
+      let w = prof[j] + (prof[j + 1] - prof[j]) * (f - j) + e0 + (e1 - e0) * t;
+      const x = (s - p0) * way;
+      if (high) w += high * (x < 0 ? smooth(1 + x / 0.4) : Math.max(0, 1 - x / fade));
+      if (n && s > q0 && s < q0 + n) w += FILED_TOOTH * smooth(5 * (s - q0) / n) * smooth(5 * (q0 + n - s) / n) * (0.55 + 0.45 * noise1(sd + 1, s / 0.3));
+      w = Math.max(FILED_LEAST, Math.min(FILED_MOST - 0.05, w)) * mean - (GATE_EAT[0] + GATE_EAT[1]) / 2   // the gate's bite is black too
+        + FILED_SHAKE * (0.75 * noise1(sd, s / 0.14) + 0.4 * noise1(sd + 2, s / 0.9)) * Math.min(1, mean / 0.15);
+      a[i] = -Math.max(0, w) * u;   // negative: the opening grows outwards
     }
-    for (let n = passes[k]; n > 0; n--) {
-      const p0 = between(R, [4, len - 4]), way = R() < 0.5 ? -1 : 1, fade = between(R, FILED_FADE), edge = between(R, FILED_EDGE);
-      const high = rough * between(R, FILED_PASS), base = a[Math.min(along - 1, (p0 * u) | 0)];
-      each(p0 - fade, p0 + fade, (p) => { const x = (p - p0) * way; return base + high * (x < 0 ? 1 + x / edge : 1 - x / fade); });
-    }
-    if (k === ragged) {
-      const n = between(R, FILED_TEETH), p0 = R() < 0.5 ? between(R, [1, 4]) : len - n - between(R, [1, 4]);
-      const base = a[Math.max(0, Math.min(along - 1, (p0 * u) | 0))];
-      each(p0, p0 + n, (p) => base + rough * 0.45 * smooth(4 * (p - p0) / n) * smooth(4 * (p0 + n - p) / n) * Math.max(0, 0.4 + noise1(sd + 1, p / 0.22)));
-    }
-    for (let i = 0; i < along; i++) a[i] = -roll(rough, a[i] + FILED_BURR * noise1(sd, (i + 0.5) / u / 0.015)) * u;   // negative: the opening grows outwards
     return a;
   };
-  const radii = [0, 1, 2, 3].map(() => (FILED_RADIUS[0] + (FILED_RADIUS[1] - FILED_RADIUS[0]) * R()) * band);
-  return { rect: roughRect(ML - band, MS - band, ML + L + band, MS + S + band, side(FH, 0), side(FH, 1), side(FW, 2), side(FW, 3), radii),
-    ramp: rampPx(FILED_RAMP, u) };
+  return { rect: roughRect(ML, MS, ML + L, MS + S, side(FH, 0), side(FH, 1), side(FW, 2), side(FW, 3), [0, 0, 0, 0]), ramp: rampPx(FILED_RAMP, u) };
 }
 
 // ---------- colours ----------
@@ -722,7 +672,7 @@ const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perfo
 
 /** Everything a style draws from (style, seed, W, H, the options). The same fields for every style, so every scene has one shape. */
 function buildScene(style, seed, W, H, { width, hole, mono, no, name }) {
-  const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g, style === 'limato');
+  const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g);
   const opening = style === 'limato' ? filedOpening(R, g) : null;
   const P = palette(R() * 4294967296, g, mono);
   const T = style === 'intera' ? strip(R, g, { no, name }) : style === 'perforata' ? sprockets(R, g, { no, name }) : null;

@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.14**: **Limato preso da una stampa vera.** (utente: "prendi esempio da qualcosa di esistente")
+  - La forma è misurata sul portanegativi limato di una stampa di Mark Cohen del 1974: ogni lato è un cuneo inclinato, con uno scalino dove la lima è ripassata e a volte un tratto rosicchiato. Cambia da una foto all'altra.
+  - Il nero medio è 0,75 % (era 0,25 %: su una foto grande non si vedeva). Lo Spessore va da 0,2 a 1,5 %; quello scelto prima riparte da 0,75 %.
 - **v7.13**: **Limato: una limatura vera.** Rifatta sulle misure di stampe d'epoca (Winogrand, Cohen).
   - Ogni lato ha il suo spessore: uno quasi a filo, uno pesante. Pochi tagli lunghi e dritti, qualche scalino dove la lima è ripassata, a volte un punto rovinato vicino a un angolo.
   - Il bordo verso la foto non è più pulito: ha intacchi e ruvidità, e angoli meno tondi. Lo spessore medio resta quello scelto (0,25 %).

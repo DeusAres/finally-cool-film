@@ -42,7 +42,7 @@ const GROUPS = [
 // width, colour; Cornice and the Carrier limato's Spessore); Esposizione, Raddrizza, the crop and the turns stay the photo's.
 // A slider with no tool of its own, set by a button of the tool it belongs to (sliderPane): alone it does nothing. id of the tool: its id
 const PART = { vignette: 'falloff' };
-export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'frameNo'];
+export const MAT_IDS = ['frame', 'borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedWidth', 'holeColor', 'frameNo'];
 const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner' || g.id === 'effects').flatMap((g) => g.tools)
   .filter((id) => id !== 'scan' && id !== 'ev'), ...Object.values(PART), ...MAT_IDS];
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
@@ -128,7 +128,7 @@ export const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentC
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
 // (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (10 px per tick);
 // swatches; the app reads #borderPct / #borderColor (app.js). The Cornice (filmframe.js) sits next to it: #frame.
-const FILED_TICK = 0.05, FILED_BIG = 0.25, FILED_PX = 300;
+const FILED_TICK = 0.05, FILED_BIG = 0.5, FILED_PX = 150;
 const NERO_TICK = 0.25, NERO_BIG = 0.5, NERO_PX = 110;   // the Bordo nero's (6.24): 0.25-3 %
 const BORDER_TICK = 0.25, BORDER_PX = 40, SWATCHES = ['#ffffff', '#f3ead8', '#d9d4cc', '#111111'];
 // the holes' colour (intera, perforata; 5.6): the scanner's black (filmframe.js HOLE, the default) or the Bordo's light ones
@@ -726,10 +726,10 @@ export function initUI2(api) {
     bp.value = store.get('fcf_borderPct') ?? (legacy === '0' ? 0 : 1);
     bc.value = store.get('fcf_borderColor') || SWATCHES[0];
     fr.value = Math.max(0, FRAME_STYLES.indexOf(store.get('fcf_frame')));
-    // Carrier limato's Spessore: the visible black, % of the long side (filmframe.js FILED_DEFAULT 0.25 %), a dial as Bordo's
-    // (FILED_TICK % a tick, a number every FILED_BIG %, FILED_PX px per 1 %: 0.1-1 % fits the panel's width); shown with limato. The Bordo
+    // Carrier limato's Spessore: the visible black, % of the long side (filmframe.js FILED_DEFAULT), a dial as Bordo's
+    // (FILED_TICK % a tick, a number every FILED_BIG %, FILED_PX px per 1 %); shown with limato. The Bordo
     // nero has its own (NERO_*), a value apart: the two blacks are not the same width.
-    const fp = $('filedPct'), np = $('neroPct'), fpRow = $('filedRow');
+    const fp = $('filedWidth'), np = $('neroPct'), fpRow = $('filedRow');
     const filedFmt = (v) => `Spessore ${num(+(+v).toFixed(2))}%`;
     for (const [inp, dial, tick, big, px, home] of [[np, 'neroRuler', NERO_TICK, NERO_BIG, NERO_PX, NERO_DEFAULT], [fp, 'filedRuler', FILED_TICK, FILED_BIG, FILED_PX, FILED_DEFAULT]]) {
       inp.value = store.get(`fcf_${inp.id}`) ?? inp.value;

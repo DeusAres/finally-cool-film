@@ -739,7 +739,7 @@ const frameLayer = $('frameLayer'), fctx = frameLayer.getContext('2d'), matLayer
 const dustAmount = () => +$('dust').value;
 const frameStyle = () => FRAME_STYLES[+$('frame').value] || 'none';
 /** Spessore (Cornice, ui2.js), nero's or limato's, fraction of the long side; undefined for the others. */
-const frameWidth = () => ({ nero: +$('neroPct').value / 100, limato: +$('filedPct').value / 100 })[frameStyle()];
+const frameWidth = () => ({ nero: +$('neroPct').value / 100, limato: +$('filedWidth').value / 100 })[frameStyle()];
 /** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, the number; and the stock's kind. */
 const frameOpts = () => ({ width: frameWidth(), hole: hexRgb($('holeColor')?.value, FRAME_OPTS.hole), mono: !!filmOf(film).grain.bw, no: +$('frameNo').value, name: filmOf(film).short.toUpperCase() });
 const frameKey = () => `${frameStyle()}|${photo.grainSeed}|${view.width}x${view.height}|${frameOptsKey(frameOpts())}`;
@@ -1588,7 +1588,7 @@ for (const id of Object.keys(FORMAT)) {
   $(id).previousElementSibling.addEventListener('dblclick', zero);
   onThumbDoubleTap($(id), zero);
 }
-for (const id of ['borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedPct', 'holeColor', 'frameNo']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen({ smooth: id === 'matRatio' }); });
+for (const id of ['borderPct', 'borderColor', 'matRatio', 'neroPct', 'filedWidth', 'holeColor', 'frameNo']) $(id).addEventListener('input', () => { drawOverlays(); if (viewport.isFitted()) fitToScreen({ smooth: id === 'matRatio' }); });
 $('reseed').addEventListener('click', () => {
   if (!photo) return;
   photo.dustSeed = newDustSeed();
