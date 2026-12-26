@@ -7,7 +7,7 @@
 import { store } from './util.js';
 import { LOGS, logFolder, pickLogFolder, writeLog } from './android.js';
 
-const KEY = 'fcf_log', PREV = 'fcf_log_prev', BUSY = 'fcf_busy', MAX_LINES = 300;
+const KEY = 'fcf_log', PREV = 'fcf_log_prev', BUSY = 'fcf_busy', OPEN = 'fcf_open', MAX_LINES = 300;
 
 const { get: read, set: write } = store;
 
@@ -37,16 +37,26 @@ export const logText = () => lines.join('\n');
 export const prevLogText = () => prev;
 
 /** Mark risky work in progress (e.g. 'export'); pass null when it finished. `flush`: also persist the log now (a decode or
- * an export, so the lines leading up to a crash survive the persist throttle; not per render, that would undo it). */
+ * an export, a whole render, so the lines leading up to a crash survive the persist throttle; not per step of a slider, that would undo it). */
 export const setBusy = (what, flush = false) => {
   write(BUSY, what);
   if (flush) flushLog();
 };
 
-/** What the previous session was doing when it died, or null if it ended cleanly. */
+// On screen: a page left or sent to the background clears it, one the system closed does not (a tab killed at rest left no trace, user 2026-12-26).
+const wasOpen = read(OPEN);
+const onScreen = () => write(OPEN, document.visibilityState === 'visible' ? '1' : null);
+onScreen();
+document.addEventListener('visibilitychange', onScreen);
+addEventListener('pagehide', () => write(OPEN, null));
+addEventListener('pageshow', onScreen);
+
+/** What the previous session was doing when it died, or null if it ended cleanly or at rest. In the log too: the log is what gets sent (the user's
+ * of 2026-12-26 did not have what the panel's title said). */
 export function takeCrashMarker() {
   const what = read(BUSY);
   write(BUSY, null);
+  if (what || wasOpen) log(`the previous session was closed while ${what ? `at work: ${what}` : 'at rest'}`);
   return what;
 }
 
