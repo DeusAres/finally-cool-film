@@ -11,6 +11,7 @@ import { thumbFromImage } from './library.js';
 import { LOOK_BAR } from './filmbands.js';
 import { enter } from './motion.js';
 import { DESK, signed } from './util.js';
+import { ACTION_MS } from './pill.js';
 import { svg, stepSays, lookOf } from './ui2.js';
 
 const QUIET_MS = 500;    // the thumbnails go on this long after the last touch (a choice: longer than between two taps of a run)
@@ -154,7 +155,9 @@ export function initRoll(api) {
     for (let i = 0; i < mine.length; i++) {   // the first that opens
       if (await bring(i)) {
         settle(mine, live.hist[0]); paint(); soon(); keep();
-        if (edited || before.items.length > 1) ui.note(files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto', { action: 'Torna a prima', run: () => { const i = before.cur; back(); cur = -1; bring(i); } });
+        const mind = edited || before.items.length > 1, said = files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto';
+        if (mind) ui.note(said, { action: 'Torna a prima', run: () => { const i = before.cur; back(); cur = -1; bring(i); } });
+        else if (api.waiting()) ui.note(said, { action: 'Torna a prima', run: api.waiting() });   // the roll the welcome offered (resume.js)
         return;
       }
       if (items !== mine || cur !== i) return;
@@ -171,12 +174,18 @@ export function initRoll(api) {
     if (more.length < files.length) ui.note(more.length ? `Aggiunte ${more.length}: le altre c’erano già` : 'C’erano già');
     return more;
   }
+  let gone = [], goneAt = 0;   // taken away one after the other, each while the last one's Annulla was there: it gives them all back
   async function drop() {
     if (items.length < 2) return;
+    if (performance.now() - goneAt > ACTION_MS) gone = [];
     const i = cur, it = items[i];
     if (it === live) { ui.flush(); stow(); }
     items = items.filter((x) => x !== it); cur = Math.min(i, items.length - 1);
-    ui.note(`Tolta la foto ${i + 1}`, { action: 'Annulla', run: () => { items.splice(Math.min(i, items.length), 0, it); if (i <= cur) cur++; paint(); keep(); } });
+    gone.push([i, it]); goneAt = performance.now();
+    ui.note(gone.length > 1 ? `Tolte ${gone.length} foto` : `Tolta la foto ${i + 1}`, { action: 'Annulla', run: () => {
+      for (const [i, it] of gone.reverse()) { items.splice(Math.min(i, items.length), 0, it); if (i <= cur) cur++; }
+      gone = []; paint(); keep();
+    } });
     await bring(cur); keep();
   }
 

@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.5**: **Quello che togli si può riprendere.**
+  - Rullino: se togli più foto di fila, un solo Annulla le ridà tutte, con le loro modifiche. Prima tornava solo l'ultima.
+  - All'apertura: se c'era un rullino da riprendere e scegli un'altra foto, «Torna a prima» te lo ridà. Prima spariva in silenzio.
+  - Preset: se ne salvi uno con un nome che c'è già, Annulla rimette quello di prima.
+  - Computer, Libreria: Annulla anche dopo Canc.
 - **v7.4.1**: **«Solo questa foto» non salva più un'altra foto.** Nel rullino, con in mano una foto che non si apre, salvava l'ultima aperta prima. Ora il tasto è spento e dice perché.
 - **v7.4**: **Ogni comando dice dove va, e ha lo stesso nome dappertutto.**
   - Temperatura: un fiocco e una fiamma al posto di − e +. Prima il + scaldava la foto ma abbassava il numero.

@@ -4,7 +4,8 @@
 
 import { enter, leave } from './motion.js';
 
-const NOTE_MS = 2600, ACTION_MS = 6000;   // a note's stay, one with an action to tap (choices: time to read, time to decide)
+export const ACTION_MS = 6000;   // a note with an action to tap stays this long (a choice: time to decide)
+const NOTE_MS = 2600;   // any other (a choice: time to read)
 const SLOW_MS = 500;                      // a development shorter than this says nothing (a frame from the cache, a fast phone)
 const GIVE_UP_MS = 20000;                 // a development that never reports back stops being announced
 

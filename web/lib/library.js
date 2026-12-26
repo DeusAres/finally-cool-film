@@ -28,6 +28,7 @@ import { isRaw } from './raw.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
 import { zipWriter, ZIP_PART_MAX } from './zip.js';
 import { MOTION, enter, reduced } from './motion.js';
+import { ACTION_MS } from './pill.js';
 import { svg } from './ui2.js';
 
 const $ = (id) => document.getElementById(id);
@@ -535,23 +536,33 @@ export function initLibrary(api) {
     if ($('lbstop')) $('lbstop').onclick = () => { busyBatch = false; drawCol(); };
   }
 
-  /** Remove the targets from the library and the index (their files are not touched). */
+  /** Remove the targets from the library and the index (their files are not touched), given back by the note's Annulla. */
   function remove() {
     const ts = new Set(targets());
     if (!ts.size || busyBatch) return;
+    stash();   // the shown one's last settings go with it, to come back with it
+    const was = shown, had = kept, at = cur;
     deletePhotos([...ts].map((e) => e.key));
     for (const e of ts) {
       byKey.delete(e.key); byId.delete(e.id); sel.delete(e.id);
-      for (const u of [e.look, e.thumb]) if (u) URL.revokeObjectURL(u);
       if (e === shown) shown = null;
     }
     const next = ordered().find((e) => !ts.has(e) && ordered().indexOf(e) > ordered().indexOf(cur)) || ordered().find((e) => !ts.has(e));
     entries = entries.filter((e) => !ts.has(e)); kept = kept.filter((e) => !ts.has(e));
     reindex();
     if (ts.has(cur)) { cur = next || null; if (cur) { sel.add(cur.id); anchor = cur; } }
-    toast(`${ts.size} foto rimosse dalla libreria`);
-    syncChrome();
-    if (entries.length) { drawGrid(); drawCol(); } else setView('dev');
+    const drawn = () => { syncChrome(); if (entries.length) { drawGrid(); drawCol(); } else setView('dev'); };
+    drawn();
+    const over = setTimeout(() => { for (const e of ts) for (const u of [e.look, e.thumb]) if (u) URL.revokeObjectURL(u); }, ACTION_MS + 1000);   // once they cannot come back
+    api.note(ts.size > 1 ? `${ts.size} foto tolte dalla libreria` : 'Foto tolta dalla libreria', { action: 'Annulla', run: () => {
+      clearTimeout(over);
+      const back = [...ts].filter((e) => !byKey.has(e.key));   // (added again by hand meanwhile: that one stays)
+      for (const e of back) { byKey.set(e.key, e); byId.set(e.id, e); putPhoto(record(e)); }
+      entries = [...entries, ...back]; kept = [...kept, ...had.filter((e) => back.includes(e))]; reindex();
+      if (!shown && back.includes(was) && api.current() === was.photo) shown = was;
+      if (back.includes(at)) { cur = anchor = at; sel = new Set(back.map((e) => e.id)); }
+      if (view !== 'lib') setView('lib'); else drawn();
+    } });
   }
   /** Entries in name order, `i` their index (byName). */
   function reindex() { entries.sort(cmpName); entries.forEach((e, i) => { e.i = i; }); }

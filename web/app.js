@@ -1845,7 +1845,7 @@ if (UI2) {
     ...between,
   });
   roll = initRoll({
-    ui: ui2, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, autoOn: scanAutoOn, clampEv, log, ...between,
+    ui: ui2, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, clampEv, log, ...between,
     live: () => (loadingPhoto ? null : photo),
   });
   resume = initResume($('helloResume'), {

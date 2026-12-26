@@ -152,6 +152,31 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pkbar [data-tab=Ilford]'); await p.waitForTimeout(600); await u.quiet(); await p.click('.u2pkgo.prev'); await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(2500);
     const other = await p.evaluate(() => [document.getElementById('stock').value, document.querySelectorAll('#peek canvas').length, document.querySelector('.u2pkbar .on').dataset.tab].join()); ok('from the picker to another photo: its film, no preview left over it', other === 'kodak_gold_200,0,Kodak', other); await p.context().close();
   };
+  // what is taken away can be taken back: two photos in a row, a preset saved over another, the roll the welcome offered, the Libreria's
+  const undoes = async (p) => { await p.click('#u2pill button'); await p.waitForTimeout(400); };
+  const taken = async () => {
+    const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles(['a', 'b', 'c', 'd'].map((n) => file(`${n}.jpg`))); await u.quiet();
+    const row = () => p.evaluate(() => [...document.querySelectorAll('#u2roll .u2fr:not(.add) .ad')].map((e) => e.textContent || '-').join(' ')), cell = async (n) => { await p.click(`#u2roll .u2fr:nth-child(${n})`); await p.waitForTimeout(300); await u.quiet(); };
+    for (const n of [2, 3]) { await cell(n); for (let i = 0; i < n; i++) await p.click('#u2roll [data-id=ev] [data-d="1"]'); await p.waitForTimeout(700); await u.quiet(); }
+    await cell(2); const had = await row(); await p.click('#u2dropit'); await p.waitForTimeout(300); await u.quiet(); await p.click('#u2dropit'); await p.waitForTimeout(300); const less = await row(); await undoes(p); const back = await row();
+    ok('Togli twice: one Annulla gives both back, with their edits', less.split(' ').length === 2 && back === had && /0,2 .*0,3/.test(back), `${had}; ${less}; ${back}`); await u.quiet(); await p.waitForTimeout(2200);
+    // the page closes; another photo in the welcome's place of that roll
+    await p.reload(); await p.waitForSelector('#u2resume'); await p.setInputFiles('#pick', file('z.jpg')); await u.quiet(); await p.waitForTimeout(1500); await undoes(p); await p.waitForTimeout(1500); await u.quiet();
+    const again = await row(); ok('another photo instead of Riprendi: Torna a prima gives the roll back', again === had, again); await p.context().close();
+  };
+  const over = async () => {
+    const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg')); await u.quiet();
+    const films = () => p.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /preset/i.test(k)).flatMap((k) => JSON.parse(localStorage[k])).map((x) => [x.name, x.film ?? 'gold'])));
+    const save = async () => { await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=presets]'); await p.waitForTimeout(500); await p.fill('.u2pname', 'Estate'); await p.click('.u2psave'); await p.waitForTimeout(300); };
+    await save(); const first = await films(); await p.click('#u2pkdone'); await p.waitForTimeout(400); await u.stock('kodak_ektar_100'); await p.waitForTimeout(500); await u.quiet(); await save(); const second = await films(); await undoes(p); const back = await films();
+    ok('a preset saved over another: Annulla puts the first back', first !== second && back === first, `${first}; ${second}; ${back}`); await p.context().close();
+  };
+  const library = async () => {
+    const u = await open(DESK), { p } = u; await p.setInputFiles('#pick', [file('a.jpg'), file('b.jpg')]); await p.waitForTimeout(800); await u.quiet();
+    await p.evaluate(() => { const e = document.getElementById('ev'); e.value = +e.value + 0.5; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(900); await u.quiet(); const ev = await p.evaluate(val, 'ev');
+    await p.keyboard.press('g'); await p.waitForTimeout(500); await p.keyboard.press('Delete'); await p.waitForTimeout(400); const n = () => p.locator('#lbgrid .lbc').count(), less = await n(); await undoes(p); const all = await n(); await p.keyboard.press('Enter'); await p.waitForTimeout(700); await u.quiet();
+    const now = await p.evaluate(val, 'ev'); ok('Libreria, Delete: Annulla gives the photo back with its edits', less === 1 && all === 2 && now === ev, `${less}, ${all}, ${ev}, ${now}`); await p.context().close();
+  };
   const broken = async () => {   // a file that does not open, in hand: what is saved as "this photo" is not another one
     const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a photo') }]); await u.quiet();
     const can = async () => { await p.click('#u2export'); await p.waitForTimeout(300); const s = await p.evaluate(() => ['u2rollgo', 'u2full', 'u2ig'].map((id) => +!document.getElementById(id).disabled).join('')); await p.click('.u2x'); await p.waitForTimeout(300); return s; };
@@ -181,7 +206,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await broken(); await Promise.all([opening(), sheet(), seen()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await Promise.all([opening(), sheet(), seen()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

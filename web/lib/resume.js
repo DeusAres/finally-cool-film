@@ -5,18 +5,25 @@
 // time, the photo in hand first; the next roll replaces them. They stay on the device.
 import { lastRoll, putFile, putRoll, dropRoll } from './catalog.js';
 import { DESK } from './util.js';
+import { ACTION_MS } from './pill.js';
 
 const KEEP_MS = 1000;   // after the last render: past a run of − / + steps (ui2.js STEP_MS 600), so that it stays one undo step (a choice)
 
 /** `api`: { photo(); steady(): nothing is opening, landing or being put back; roll(): { cur, items } (rollview.js kept); open(roll); log }.
- * Returns { changed() }: call it after each full render, each redraw of the frame and the dust, each change of the roll. */
+ * Returns { changed(): call it after each full render, each redraw of the frame and the dust, each change of the roll;
+ * waiting(): null, or what opens the roll still offered on the welcome: another begun in its place gives it back for a while, and is not written over it before }. */
 export function initResume(box, api) {
-  let timer = 0, busy = false;
+  let timer = 0, busy = false, left = null, until = 0;   // left: the roll offered, neither taken nor refused; until: when the one begun in its place may replace it
   const stored = new Set(), refused = new Set();   // the ids whose file is kept, and those the browser would not take (no room)
   async function keep() {
     clearTimeout(timer); timer = 0;
     if (DESK.matches || !api.photo()?.after) return;
     if (busy || !api.steady()) { changed(); return; }
+    if (left) {
+      until ||= performance.now() + ACTION_MS;
+      if (performance.now() < until) { changed(); return; }
+      left = null;
+    }
     busy = true;
     try {
       const { cur, items } = api.roll();
@@ -47,9 +54,15 @@ export function initResume(box, api) {
     box.querySelector('b').textContent = n > 1 ? 'Riprendi il rullino' : 'Riprendi';
     if (src) box.querySelector('img').src = src; else box.querySelector('img').hidden = true;
     box.querySelector('i').textContent = n > 1 || r.of > n ? `${n} foto${r.of > n ? ` su ${r.of}: per le altre non c’era spazio` : ''}` : it.name;
-    box.hidden = false;
-    box.querySelector('#u2resume').onclick = () => { done(); for (const x of r.items) if (x.id) stored.add(x.id); api.open(r); };
-    box.querySelector('#u2forget').onclick = () => { done(); dropRoll(); };
+    box.hidden = false; left = r;
+    box.querySelector('#u2resume').onclick = take;
+    box.querySelector('#u2forget').onclick = () => { left = null; done(); dropRoll(); };
   })();
-  return { changed };
+  function take() {
+    const r = left; if (!r) return;
+    left = null; until = 0; URL.revokeObjectURL(box.querySelector('img')?.src ?? ''); box.hidden = true; box.replaceChildren();
+    for (const x of r.items) if (x.id) stored.add(x.id);
+    api.open(r);
+  }
+  return { changed, waiting: () => left && take };
 }

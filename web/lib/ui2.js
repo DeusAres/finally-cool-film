@@ -486,11 +486,12 @@ export function initUI2(api) {
     const name = pg.querySelector('.u2pname');
     const save = () => {
       const snap = api.snapshot();
-      const nm = name.value.trim() || freeName('Preset'), again = loadPresets().some((p) => p.name === nm);
+      const nm = name.value.trim() || freeName('Preset'), i = loadPresets().findIndex((p) => p.name === nm), was = loadPresets()[i];
       const kept = savePreset({ name: nm, ...lookOf(snap) });
       haptic();
       if (kept) { name.value = ''; redrawPresets(); }   // else the name typed stays
-      pill.note(kept ? `Preset «${nm}» ${again ? 'aggiornato' : 'salvato'}` : 'Preset non salvato: il browser non conserva i dati di questo sito');
+      if (kept && was) pill.note(`Preset «${nm}» sostituito`, { action: 'Annulla', run: () => { deletePreset(nm); putBack(was, i); redrawPresets(); } });
+      else pill.note(kept ? `Preset «${nm}» salvato` : 'Preset non salvato: il browser non conserva i dati di questo sito');
     };
     pg.querySelector('.u2psave').onclick = save;
     name.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); save(); } };
