@@ -29,6 +29,8 @@ const hash = () => { const c = document.getElementById('view'), d = c.getContext
   for (const [what, v] of WALK) {
     const ms = await go(p, what, v); if (what === 'scan') scan = v; else stock = v;
     const k = `${scan}/${stock}`; if (!(k in fresh)) { const q = await open(scan, stock); fresh[k] = await q.evaluate(hash); await q.context().close(); }
+    // app.js warmHyper compiles a shader once, at rest on the Frontier: it must not fall on the next switch, whose time tells whether the film was developed again
+    if (scan === 'frontier') await p.waitForFunction(() => /hyper tone shader ready/.test(localStorage.getItem('fcf_log')));
     if (await p.evaluate(hash) !== fresh[k]) { bad++; console.log(`  ${what} -> ${v}: not the pixels of a fresh page (${k})`); }
     if (what === 'scan' && ms > FAST * first) { bad++; console.log(`  scan -> ${v}: ${ms} ms, the first render ${first}: the film was developed again`); }
   }

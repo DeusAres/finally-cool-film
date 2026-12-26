@@ -56,7 +56,7 @@ addEventListener('pageshow', onScreen);
 export function takeCrashMarker() {
   const what = read(BUSY);
   write(BUSY, null);
-  if (what || wasOpen) log(`the previous session was closed while ${what ? `at work: ${what}` : 'at rest'}`);
+  if (what || wasOpen) { log(`the previous session was closed while ${what ? `at work: ${what}` : 'at rest'}`); flushLog(); }   // at once: a page that dies again while starting keeps it
   return what;
 }
 

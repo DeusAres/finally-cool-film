@@ -1200,6 +1200,9 @@ impl WgpuBackend {
         for wgsl in APP_CHAIN {
             self.cached_pipeline(wgsl, &declared_bindings(wgsl));
         }
+        // An empty submit sends the requests off: Chromium kept them queued until the next render, which then paid for the compiling
+        // (the first scanner switch after a warm-up at rest 1.3 s instead of 0.2, SwiftShader).
+        self.queue.submit(std::iter::empty());
     }
 
     fn encode_input_pass(&self, encoder: &mut wgpu::CommandEncoder, req: &InputPass, out: &wgpu::Buffer, w: u32, h: u32) {

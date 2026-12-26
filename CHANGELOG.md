@@ -6,6 +6,8 @@ Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
   - Effetti > Light leak. È luce che arriva sulla pellicola prima dello sviluppo: ogni pellicola e ogni scanner la rendono a modo loro (in bianco e nero è bianca). Rossa dove è poca, arancio e gialla dove è tanta.
   - Cinque forme prese da 20 foto vere: Banda, Vampata, Bordo, Fori (la luce dalle perforazioni), Angolo. Il tasto passa alla prossima, ogni volta diversa per posto, forza e colore; ogni foto ha le sue. Gira con la foto ed è la stessa nel file salvato.
   - Di base è spenta: le foto già fatte non cambiano.
+  - Il primo cambio di scanner non aspetta più: Hyper Tone, preparato a riposo dalla 7.14.1, su Chrome finiva dentro lo sviluppo dopo (qui da 1,3 a 0,2 s).
+  - Il log dice subito, all'avvio, che la pagina prima si era chiusa: se si richiude mentre parte, la riga resta.
 - **v7.14.1**: **Hyper Tone è pronto prima di usarlo, e il log dice cosa stava succedendo quando la pagina si chiude.**
   - I due log di chiusura su iPhone finiscono nello stesso punto: uno sviluppo con Hyper Tone appena acceso. La prima volta preparava anche il suo programma grafico in mezzo allo sviluppo (qui 2,9 s contro 0,7): ora lo fa prima, a riposo.
   - Da provare su iPhone: non è provato che la causa sia questa, qui la chiusura non si riproduce.
