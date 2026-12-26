@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.16**: **Noritsu: in controluce il soggetto si vede.** (dalla giuria cieca di esperti di pellicola, chiesta dall'utente)
+  - Con un cielo grande e chiaro lo scanner teneva buio il soggetto e il cielo restava grigio. Ora schiarisce di più, come farebbe un laboratorio.
+  - Cambiano solo le foto con un cielo o una zona molto chiara: su otto di prova, cinque; le altre tre sono identiche. I tramonti escono un po' più chiari: se serve, Densità giù.
+  - Sulle scansioni Noritsu vere l'errore medio resta lo stesso (`eval/giuria/`).
 - **v7.15**: **Light leak: la luce entrata nella macchina.** (utente: "dobbiamo includere anche i light leaks")
   - Effetti > Light leak. È luce che arriva sulla pellicola prima dello sviluppo: ogni pellicola e ogni scanner la rendono a modo loro (in bianco e nero è bianca). Rossa dove è poca, arancio e gialla dove è tanta.
   - Cinque forme prese da 20 foto vere: Banda, Vampata, Bordo, Fori (la luce dalle perforazioni), Angolo. Il tasto passa alla prossima, ogni volta diversa per posto, forza e colore; ogni foto ha le sue. Gira con la foto ed è la stessa nel file salvato.

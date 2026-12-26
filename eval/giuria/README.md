@@ -27,7 +27,7 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
 - **Control decks** (two judges, 33 pictures, Auto off, both orientations, one JPEG history): 33 right. Mean probability of being film: real 88-97, ours 14, plain digital 1-3.
   Named first: the tone scale (subject buried, sky held at grey), then the colour. A group born on film, denoised and sent through the app, proves nothing:
   the denoiser left brush strokes and film contrast was applied twice.
-- **Backlight on the Noritsu** (trial, not in the app): `V4_NORITSU_AUTO.highlight_margin` -0.08 -> -0.02. Mean L* against five real Noritsu frames (recon_model.py),
+- **Backlight on the Noritsu** (in the app since 7.16): `V4_NORITSU_AUTO.highlight_margin` -0.08 -> -0.02. Mean L* against five real Noritsu frames (recon_model.py),
   rms 4.6 -> 4.5: better at Night and Studio, Daylight worse (+4 -> +8). Of eight photos five open up, three stay to the pixel. One judge on blind pairs: new for
   statue, rocks, beach; old for the sunset (washed); "same" on the alley, which did change, and slight preferences between two identical pairs: that is the judge's noise.
   +0.06 washed the sunset out. On the Frontier `lowkey_lift` 1.0 changed little and undoes a fit on real -1 EV frames: left.

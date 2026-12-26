@@ -155,11 +155,12 @@ export const V4_NORITSU = { ...LAB_SHARED, sensor_peak_nm: [650, 540, 450], grad
   vivid_turn: { hue: 87.4, width: 30, shift: 16 },
   deep_colour: { luma: [0.03, 0.15], saturation: 0.95, lightness: 0.5, blue_shift: 11 } };
 // Noritsu AutoSetup: highlight-anchored, as the real machine (it barely lifts a dark frame, compensates exposure in full): the
-// highlight guard with margin -0.08, target_offset 0.10 (rms 4.2 L* on scenes rebuilt from its 20 real Gold frames; the rest is
-// per scene), k_col 1.15 with clamp_colour 0.3 (the real tungsten frame's residual warmth), the Frontier's dense clamp (no Noritsu
+// highlight guard, target_offset 0.10 (rms 4.2 L* with margin -0.08 on scenes rebuilt from its 20 real Gold frames; the rest is
+// per scene). Margin -0.02 since 7.16: with -0.08 a big bright sky kept the subject dark and stayed grey; on five of those frames both
+// miss alike (rms 4.6 / 4.5), eight photos and a blind judge chose (+0.06 washed a sunset out; eval/giuria/README.md), k_col 1.15 with clamp_colour 0.3 (the real tungsten frame's residual warmth), the Frontier's dense clamp (no Noritsu
 // bracket beyond +2 EV), ref_d_per_ev Gold's slope in the Noritsu's bands (5.1, as V4_AUTO). History: eval/V4.md, "Look
 // constants", V4_NORITSU_AUTO.
-export const V4_NORITSU_AUTO = { strength: 1.0, target_offset: 0.10, highlight_margin: -0.08, k_col: 1.15, clamp_colour: 0.3, clamp_density_dense: 1.0,
+export const V4_NORITSU_AUTO = { strength: 1.0, target_offset: 0.10, highlight_margin: -0.02, k_col: 1.15, clamp_colour: 0.3, clamp_density_dense: 1.0,
   ref_d_per_ev: 0.16102 };
 /** The film camera's lens: gaussian sigma, µm on the film (engine CameraParams lens_blur_um). With each stock's emulsion from its data sheet,
  * the real charts' edges ask for one more blur of 8 µm, the same on four Kodaks and both scanners; the phone's own sharpest edges already
