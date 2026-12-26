@@ -4,8 +4,12 @@ Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
 - **v7.15**: **Light leak: la luce entrata nella macchina.** (utente: "dobbiamo includere anche i light leaks")
   - Effetti > Light leak. È luce che arriva sulla pellicola prima dello sviluppo: ogni pellicola e ogni scanner la rendono a modo loro (in bianco e nero è bianca). Rossa dove è poca, arancio e gialla dove è tanta.
-  - Tre forme prese da 20 foto vere: Banda, Vampata, Bordo. Il tasto passa alla prossima, ogni volta diversa; ogni foto ha le sue. Gira con la foto ed è la stessa nel file salvato.
+  - Cinque forme prese da 20 foto vere: Banda, Vampata, Bordo, Fori (la luce dalle perforazioni), Angolo. Il tasto passa alla prossima, ogni volta diversa per posto, forza e colore; ogni foto ha le sue. Gira con la foto ed è la stessa nel file salvato.
   - Di base è spenta: le foto già fatte non cambiano.
+- **v7.14.1**: **Hyper Tone è pronto prima di usarlo, e il log dice cosa stava succedendo quando la pagina si chiude.**
+  - I due log di chiusura su iPhone finiscono nello stesso punto: uno sviluppo con Hyper Tone appena acceso. La prima volta preparava anche il suo programma grafico in mezzo allo sviluppo (qui 2,9 s contro 0,7): ora lo fa prima, a riposo.
+  - Da provare su iPhone: non è provato che la causa sia questa, qui la chiusura non si riproduce.
+  - Log tecnico: scrive cosa stava facendo la pagina quando si è chiusa (pellicola, scanner, valori), o se era ferma. Prima lo diceva solo a schermo, e nel testo copiato mancava.
 - **v7.14**: **Limato preso da una stampa vera.** (utente: "prendi esempio da qualcosa di esistente")
   - La forma è misurata sul portanegativi limato di una stampa di Mark Cohen del 1974: ogni lato è un cuneo inclinato, con uno scalino dove la lima è ripassata e a volte un tratto rosicchiato. Cambia da una foto all'altra.
   - Il nero medio è 0,75 % (era 0,25 %: su una foto grande non si vedeva). Lo Spessore va da 0,2 a 1,5 %; quello scelto prima riparte da 0,75 %.

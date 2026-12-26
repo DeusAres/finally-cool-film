@@ -650,11 +650,12 @@ async function render() {
       if (hit && !low) img.data.set(hit.data);
       if (!hit) {
         // Breadcrumb: if iOS kills the tab mid-render, the next load says so.
-        setBusy(`anteprima #${n} ${r.w}x${r.h} ${JSON.stringify(u)}`);
+        setBusy(`anteprima #${n} ${r.w}x${r.h} ${s.film} ${s.scanner} ${JSON.stringify(u)}`, !low);
         syncEngine(s, { region });
         await renderRegion(frame, 0, 0, r.w, r.h, new Uint8Array(img.data.buffer), s, g);
         if (key) frames.put(key, img.data, r.w, r.h, cs);
       }
+      if (!low) setBusy(`anteprima #${n} sullo schermo`);   // the engine is done: which half a crash fell in
       const t1 = performance.now();
       if (low && !hit) noteLowStep(sliderMoved, t1 - t0, scale);
       const fade = low ? 0 : dissolve;
@@ -687,9 +688,21 @@ async function render() {
     status('Errore: ' + (e?.message || e) + (reload ? ' — tocca qui per ricaricare' : ''), reload ? 'reload' : '', `Lo sviluppo non è riuscito — tocca qui per ${reload ? 'ricaricare' : 'il log'}`);
   } finally {
     rendering = false;
-    setBusy(exporting ? 'export' : loadingPhoto ? loadMark : null);   // a decode in flight gets its marker back
+    setBusy(exporting ? 'export' : loadingPhoto ? loadMark : null, !photo?.reduced);   // a decode in flight gets its marker back
+    warmHyper();
     scheduleLoupe();
   }
+}
+
+// Hyper Tone's input shader, compiled at rest once a photo is on the Frontier: at its first use it was compiled inside the render that needed it (here
+// 2.9 s against 0.7 for the next ones, SwiftShader), and both iPhone logs of a closed page (6.10, 7.14) end in a render with a new Hyper Tone map:
+// this one in the session's first. Not proven to be the cause. HYPER_REST_MS: after the last render (a choice: between two taps).
+const HYPER_REST_MS = 600;
+let hyperTimer = 0, hyperWarm = false;
+function warmHyper() {
+  clearTimeout(hyperTimer);
+  if (hyperWarm || !gpu || scanner !== 'frontier') return;
+  hyperTimer = setTimeout(() => { if (!idle()) { warmHyper(); return; } hyperWarm = true; sf.warm_up(INPUT_WGSL_HT, OUTPUT_WGSL); log('hyper tone shader ready'); }, HYPER_REST_MS);
 }
 
 /** Every slider of `u` (ui()) at its default (sliderBase); the frame (turn, Raddrizza, crop) is not a slider. */

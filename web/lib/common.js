@@ -57,7 +57,7 @@ let wasm = null;   // init()'s promise
 // "Pronto" waits for one of the app's (the adapter's name for the log); nobody picks a photo sooner.
 const WARM_UP_AFTER = 200;
 /** The WebGPU backend; its shaders are compiled right after (warm_up), so that the first photo does not wait for them. Hyper Tone's
- * input shader is left to its first use: most photos open without it, and one picked at once would wait for it. */
+ * input shader waits for a photo on the Frontier (app.js warmHyper): most open without it, and one picked at once would wait for it. */
 async function bootGpu() {
   await wasm;
   const ok = !!navigator.gpu && await sf.init_gpu();
