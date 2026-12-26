@@ -98,6 +98,18 @@ for (const le of [true, false]) for (const full of [true, false]) {
   const bare = draw({});
   for (const f of FILMS) for (const no of [0, 36]) { let s = 0; try { s = draw({ name: f.short.toUpperCase(), no }); } catch (e) { s = String(e); } ok(s > bare, `edge print ${f.short} ${no}: ${s}`); }
 }
+// perforata (filmframe.js): no two holes alike, the light of the two edges not a mirror of each other's, nothing past the leak's reach, and the
+// same bytes drawn whole or a strip at a time
+{
+  const w = 1200, h = 800, a = new Uint8ClampedArray(w * h * 4), o = { ...FRAME_OPTS, hole: [0, 0, 250] }; drawFrame(a, 'perforata', 7, w, h, 0, 0, w, h, o);
+  const px = h / 35, sum = (y0, y1, f) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < w; x++) n += f((y * w + x) * 4, ((h - 1 - y) * w + x) * 4); return n; }, blue = (i) => a[i + 2] > 200 && a[i] < 60;
+  const sizes = Array.from({ length: 9 }, (_, k) => { const c = w / 2 + (k - 4) * 4.75 * px; let n = 0; for (let y = 0; y < 5 * px; y++) for (let x = Math.round(c - 2.3 * px); x < c + 2.3 * px; x++) if (blue((y * w + x) * 4)) n++; return n; });
+  ok(new Set(sizes).size >= 8 && Math.min(...sizes) > 0.7 * Math.max(...sizes), `perforata's holes, px each: ${sizes}`);
+  const apart = sum(8, Math.round(9 * px), (i, j) => (Math.abs(a[i + 3] - a[j + 3]) > 12 ? 1 : 0)) / (w * 9 * px); ok(apart > 0.3, `perforata's two edges differ on ${apart.toFixed(2)}`);
+  ok(sum(Math.ceil(10.2 * px), h >> 1, (i) => (a[i + 3] && (i / 4) % w > 8 && (i / 4) % w < w - 8 ? 1 : 0)) === 0, 'perforata leaves the middle alone');
+  let same = true; for (let y = 0; y < h; y += 170) { const n = Math.min(170, h - y), b = new Uint8ClampedArray(w * n * 4); drawFrame(b, 'perforata', 7, w, h, 0, y, w, n, o); for (let i = 0; i < b.length && same; i++) same = b[i] === a[y * w * 4 + i]; }
+  ok(same, 'perforata in strips');
+}
 // the mat's formats (mat.js): the whole at the ratio within a pixel a side, the asked width at least everywhere, no more than needed on one pair
 for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) for (const r of [1, 0.8, 0.75, 0.5625]) for (const f of [0, 0.01, 0.1]) {
   const { x, y } = matMargins(W, H, f, r), b = Math.round(Math.max(W, H) * f), w = W + 2 * x, h = H + 2 * y;

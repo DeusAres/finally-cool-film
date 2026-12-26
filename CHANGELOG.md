@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.8**: **Cornice Perforata: fori e aloni come sulla pellicola vera, non più puliti e tutti uguali.**
+  - Aloni: la luce esce dai fori, più da uno che dall'altro, entra nella foto a lingue, va dal rosso all'arancio chiaro dove è forte, ed è diversa sopra e sotto. Prima era una sfumatura dritta, uguale sui due lati.
+  - Fori (anche in Intera): ognuno un filo diverso per posto, forma e angoli, qualcuno consumato, col bordo tagliato che prende luce. Ogni foto ha i suoi, e il file salvato ha quelli che vedi.
 - **v7.7**: **Più fluida con Frontier e Noritsu.**
   - Mentre giri Esposizione, Halation o i comandi dello scanner la tabella dei colori si rifà più piccola: con Esposizione i fotogrammi più lenti passano da 117 a 33 ms (misurato qui, non su iPhone). Appena ti fermi torna quella piena: la foto ferma e quella salvata sono identiche a prima.
   - Il foglio dei provini non sviluppa miniature finché scorre, anche quando corre da solo.

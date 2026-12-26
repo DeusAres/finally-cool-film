@@ -53,7 +53,7 @@ const HOLE_NOISE = 0.9;                // ± levels: the scanner's own noise in 
 const AMBER = [255, 180, 70];          // latent-image edge print, per the brief
 // A silver film (opts.mono) has no mask and one layer: its rebate is neutral, at REBATE's level, and what light printed on it only lightens
 // (white: a grey print or fog would darken a sky). Visual
-const MONO = { rebate: [13, 13, 13], print: [240, 240, 240], fog: [255, 255, 255] };
+const MONO = { rebate: [13, 13, 13], print: [240, 240, 240], rim: [130, 130, 130], fog: [[255, 255, 255], [255, 255, 255], [255, 255, 255]] };
 
 // Camera gate (all styles), per the brief: it eats 1-3 px at 12 MP into the picture, edge ramp ~1.5 px at 12 MP.
 const GATE_EAT = [1 * PX12, 3 * PX12];  // mm, min and max of the inward offset
@@ -88,9 +88,20 @@ const FILED_RAMP = 2.5 * PX12;         // mm: the carrier sits above the film, a
 const RAIL = 5.5;                      // film edge to picture: (35 - 24) / 2
 const GAP = 2.0;                       // rebate past each end of the picture: the inter-frame gap (38 mm pitch - 36)
 const CARRIER_MM = 1.2;                // the mat's colour beyond the film's edges and the strip's ends (brief)
-const PERF = { along: 1.98, across: 2.79, r: 0.5, pitch: 4.75 };   // KS perforation and pitch
+const PERF = { along: 1.98, across: 2.79, pitch: 4.75 };   // KS perforation and pitch (its corners: PERF_ROUND)
 const PERF_EDGE = 2.2;                 // hole centre from the film edge: within the 2.0-2.4 mm of real 35 mm; leaves a 1.9 mm band for the edge print
-const PERF_RAMP = 1 * PX12;            // mm: a punched edge, sharp (brief: "soft 1 px")
+const PERF_RAMP = [1 * PX12, 3.5 * PX12];   // mm: a punched edge, sharp (brief: "soft 1 px"); a hole where the film lies less flat is softer. Visual
+// No two holes alike (7.8, user: "troppo puliti e uniformi"): the punch, the camera's teeth and the film's shrinkage. All visual, larger than a
+// new film's tolerance (ISO 1007: ~0.01 mm) so that it shows at a screen's size.
+const PERF_SHIFT = 0.05;               // mm, the most a hole sits off its place, each way
+const PERF_SIZE = 0.05;                // mm, the most a side is longer or shorter
+const PERF_TURN = 0.012;               // rad (~0.7 deg), the most it is turned
+const PERF_ROUND = [0.32, 0.62];       // mm, its corners' radius (a KS hole's is 0.5)
+const PERF_WAVE = 0.018, PERF_BURR = 0.004;   // mm, its edge's slow wave (over ~0.9 mm) and the burr on it (~0.1 mm; at 0.012 the holes looked torn by hand)
+const PERF_WORN = 0.3;                 // share of holes a tooth has worn: one side dented by up to PERF_DENT
+const PERF_DENT = 0.07;               // mm
+const PERF_RIM = 0.32, PERF_RIM_MM = 0.03;   // the cut edge catching light: its most, how far it reaches
+const RIM = [150, 122, 100];           // its colour: the bare base's; a silver film's is grey (MONO)
 const FILM_EDGE_RAMP = 1.5 * PX12;     // mm: the film's slit edge, in focus like the gate's
 const MASK_RAMP = 3 * PX12;            // mm: the carrier's mask at the strip's ends, above the film. Visual
 // Edge print: frame numbers, arrows and the stock's name (opts.name: the chip's short one, no maker's mark, no DX code), drawn as vector strokes.
@@ -112,10 +123,18 @@ const FRAME_PITCH = 38;                // mm, 135: picture 36 + gap 2
 // perforata: the picture spans the film's width (FILM_W), the holes and print over it; light fogs the edges.
 const FILM_W = 35;                     // mm, 135 film's width: the picture's short side
 const OUTER = 0.2;                     // mm: the scan's black just past the film's slit edges and the frame's ends (the reference: ~0.7 % of the short side). Visual
-const FOG = [255, 140, 50];            // light leaking onto the film's edge (the reference's orange glow): screen-like, as the print. Visual
-const FOG_PEAK = 0.75;                 // its most, at the film's edge, falling to 0 at the picture's usual edge (RAIL in). Visual: 0.35, then 0.75 (user, 5.6: "più forte", as the reference)
-const FOG_GRAIN = 0.12;                // ± relative strength, per pixel: an exposure has the emulsion's grain; without it the 8-bit coverage showed as bands on a sky. Visual
-const FOG_PATCH = 9;                   // mm: the leak's strength wanders along the film on this scale (stronger in places). Visual
+// Light leaking onto the film's edge (the reference's orange glow), screen-like as the print: where it is faint only the deepest layer, the red
+// one, has taken it; where it is strong the others too, up to a light orange (a yellow over a dark picture went to mustard). [faint, FOG, strong]. Visual
+const FOG = [[214, 48, 22], [255, 122, 42], [255, 176, 88]];
+const FOG_PEAK = 0.85;                 // its most. Visual: 0.35, then 0.75 all along (user, 5.6: "più forte", as the reference), now in places only
+const FOG_REACH = 10;                  // mm from the film's edge: nothing further in (its tongues fade out before)
+const FOG_DEEP = [0.45, 1.5];          // how far in the edge's own glow goes, x RAIL: it wanders along the film. Visual
+const FOG_STEP = 0.1;                   // mm: the leak is drawn on a grid this fine and interpolated (it varies over mm; per pixel it tripled the frame's time)
+const FOG_CLOUD = 0.9;                 // mm, how much its boundary bends (clouds of ~3 mm). Visual
+const FOG_HOLE = [0.25, 0.9], FOG_HOLE_MM = [0.35, 1.2];   // light through a hole spreading in the film around it: strength and fall, each hole its own. Visual
+const FOG_TONGUE = 0.45;               // share of holes whose light runs on into the picture, a slanted tongue. Visual
+const FOG_GRAIN = 0.07;                // ± relative strength, per pixel: an exposure has the emulsion's grain; without it the 8-bit coverage showed as bands on a sky (0.12 glittered where the leak is strong). Visual
+const FOG_PATCH = 11;                  // mm: the leak's strength wanders along the film on this scale, each edge its own (stronger in places). Visual
 
 // ---------- noise ----------
 
@@ -307,7 +326,7 @@ function palette(seed, g, mono) {
     reb[j * nx + i] = 1 + REBATE_UNEVEN * (0.7 * noise2(sd, xm / 4, ym / 4) + 0.3 * noise2(sd + 1, xm, ym));
   }
   return { seed: sd, tile: grainTile(sd + 3), reb, nx, step, mono,
-    ...(mono ? MONO : { rebate: REBATE, print: AMBER, fog: FOG }) };
+    ...(mono ? MONO : { rebate: REBATE, print: AMBER, rim: RIM, fog: FOG }) };
 }
 /** The slow field `f` of palette `P` at film px (x, y). */
 function slowAt(P, f, x, y) {
@@ -454,14 +473,14 @@ function strip(R, g, o) {
   const top = edge(), bot = edge();
   // the carrier's mask past the strip's ends: straight, a little skewed (±0.04 mm across the film)
   const skew0 = (R() - 0.5) * 0.08, skew1 = (R() - 0.5) * 0.08;
-  const filmRamp = rampPx(FILM_EDGE_RAMP, u), maskRamp = rampPx(MASK_RAMP, u), perfRamp = rampPx(PERF_RAMP, u);
+  const filmRamp = rampPx(FILM_EDGE_RAMP, u), maskRamp = rampPx(MASK_RAMP, u);
   // the print: centred between the holes' inner edge and the picture; this frame's only, or on along the whole strip (`repeat`)
   const band = RAIL - PERF_EDGE - PERF.across / 2;
   const byCol = printColumns(edgePrint(R, g, [-band / 2, S / u + band / 2], o.repeat ? -g.ends : 0, L / u + (o.repeat ? g.ends : 0), o), FW);
   // boxes where the film certainly covers (fin) or certainly does not (fout): most pixels skip the edges' maths
   const wob = (0.005 + Math.max(Math.abs(skew0), Math.abs(skew1))) * u + Math.max(filmRamp, maskRamp) + 1;
   const ex = g.ends * u, ey = RAIL * u;
-  return { top, bot, skew0, skew1, filmRamp, maskRamp, perfRamp, byCol, Lm: L / u, Sm: S / u, ends: g.ends,
+  return { top, bot, skew0, skew1, filmRamp, maskRamp, holes: punch(R, u, [-RAIL + PERF_EDGE, S / u + RAIL - PERF_EDGE], L / u, g.ends), byCol, Lm: L / u, Sm: S / u, ends: g.ends,
     fin: [ML - ex + wob, MS - ey + wob, ML + L + ex - wob, MS + S + ey - wob],
     fout: [ML - ex - wob, MS - ey - wob, ML + L + ex + wob, MS + S + ey + wob],
     // the print lies between the holes and the picture: rows from the holes' centres in
@@ -487,21 +506,44 @@ function filmCover(F, x, y, xm, ym) {
   return inside(side, T.filmRamp) * inside(end, T.maskRamp);
 }
 
-/** A sprocket hole's coverage at film mm (xm, ym): holes symmetric about the picture's centre. */
-function holeCover(F, xm, ym) {
-  const T = F.strip;
-  return perfCover(xm, ym, ym < T.Sm / 2 ? -RAIL + PERF_EDGE : T.Sm + RAIL - PERF_EDGE, T.Lm / 2, F.u, T.perfRamp);
+/** The two rows of holes, centred at `rows` mm across, for a film `Lm` mm long and `ends` more at each end (holes symmetric about its middle): each
+ * one's own place, size, turn, corners, wear, and the light that came through it. */
+function punch(R, u, rows, Lm, ends = 0) {
+  const r = rng(R() * 4294967296), n = 2 * Math.ceil((Lm / 2 + ends) / PERF.pitch) + 2, off = (m) => (2 * r() - 1) * m, of = ([a, b], t = r()) => a + (b - a) * t;
+  const row = (yc) => Array.from({ length: n }, (_, k) => {
+    const turn = off(PERF_TURN), lit = r();
+    return { x: Lm / 2 + (k - n / 2 + 0.5) * PERF.pitch + off(PERF_SHIFT), y: yc + off(PERF_SHIFT), a: (PERF.along + off(PERF_SIZE)) / 2, b: (PERF.across + off(PERF_SIZE)) / 2,
+      cos: Math.cos(turn), sin: Math.sin(turn), radii: [of(PERF_ROUND), of(PERF_ROUND), of(PERF_ROUND), of(PERF_ROUND)], ramp: rampPx(of(PERF_RAMP, r() ** 2), u), seed: (r() * 4294967296) >>> 0,
+      dent: r() < PERF_WORN ? PERF_DENT * r() : 0, side: r() < 0.5 ? -1 : 1, at: off(0.8),
+      glow: of(FOG_HOLE, lit * lit), fall: of(FOG_HOLE_MM), lean: 2 * PI * r(), tongue: r() < FOG_TONGUE ? 0.15 + 0.4 * r() : 0, slant: off(0.45), wide: 0.5 + 0.9 * r(), long: 2.5 + 4 * r() };
+  });
+  return { rows: rows.map(row), mid: Lm / 2, n, u };
 }
-/** Coverage of the hole row centred at `yc` mm across (holes centred about `mid` mm along) at film mm (xm, ym). */
-function perfCover(xm, ym, yc, mid, u, ramp) {
-  const edge = ramp / u;
-  const xc = mid + (Math.floor((xm - mid) / PERF.pitch) + 0.5) * PERF.pitch;
-  const ax = Math.abs(xm - xc), ay = Math.abs(ym - yc);
-  if (ay > PERF.across / 2 + edge || ax > PERF.along / 2 + edge) return 0;
-  const qx = ax - (PERF.along / 2 - PERF.r), qy = ay - (PERF.across / 2 - PERF.r);
-  const ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
-  const d = Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - PERF.r;
-  return inside(d * u, ramp);
+/** The hole of row `i` nearest to `xm` mm along, `d` places on (undefined past the last). */
+const holeAt = (H, i, xm, d = 0) => H.rows[i][Math.floor((xm - H.mid) / PERF.pitch) + H.n / 2 + d];
+/** Signed distance (mm, > 0 outside) from film mm (xm, ym) to the hole `h`, as punched. */
+function holeDist(h, xm, ym) {
+  const dx = xm - h.x, dy = ym - h.y, x = dx * h.cos + dy * h.sin, y = dy * h.cos - dx * h.sin, r = h.radii[(x < 0 ? 0 : 1) + (y < 0 ? 0 : 2)];
+  const qx = Math.abs(x) - h.a + r, qy = Math.abs(y) - h.b + r, ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+  return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - r;
+}
+/** The same with the edge as it is: waved, burred, dented where a tooth pulled. */
+function wornDist(h, xm, ym) {
+  const d = holeDist(h, xm, ym);
+  if (d > 0.3 || d < -0.3) return d;
+  const s = (ym - h.y - h.at) / 0.6, dent = h.dent && (xm - h.x) * h.side > 0 ? h.dent * Math.exp(-s * s) : 0;
+  return d - dent + PERF_WAVE * noise2(h.seed, xm / 0.9, ym / 0.9) + PERF_BURR * noise2(h.seed + 1, xm / 0.1, ym / 0.1);
+}
+/** The hole of row `i` at film mm (xm, ym): its coverage, and into `rim[0]` how much of its cut edge shows there. */
+function holeCover(H, i, xm, ym, rim) {
+  rim[0] = 0;
+  const h = holeAt(H, i, xm);
+  if (!h || Math.abs(ym - h.y) > PERF.across) return 0;
+  const d = wornDist(h, xm, ym);
+  if (d > 0.3) return 0;
+  // lit from one side, and not evenly along it
+  if (d > -0.1) rim[0] = PERF_RIM * Math.exp(-Math.abs(d) / PERF_RIM_MM) * Math.max(0, 0.5 + 0.5 * Math.sin(Math.atan2(ym - h.y, xm - h.x) + h.lean) + 0.5 * noise2(h.seed + 2, xm / 0.3, ym / 0.3));
+  return inside(d * H.u, h.ramp);
 }
 
 /** The edge print's strength (0..1) at film px (x, y) = film mm (xm, ym), canvas px (cx, cy). */
@@ -523,11 +565,43 @@ function inkAt(F, x, y, xm, ym, cx, cy) {
 // ---------- over the picture (perforata) ----------
 
 /** perforata's geometry: the holes' rows, the print's lines (between the holes and the picture's usual edge, as on intera),
- * the fog's wander, the outer black's ramp. Film mm from the picture's corner: x along, y across (0..FILM_W). */
+ * the leak's grid, the outer black's ramp. Film mm from the picture's corner: x along, y across (0..FILM_W). */
 function sprockets(R, g, o) {
   const { u, L, S, FW } = g, Lm = L / u, Sm = S / u, band = RAIL - PERF_EDGE - PERF.across / 2;
-  return { Lm, Sm, perfRamp: rampPx(PERF_RAMP, u), edgeRamp: rampPx(FILM_EDGE_RAMP, u), fog: (R() * 4294967296) >>> 0,
-    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], 0, Lm, o), FW) };
+  const T = { Lm, Sm, edgeRamp: rampPx(FILM_EDGE_RAMP, u), seed: (R() * 4294967296) >>> 0,
+    byCol: printColumns(edgePrint(R, g, [RAIL - band / 2, Sm - RAIL + band / 2], 0, Lm, o), FW), holes: punch(R, u, [PERF_EDGE, Sm - PERF_EDGE], Lm) };
+  const nx = T.nx = Math.ceil(Lm / FOG_STEP) + 2, ny = Math.ceil(FOG_REACH / FOG_STEP) + 2;
+  T.fog = [0, 1].map((i) => Float32Array.from({ length: nx * ny }, (_, k) => { const e = Math.floor(k / nx) * FOG_STEP; return leak(T, i, (k % nx) * FOG_STEP, i ? Sm - e : e, e); }));
+  return T;
+}
+/** The light on the film (0..1) at film mm (xm, ym), `edge` mm in from the slit edge of row `i`: the edge's own glow, of a strength and a depth that
+ * wander along it, what came through each hole around it, and here and there a tongue running on into the picture. */
+function leak(T, i, xm, ym, edge) {
+  const sd = T.seed + i * 101;
+  const deep = RAIL * (FOG_DEEP[0] + (FOG_DEEP[1] - FOG_DEEP[0]) * (0.5 + 0.5 * noise1(sd + 1, xm / 7)));
+  const e = Math.max(0, edge + FOG_CLOUD * noise2(sd + 2, xm / 3, ym / 3));
+  let dark = 1 - Math.max(0, 0.42 + 0.5 * noise1(sd, xm / FOG_PATCH) + 0.2 * noise1(sd + 3, xm / 3.1)) * (1 - smooth(e / deep));
+  for (let k = -1; k <= 1; k++) {   // the neighbours' too: it reaches past the middle between two holes
+    const h = holeAt(T.holes, i, xm, k);
+    if (!h) continue;
+    const dx = xm - h.x, dy = ym - h.y, d = Math.max(0, holeDist(h, xm, ym));
+    dark *= 1 - h.glow * Math.exp(-d / h.fall) * (0.62 + 0.38 * Math.sin(Math.atan2(dy, dx) + h.lean));
+    if (h.tongue) {
+      const inwards = edge - PERF_EDGE, w = h.wide * (1 + 0.12 * Math.max(0, inwards)), s = (dx - h.slant * inwards) / w;
+      if (inwards > 0) dark *= 1 - h.tongue * Math.exp(-s * s - inwards / h.long) * smooth(inwards / PERF.across);
+    }
+  }
+  return FOG_PEAK * (1 - dark) * (1 + 0.16 * noise2(sd + 4, xm / 0.7, ym / 0.7)) * (1 - smooth((edge - RAIL) / (FOG_REACH - RAIL)));
+}
+/** The same from its grid. */
+function fogAt(T, i, xm, edge) {
+  const f = T.fog[i], n = T.nx, x = xm / FOG_STEP, y = edge / FOG_STEP, a = x | 0, b = y | 0, k = b * n + a, s = x - a, t = y - b;
+  return (f[k] * (1 - s) + f[k + 1] * s) * (1 - t) + (f[k + n] * (1 - s) + f[k + n + 1] * s) * t;
+}
+/** The leak's colour at strength `t`, into `col`. */
+function fogInto(P, col, t) {
+  const [lo, mid, hi] = P.fog, a = smooth(t / 0.38), b = smooth((t - 0.38) / 0.5);
+  for (let i = 0; i < 3; i++) { const m = lo[i] + (mid[i] - lo[i]) * a; col[i] = m + (hi[i] - m) * b; }
 }
 /** `c` (straight colour, alpha `a` = c[3]) with `col` laid over it at coverage `t`. */
 function over(c, col, t) {
@@ -541,12 +615,16 @@ function shadePerforata(F, x, y, cx, cy, out, o) {
   const T = F.strip, c = F.c, u = F.u, xm = x / u, ym = y / u;
   c[0] = c[1] = c[2] = c[3] = 0;
   const edge = Math.min(ym, T.Sm - ym);   // mm to the nearer slit edge
-  // light fogging the edge: strongest at it, gone a rail's width in; its strength wanders along the film
-  if (edge < RAIL) over(c, F.P.fog, FOG_PEAK * (1 - smooth(edge / RAIL)) * (0.55 + 0.45 * noise1(T.fog, xm / FOG_PATCH)) * (1 + FOG_GRAIN * grainAt(F.P, cx, cy)));
+  const i = ym < T.Sm / 2 ? 0 : 1;
+  if (edge < FOG_REACH) {
+    const t = Math.min(1, fogAt(T, i, xm, edge) * (1 + FOG_GRAIN * grainAt(F.P, cx, cy)));
+    if (t > 0) { fogInto(F.P, F.h, t); over(c, F.h, t); }
+  }
   if (edge < RAIL) { const t = inkAt(F, x, y, xm, ym, cx, cy); if (t) over(c, F.P.print, t); }
-  // the holes (the user's colour), then past the film's edges and the frame's ends the scan's black (no film, no choice)
-  const hole = edge < PERF_EDGE + PERF.across ? perfCover(xm, ym, ym < T.Sm / 2 ? PERF_EDGE : T.Sm - PERF_EDGE, T.Lm / 2, u, T.perfRamp) : 0;
+  // the holes (the user's colour) and their cut edge, then past the film's edges and the frame's ends the scan's black (no film, no choice)
+  const hole = edge < PERF_EDGE + PERF.across ? holeCover(T.holes, i, xm, ym, F.rim) : 0;
   if (hole > 0) { holeInto(F.P, F.hole, F.h, cx, cy); over(c, F.h, hole); }
+  if (edge < PERF_EDGE + PERF.across && F.rim[0] > 0) over(c, F.P.rim, F.rim[0]);
   const rim = (Math.min(edge, xm, T.Lm - xm) - OUTER) * u;
   if (rim < T.edgeRamp) { holeInto(F.P, HOLE, F.h, cx, cy); over(c, F.h, inside(rim, T.edgeRamp)); }
   put(out, o, c, c[3]);
@@ -578,8 +656,9 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
       const t = inkAt(F, x, y, xm, ym, cx, cy);
       if (t) for (let k = 0; k < 3; k++) c[k] = 255 - (255 - c[k]) * (1 - t * P.print[k] / 255);   // screen: light added
     }
-    const p = holeCover(F, xm, ym);
+    const p = holeCover(F.strip.holes, ym < 0 ? 0 : 1, xm, ym, F.rim), e = F.rim[0];
     if (p > 0) holeMix(F, c, p, cx, cy);
+    if (e > 0) for (let k = 0; k < 3; k++) c[k] += (P.rim[k] - c[k]) * e;
   }
   put(out, o, c, f * (1 - pictureCover(F, x, y)));
 }
@@ -593,8 +672,8 @@ function buildScene(style, seed, W, H, { width, hole, repeat, mono, no, name }) 
   const P = palette(R() * 4294967296, g, mono);
   const T = style === 'intera' ? strip(R, g, { repeat, no, name }) : style === 'perforata' ? sprockets(R, g, { no, name }) : null;
   // perforata: the picture is untouched between the rails' fog and the ends' black
-  const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, RAIL * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - RAIL * g.u - 1] : G.safe;
-  return { ...g, gate: G, safe, filed: opening, strip: T, P, hole, c: new Float64Array(4), h: new Float64Array(3) };
+  const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, FOG_REACH * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - FOG_REACH * g.u - 1] : G.safe;
+  return { ...g, gate: G, safe, filed: opening, strip: T, P, hole, c: new Float64Array(4), h: new Float64Array(3), rim: new Float64Array(1) };
 }
 
 /** The frame's options (the user's, Cornice): Spessore of nero and limato (fraction of the long side; undefined: the style's default), the
