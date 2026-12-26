@@ -48,7 +48,7 @@ const moveAll = () => {
   // the crop: the same file from Ritaglia as from Base; and with everything moved meanwhile
   await p.setInputFiles('#pick', big); await u.quiet(); await p.click('#u2look'); await p.waitForTimeout(330); await p.click('.u2pktabs [data-tab=scan]'); await p.click('.u2pkscans [data-scan=scanFrontier]'); await u.quiet(); await p.click('#u2pkdone'); await p.waitForTimeout(330); await u.set({ htHi: 5, htLo: 5, dust: 0.3, frame: 3 }); await u.quiet();
   await p.click('.u2t[data-t=crop]'); await p.waitForTimeout(260); await p.click('[data-crop-format="2"]'); await u.quiet();
-  const crop = await save(), [w, h] = crop.size.split('x').map(Number); ok('exported from Ritaglia: the crop', Math.abs(w - h) <= 2, crop.size);
+  const crop = await save(), [w, h] = crop.size.split('x').map(Number); ok('exported from Ritaglia: the crop', Math.abs(Math.min(w, h) - Math.max(w, h) * 42.4 / 49.4) <= 2, crop.size);   // 1:1 in Intera: 36 mm + the gaps, and + the rails (filmframe.js)
   await p.click('.u2t[data-t=ev]'); await u.quiet(); const base = await save(); ok('the same file from Ritaglia as from Base', crop.sha === base.sha, `${crop.size} ${crop.sha}, ${base.size} ${base.sha}`);
   const moved = await save(() => p.evaluate(moveAll)); ok('what moves during an export does not change it', moved.sha === base.sha, `${moved.size} ${moved.sha}, not ${base.size} ${base.sha}`);
   // the format of the Bordo: the whole picture on a sheet of 4:5, no wider than it need be (the frame off, no width: it touches the sides)
