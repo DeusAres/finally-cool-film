@@ -19,3 +19,15 @@ Same size, same JPEG, random names and order, no metadata; the key stays out of 
 
 Medians of different scenes: a direction, not a target. Also named: greens of one hue, blue shadows (one photo), faint red halo, grain that lies on the
 picture rather than making its edges. Of the camera, not ours: deep focus, HDR, noise reduction.
+
+## After round 1: what is really behind it
+- **The grain is not it.** On flat patches (30th percentile of the Lab residue, 1560 px frames, shadows to lights) ours, nine photos on mixed stocks, L* 1.9 / 3.3 / 2.1 / 1.4 / 0.7,
+  a* 0.7 / 1.4 / 1.3 / 0.7 / 0.5; 20 real Gold scans L* 1.9 / 2.1 / 2.4 / 1.6 / 0.9, a* 0.8 / 0.7 / 1.0 / 0.6 / 0.35. `layer_coupling` 0.65 goes past the real colour and could not
+  be told from 0.82 by eye. Left at 0.82.
+- **Control decks** (two judges, 33 pictures, Auto off, both orientations, one JPEG history): 33 right. Mean probability of being film: real 88-97, ours 14, plain digital 1-3.
+  Named first: the tone scale (subject buried, sky held at grey), then the colour. A group born on film, denoised and sent through the app, proves nothing:
+  the denoiser left brush strokes and film contrast was applied twice.
+- **Backlight on the Noritsu** (trial, not in the app): `V4_NORITSU_AUTO.highlight_margin` -0.08 -> -0.02. Mean L* against five real Noritsu frames (recon_model.py),
+  rms 4.6 -> 4.5: better at Night and Studio, Daylight worse (+4 -> +8). Of eight photos five open up, three stay to the pixel. One judge on blind pairs: new for
+  statue, rocks, beach; old for the sunset (washed); "same" on the alley, which did change, and slight preferences between two identical pairs: that is the judge's noise.
+  +0.06 washed the sunset out. On the Frontier `lowkey_lift` 1.0 changed little and undoes a fit on real -1 EV frames: left.
