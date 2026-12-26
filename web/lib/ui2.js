@@ -200,9 +200,9 @@ export function initUI2(api) {
   // pill's (pill.js), its numbers the menu's Log
   const st = $('status'), u2 = $('u2');
   const pill = initPill(document.body, st, (t) => (/^(Decodifica|Esporto)/.test(t) && document.body.classList.contains('lblib')) || (/^(Esport|Export )/.test(t) && !!open) || (!!job?.many && job.running));
-  // the histogram: on top of the column (desktop), over the tool in hand (phone, where it was asked for)
+  // the histogram: on top of the column (desktop), over the photo's top left corner (phone, where it was asked for)
   const place = () => {
-    u2.prepend($('histo'));
+    if (DESK.matches) u2.prepend($('histo')); else $('stage').append($('histo'));
     document.body.classList.toggle('u2desk', DESK.matches);
     document.body.classList.toggle('u2side', SIDE.matches);
     (DESK.matches ? $('u2pk') : document.querySelector('header')).prepend(document.querySelector('.u2pkbar'));   // the picker's tabs: in its card, or in the header's place
@@ -826,7 +826,7 @@ export function initUI2(api) {
     sheet('Altro', `${update ? go2('u2update', 'redo', 'Aggiorna', 'c’è una versione nuova', true) : ''}
       ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto', 'dal computer, una o più')}${go2('u2lib', 'sheet', 'Libreria', 'tutte le foto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto', 'una o più, al posto di queste')}
       <div class="u2ground"><span>Fondo della foto</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
-      ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : 'spento: tocca per vederlo sopra i comandi')}
+      ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : 'spento: tocca per vederlo sulla foto')}
       ${tools.hidden ? '' : go2('u2resetall', 'reset', 'Azzera tutte le modifiche', 'torna alla pellicola com’è')}
       ${go2('u2log', 'log', 'Log tecnico', esc(line))}
       ${go2('u2classic', 'base', 'Interfaccia classica', 'quella di prima (si torna da File)')}
@@ -1166,7 +1166,6 @@ body.ui2 :is(button, [role=button], a, label):focus-visible, .u2range:focus-visi
 #u2export span, .u2nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } #frameChips { overflow-x: auto; scrollbar-width: none; }
 @media (max-width: 374px) { .u2pri { padding: 0 9px; gap: 4px; font-size: 14px; } }   /* 360 px phones: the whole word */
 .u2pri:disabled { background: #2a2622; color: #857c72; } .u2pri::after { content: ""; position: absolute; inset: -4px 0; }
-body.ui2 #histo { left: auto; right: 8px; }
 #u2 { flex: none; background: var(--card); border-top: 1px solid var(--line); }
 /* the mascot peeks from behind the panel (20 px of its 48 below the edge, its eyes above) and stands up when it has something to say
    or is asked; the padding keeps a finger's reach on the part in sight */

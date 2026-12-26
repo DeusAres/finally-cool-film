@@ -81,8 +81,10 @@ body.ui2:not(.u2desk) #u2 { padding-bottom: var(--sab); }
 .u2lb .u2ib { flex: none; } body:not(.u2many) :is(#u2prev, #u2next) { visibility: hidden; }
 body.ui2:not(.u2desk) .u2slot { height: 92px; } .u2page { padding-top: 0; } body.u2trans:not(.u2desk) .u2slot { height: 148px; } body.u2trans.u2matted:not(.u2desk) .u2slot { height: auto; } body.u2matted:not(.u2desk) .u2page { position: relative; } body.ui2:not(.u2desk) .u2tool { height: auto; }
 body.ui2:not(.u2desk) .u2nav { display: none; }
-/* the histogram, once asked for (E5) */
-body.ui2:not(.u2desk):not(.u2histo) #histo { display: none !important; } body.u2histo:not(.u2desk) #histo { position: static; box-sizing: border-box; width: calc(100% - 24px); height: 46px; margin: 4px 12px 0; padding: 4px 0 0; background: var(--film); border: 0; border-radius: 4px; filter: none; pointer-events: none; }
+/* the histogram, once asked for (E5): over the photo, out of the way of its room and of the fingers (7.12, user: "come overlay sulla sinistra in
+   alto"; it was a row over the tool). Not over the films' bands: their previews are not what it counts */
+body.ui2:not(.u2desk):is(:not(.u2histo), .u2picking) #histo { display: none !important; }
+body.u2histo:not(.u2desk) #histo { box-sizing: border-box; width: 116px; height: 50px; padding: 4px 0 0; background: #101214b8; border: 0; border-radius: 4px; }
 /* fine adjustment (E5): the same tool, its value large over the scale; what was the strip says two more things */
 .u2finebar { display: none; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px max(2px, 8px - var(--sab)); } .u2finebar:has(#u2forall[hidden]) { grid-template-columns: 1fr; } #u2forall[hidden] { display: none; }
 .u2fback { display: none; }
