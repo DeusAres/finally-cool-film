@@ -152,6 +152,11 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pkbar [data-tab=Ilford]'); await p.waitForTimeout(600); await u.quiet(); await p.click('.u2pkgo.prev'); await p.waitForTimeout(300); await u.quiet(); await p.waitForTimeout(2500);
     const other = await p.evaluate(() => [document.getElementById('stock').value, document.querySelectorAll('#peek canvas').length, document.querySelector('.u2pkbar .on').dataset.tab].join()); ok('from the picker to another photo: its film, no preview left over it', other === 'kodak_gold_200,0,Kodak', other); await p.context().close();
   };
+  const broken = async () => {   // a file that does not open, in hand: what is saved as "this photo" is not another one
+    const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), { name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a photo') }]); await u.quiet();
+    const can = async () => { await p.click('#u2export'); await p.waitForTimeout(300); const s = await p.evaluate(() => ['u2rollgo', 'u2full', 'u2ig'].map((id) => +!document.getElementById(id).disabled).join('')); await p.click('.u2x'); await p.waitForTimeout(300); return s; };
+    const good = await can(); await p.click('#u2roll .u2fr:nth-child(2)'); await p.waitForTimeout(1200); const bad = await can(); ok('a photo that does not open: not saved alone', good === '111' && bad === '100', `${good}, ${bad}`); await p.context().close();
+  };
   const looked = async () => {   // what was given to the roll is taken back from a photo opened after it too; and a photo on its way says no number that is not its own
     const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), file('b.jpg')]); await u.quiet();
     const cell = async (n) => { await p.click(`#u2roll .u2fr:nth-child(${n})`); await p.waitForTimeout(300); await u.quiet(); }, film = () => p.evaluate(val, 'stock'), both = async () => { const a = [await film()]; for (const n of [1, 2]) { await cell(n); a.push(await film()); } return a.join(); };
@@ -176,7 +181,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([opening(), sheet(), seen()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await broken(); await Promise.all([opening(), sheet(), seen()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

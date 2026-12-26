@@ -2,6 +2,7 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.4.1**: **«Solo questa foto» non salva più un'altra foto.** Nel rullino, con in mano una foto che non si apre, salvava l'ultima aperta prima. Ora il tasto è spento e dice perché.
 - **v7.4**: **Ogni comando dice dove va, e ha lo stesso nome dappertutto.**
   - Temperatura: un fiocco e una fiamma al posto di − e +. Prima il + scaldava la foto ma abbassava il numero.
   - Raddrizza: − e + da un decimo di grado; la rotella è due volte più fine e resta dove la lasci.

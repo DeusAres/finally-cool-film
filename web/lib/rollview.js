@@ -314,7 +314,7 @@ export function initRoll(api) {
   q('#u2openit').onclick = open; q('#u2dropit').onclick = drop;
   q('.u2msc').onclick = () => { const t = q('.u2msc').dataset.tool; open(); if (t) ui.openTool(t); };
   [...q('.u2rec').children].forEach((b, i) => { b.onclick = () => ui.openPicker(i ? 'scan' : 'films'); });
-  ui.roll({ sheet, go, step, forAll, offer, append, seen, count: () => items.length, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
+  ui.roll({ sheet, go, step, forAll, offer, append, seen, count: () => items.length, dead: () => !!items[cur]?.dead, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
   return {
     start, rendered, kept, reopen, cur: () => cur,
     onChange: (fn) => { changed = fn; },

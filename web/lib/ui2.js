@@ -865,7 +865,7 @@ export function initUI2(api) {
   }
   function fillJob(s) {
     const q = (id) => s.querySelector(id), on = !!job?.running, now = ready(job);
-    for (const b of s.querySelectorAll('.u2go:not(#u2stop), #u2qr')) b.disabled = on;
+    for (const b of s.querySelectorAll('.u2go:not(#u2stop), #u2qr')) b.disabled = on || (['u2full', 'u2ig'].includes(b.id) && shut());
     q('#u2prog').hidden = !job || (!!job.files && !now);
     q('#u2st').textContent = job?.text ?? '';
     q('.u2bar').hidden = !on && !job?.sent;   // the bar is progress, not a result (4.52)
@@ -880,13 +880,15 @@ export function initUI2(api) {
   /** On a low window the sheet scrolls: what the export says, or its Salva, in sight. */
   const showJob = () => { const s = exportSheet(); (s?.querySelector('#u2share') ?? s?.querySelector('#u2prog'))?.scrollIntoView({ block: 'nearest' }); };
   $('u2export').onclick = openExport;
+  /** The photo in hand did not open: "this photo" would be the last that did. */
+  const shut = () => !DESK.matches && !!roll?.dead();
   function openExport() {
     if ($('export').disabled && !job?.running) return;
     const q = $('quality'), many = DESK.matches ? api.library().count() : roll?.count() ?? 0, n = many > 1 ? many : 0;
     sheet(EXPORT, `<div class="u2sl"><div class="u2top"><span>Qualità JPEG</span><span class="u2val" id="u2q">${q.value}%</span></div>
         <div class="u2track"><span class="u2fill"></span><input type="range" id="u2qr" min="${q.min}" max="${q.max}" step="1" value="${q.value}" aria-label="Qualità JPEG"></div></div>
       ${n ? go2('u2rollgo', 'photo', `Tutte e ${n} le foto`, DESK.matches ? 'ognuna con le sue correzioni, in uno zip' : 'ognuna con le sue correzioni', true) : ''}
-      ${go2('u2full', 'photo', n ? 'Solo questa foto' : 'Foto intera', 'risoluzione piena', !n)}
+      ${go2('u2full', 'photo', n ? 'Solo questa foto' : 'Foto intera', shut() ? 'questa non si apre' : 'risoluzione piena', !n)}
       ${go2('u2ig', 'ig', 'Instagram', '1080 × 1440 · 3:4, tutta la foto dentro')}
       ${n || DESK.matches ? '' : go2('u2more', 'open', 'Altre foto con questo look', 'le scegli e le salvi tutte insieme')}
       <div class="u2prog" id="u2prog" hidden><div class="u2st" id="u2st" role="status"></div>
