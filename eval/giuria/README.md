@@ -4,6 +4,12 @@
 scovare i difetti che tradiscono la nostra app". Three fresh judges (film photographer, minilab operator, image examiner) see one deck each, without
 knowing of an app, how many are real or what the others said; they may only look, whole and enlarged.
 
+## From a vote to a fix (user, 2026-12-27: the jury must help find where the error is, with someone in between who understands both)
+1. `giurato` (.claude/agents), first sitting: the vote, then for each fault where, which tone, which direction, what film would do. It can only read pictures.
+2. `interprete`: gets the reports and the key; is the fault ours, which stage makes it, was it closed already, which test proves it. It edits nothing.
+3. The fix, one fault at a time, measured on the charts and on photos.
+4. `giurato`, fresh, second sitting: the same photo in versions, one pair identical (the judge's noise). If they do not prefer the new one, it does not ship.
+
 ## The deck, and what gave it away for the wrong reason
 Same size, same JPEG, random names and order, no metadata; the key stays out of the judges' folders. Real scans are only looked at, never in the repo.
 - The app's white border left one pixel on ours: two judges saw it and the round was void. Crop it off, then compare the edges of the two groups.
