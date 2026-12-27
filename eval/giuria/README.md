@@ -117,11 +117,11 @@ Deck A of the fourth jury (same twenty pictures, 600 x 400), changed in one resp
 | no colour at all (grey) | 16, 15 | 0.94, 0.83 | 65 / 43 |
 | ours given the near-grey tint, tone by tone, of ten real scans (drawn at random) | 19, 19 | 0.93, 0.99 | 80 / 18, 85 / 16 |
 | ours with 1.5 times the chroma (mids' median 11.5, the real scans' 18.6) | 19, 19 | 0.97, 0.99 | 82 / 17, 83 / 17 |
-| the other way round: the real scans given our near-grey tint and their chroma divided by 1.5, ours untouched | 19 (one judge so far) | 1.00 | 79 / 16 |
+| the other way round: the real scans given our near-grey tint and their chroma divided by 1.5, ours untouched | 19, 20 | 1.00, 1.00 | 79 / 16, 80 / 20 |
 
 - **Colour weighs most, but not the tint of the greys**: with a real scan's own tint along the scale ours are found out as before. No more work on casts for the jury's sake.
 - **Nor the saturation**: ours are duller, but so are the raws (median chroma 5-10 developed flat on four of five; the film and scanner raise it), and livelier they are found out as before.
-- **Real scans wearing our tint and our dull colour still pass for film** (one judge): on this deck the vote seems to follow the picture (subject, light, lens) more than those two. Such a deck cannot say when goal 6 is met;
+- **Real scans wearing our tint and our dull colour still pass for film** (both judges): on this deck the vote follows something else than those two, most likely the picture itself (subject, light, lens; not proved). Such a deck cannot say when goal 6 is met;
   the same scene on both sides, or a choice between versions of one photo, can.
 - **"Fine detail too incised, local contrast too high"** (both, on the grey deck): not found. Local contrast by scale at 600 px, ours (Frontier 3.8-5.3, Noritsu 3.4-4.4) is inside the real rolls' (3.1-6.3).
 - **Noritsu greys too pink, third try, closed.** New evidence for it: on 33 negatives scanned on both machines the real Noritsu's near-greys at L* 60-75 / 75-90 are a* -0.4 / -1.5 against the Frontier's, ours
