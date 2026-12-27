@@ -18,7 +18,8 @@ const [url, photo, out, films, scans, um = '12', over] = process.argv.slice(2);
     await set((s) => { const e = document.querySelector(`[data-scanner=${s}]`); if (e.getAttribute('aria-checked') === 'true') return false; e.click(); return true; }, s);
     for (const f of films.split(',')) {
       await set((f) => { const e = document.getElementById('stock'); if (e.value === f) return false; e.value = f; e.dispatchEvent(new Event('change')); return true; }, f);
-      const u = await p.evaluate(() => document.getElementById('view').toDataURL('image/png')); fs.writeFileSync(`${out}/${s}_${f}.png`, Buffer.from(u.split(',')[1], 'base64'));
+      // in sRGB, as the export and the real scans: the view's canvas is Display P3, and its own PNG read without the profile is duller (a* / b* a sixth less)
+      const u = await p.evaluate(() => { const v = document.getElementById('view'), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; c.getContext('2d', { colorSpace: 'srgb' }).drawImage(v, 0, 0); return c.toDataURL('image/png'); }); fs.writeFileSync(`${out}/${s}_${f}.png`, Buffer.from(u.split(',')[1], 'base64'));
     }
   }
   await b.close();

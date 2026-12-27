@@ -41,6 +41,13 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
     texture (2.5-1.9) and raises the halo (0.035-0.041): not taken. **No halo to take away**: mean profile of the isolated strong edges in the
     linear raw at 1500 px (log2 luminance, 278-837 edges a photo): overshoot on the light side -0.16..+0.03 on the 20 phone raws, -0.03..+0.09 on the 10 camera ones; on the dark side over 0.1 only on t04 and t08. Edges 10-90 % wide 1.7-9 px and 1.7-3.2 px: the phone's are
     not sharper. The "halo" figure above (band 3 over gradient) rises with soft wide edges and smooth subjects, it is not proof of sharpening. So no cure at the input for sharpening. Not measured: halos under a pixel at 1500 px, seen only at full size.
+- **Our pictures were shown duller than they are (found 2026-12-27).** The view's canvas is Display P3; the scratch script that made the decks saved it with `toDataURL` and OpenCV read the PNG without its profile. t08's flowers: chroma 47 as read, 57 in sRGB, 57 from the
+  engine alone. The decks of the six judges and of the grain test were made so, and the colour figures of ours taken from those PNGs (chroma, spread of hues) are too low; earlier decks not checked one by one. check.py and render.cjs read it right, exports were never touched;
+  `eval/grain/ours.cjs` had the same fault, fixed. Read right, 30 photos against 61 real scans: 95th percentile of chroma 25 (as read before 22, real 32), AUC .29 -> .37; median 9.0 (7.6, real 10.4); spread of hues .08 (.06, real .30).
+  **The same 30 photos, right colours, six fresh judges, the same questions** (film / maybe / digital): A usual 3 / 5 / 2, suspicious 3 / 6 / 1; B probability mean 37, forced 3 / - / 7 (one "certain"); C glance 2 / 7 / 1, editor 2 / 7 / 1. As before: colour strength is not what tells.
+  Open: grain's colour was tuned on the dull reading. On the wedge a* / b* over L* is now .57-.62 / .82-1.02 (read before .47-.50 / .74-.90) against .5 / .7 on the real Noritsu.
+- **Shaded rocks "green-black" (t06), chimney "flat brown" (t07): as the real machines print** (charts, operator's keys fitted on the greys). Portra 160 on the Frontier at 0 EV, greys L* 20-35: a* -2.2, real -5.7; darkest brown patch L* a* b* 15 13 10, real 14 13 14. Ektar on the Noritsu: 10 19 13,
+  real 7 17 10. Vivid reds on the Frontier, six Kodaks: hue within 0-1 deg on the four most vivid patches. Left.
 - **Amount of grain: closed (2026-12-27).** L* std of the finest band in the smoothest tenth of each tone, 1500 px, L* 5-15 / 15-30 / 30-45 / 45-60 / 60-75 / 75-92:
   | | |
   |---|---|
