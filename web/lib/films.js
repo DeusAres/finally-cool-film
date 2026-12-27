@@ -147,8 +147,19 @@ export const filmOf = (id) => BY_ID.get(id) ?? BY_ID.get(FILM_DEFAULT);
 export const filmCharacter = (id, scanner) => {
   const { lab, ...character } = FILM_CHARACTER[filmOf(id).id] ?? {};
   const plus = (a, b) => (Array.isArray(b) ? b.map((v, i) => v + (a?.[i] ?? 0)) : b + (a ?? 0));
+  if (scanner === 'none' && !filmOf(id).grain.bw && filmOf(id).interimage !== 0) character.matrix = blueEased(character.matrix);
   return { ...character, ...Object.fromEntries(Object.entries(lab?.[scanner] ?? {}).map(([k, v]) => [k, plus(character[k], v)])) };
 };
+/** Nessuno's negative has too much blue against green: the engine's DIR couplers are one eyeballed set for every C-41 stock (V4_DIR scales it as a whole). On three
+ * scenes shot on Gold 200 and in raw, greys taken out, B - G is 1.20-1.30 of the light's where the real negative has 0.90-1.00; R - G is right on two of them. This share
+ * of it goes: fitted leaving each scene out 0.16-0.24, the scene left out better each time (eval/gold200/README.md, "Blue against green"). On every stock alike: the
+ * characters are measured from Gold, on Gold alone it would pass Portra 160. Not on the lab scanners, whose colours are fitted on charts with it in. */
+const BLUE_EASE = 0.18;
+/** `matrix` (FilmCharacter's, or none) after B has moved BLUE_EASE of the way to G; both have zero-sum rows, so the greys stay. */
+const blueEased = (matrix = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]) => matrix.map(([r, g, b], c) => {
+  const blue = b + (c === 2 ? 1 : 0);
+  return [r, g + BLUE_EASE * blue, b - BLUE_EASE * blue];
+});
 /** What the interface shows of stock `id`: its FILM_CARD, the group (kind: 'color' / 'bw'), the ISO, the name without the ISO (under) and the grain's step (step: 1, fine, .. GRAIN_STEPS). */
 export const filmCard = (id) => {
   const { id: key, short, name, iso, grain: { bw } } = filmOf(id), kind = bw ? 'bw' : 'color', { grain, ...card } = FILM_CARD[key];
