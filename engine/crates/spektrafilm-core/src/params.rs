@@ -562,6 +562,8 @@ pub struct GrainParams {
     pub active: bool,
     /// Mean effective crystal area (um^2).
     pub crystal_area_um2: f64,
+    /// The layers' crystal area (R, G, B) as multiples of it: the blue-sensitive layer's are bigger (web/lib/look.js `GRAIN`).
+    pub layer_area: [f64; 3],
     /// Sigma (um on the film) of the dye clouds (colour) or silver grains (black and white) the crystals leave.
     pub cloud_um: f32,
     pub density_min: [f64; 3],
@@ -601,6 +603,7 @@ impl Default for GrainParams {
             active: true,
             // Gold 200, eval/grain/README.md (area) and web/lib/films.js (every stock's)
             crystal_area_um2: 0.117,
+            layer_area: [1.0; 3],
             cloud_um: 4.0,
             density_min: [0.03, 0.03, 0.03],
             uniformity: [0.97, 0.99, 0.97],

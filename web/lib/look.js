@@ -177,6 +177,8 @@ export const SCANNER_OPTICS_UM = { frontier: 6.7, noritsu: 0, none: 0 };
  * the tones, fitted on real scans (eval/grain/README.md): in colour a few fast crystals carry the shadows and the mids (a fifth of the
  * density, saturating early); silver has one population whose noise grows with the density (variance ~ D, Siedentopf). layer_coupling:
  * the lab's software takes most of the colour noise out, down to a* 0.5 and b* 0.7 of the L* grain on a real Noritsu. 0.7 since 7.19: on
- * ten photos 0.82 left a* and b* 0.3 in the mids, a grey grain that three blind judges saw as laid on top (eval/grain/README.md, "Colour noise"). */
-export const GRAIN = { fast_count_frac: 0.0068, fast_od_share: 0.22, fast_k: 4.3, layer_coupling: 0.7 };
-export const GRAIN_BW = { fast_od_share: 0, uniformity: [0, 0, 0] };
+ * ten photos 0.82 left a* and b* 0.3 in the mids, a grey grain that three blind judges saw as laid on top (eval/grain/README.md, "Colour noise"). layer_area (7.21): the blue-sensitive
+ * layer's crystals are bigger than the others', 3 times by area: with equal layers the Noritsu's b* noise came out as strong as its a* (0.62 / 0.58 of L*),
+ * where every one of 11 real colour stocks has more b*; 3 gives Gold 0.49 / 0.74, the charts say 0.52 / 0.76. */
+export const GRAIN = { fast_count_frac: 0.0068, fast_od_share: 0.22, fast_k: 4.3, layer_coupling: 0.7, layer_area: [1, 1, 3] };
+export const GRAIN_BW = { fast_od_share: 0, uniformity: [0, 0, 0], layer_area: [1, 1, 1] };

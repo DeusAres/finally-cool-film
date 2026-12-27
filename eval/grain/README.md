@@ -45,4 +45,8 @@ bands' sum, size = fine / coarse (4 = white noise: grain finer than the scan's p
 
     0.62 fits these photos about as well, but on the check's wedge (`--area grain`) it gave the Noritsu a* 0.73 for the charts' 0.5.
     The L* grain hardly moves. The CP and Argall Frontiers show far more (1.0-2.2): not followed, coloured grain that strong is what the user called dirty.
+  - 7.21, `layer_area` [1, 1, 3]: the balance of the two. On the charts b* is over a* for each of the 9 colour stocks we have, on both machines: mean Noritsu 0.47 / 0.73, Frontier 1.59 / 2.45. With equal layers ours
+    was the other way round or even (wedge, Gold on the Noritsu 0.58 / 0.62; a flat card exported and seen at 1800 px, L* 48-61: a* 1.5, b* 1.0, where flat patches of Argall's Noritsu scans have 1.2 / 1.4). The blue-sensitive layer takes the biggest crystals (common knowledge of
+    film making, no data sheet gives a number): areas x3 give 0.57 / 0.76 as the mean of 9, Gold 0.48 / 0.73 for 0.52 / 0.76. Tried: x3 with coupling 0.78 (0.35 / 0.54) and x5 with 0.80 (0.27 / 0.49), too grey. `fit.py` then
+    brought the strength back, two steps; its new cloud sizes jumped about (Portra 160 2.3, then 4.4) for no gain in fine / coarse and were not taken.
 - Edges at 20 cycles / mm: 0.2-0.4 on the Frontier, 0.4-0.5 on the Noritsu; ours was 0.92 until 6.5 ("bordi troppo netti").

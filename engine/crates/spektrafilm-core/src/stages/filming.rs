@@ -498,7 +498,7 @@ pub fn grain_setup(params: &RuntimeParams, film: &Profile, image_w: u32, image_h
         monochrome: g.monochrome,
         density_min: g.density_min.map(|v| v as f32),
         density_max: std::array::from_fn(|c| (dmax[c] + g.density_min[c]) as f32),
-        n_particles: [(pix_um * pix_um / g.crystal_area_um2.max(1e-4)) as f32; 3],
+        n_particles: g.layer_area.map(|k| (pix_um * pix_um / (g.crystal_area_um2 * k).max(1e-4)) as f32),
         uniformity: g.uniformity.map(|v| v as f32),
         fast_count_frac: g.fast_count_frac.clamp(1e-5, 0.5),
         // the fast crystals carry at most 1 / k of the density (the slow ones' fraction stays a fraction at full development)

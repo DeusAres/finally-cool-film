@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.21**: **Grana: più puntini gialli e blu, meno forza dove era troppa.** (dalla terza giuria cieca; misurato su 9 pellicole, due macchine)
+  - Lo strato della pellicola che vede il blu ha i cristalli più grossi. Da noi i tre strati erano uguali, e la grana mescolava soprattutto verde e magenta. Ora le proporzioni sono quelle delle scansioni Noritsu vere.
+  - Su quasi tutte le pellicole la grana era un po' troppo forte sul Noritsu: ritarata, pellicola per pellicola. Il bianco e nero non cambia.
 - **v7.20**: **Nessuno: verdi meno acidi, cieli meno viola.** (misurato su un rullino Gold 200 vero e sulle stesse scene in digitale)
   - Il nostro negativo separava troppo il blu dal giallo, circa un quinto più della pellicola vera. Ora no: si vede su foglie al sole, cieli e cespugli; pelle e grigi restano quasi fermi.
   - Vale per tutte le pellicole a colori tranne la Phoenix, così le differenze fra l'una e l'altra restano. Su Frontier e Noritsu non cambia niente: erano già tarati sulle tavole vere.
