@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.24**: **Raw delle fotocamere (NEF, ORF, alcuni DNG): foglie e pelle non più impastate.** (dai giurati: "dettaglio lavorato dal software")
+  - L'app scambiava questi raw per JPEG del telefono e ne puliva il colore su una zona tre volte più larga del dovuto: i verdi diventavano una macchia sola, la pelle una tinta sola. Ora tornano i verdi diversi, i riflessi e i rosa.
+  - I DNG con i dati di rumore dentro (come quelli dell'iPhone) e i JPEG non cambiano.
 - **v7.23**: **Frontier: i blu scuri restano blu, senza chiazze.** (notato da un giurato su una maglietta)
   - Una regolazione a occhio della vecchia versione scaldava i grigi-blu scuri e scambiava per grigi anche i vestiti blu: blu sulle spalle, grigio sulla schiena. Sulla pellicola la chiazza non c'è, quindi la regolazione è stata tolta.
   - Anche asfalto bagnato e colline in ombra escono un po' più freddi. Pelle e cieli restano praticamente uguali; Noritsu e Nessuno non cambiano.

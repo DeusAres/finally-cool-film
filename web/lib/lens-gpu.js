@@ -48,10 +48,12 @@ const CHROMA_R1 = 1.5, CHROMA_R2 = 3.0, CHROMA_K = 8.0, CHROMA_LIFT_UM = 120, NR
 export const NR_Y_MIN = 1e-5;
 // The rings are in preview px and grow with finer pixels (as NR_PITCH): the export averages the same film area as the preview
 // (before 4.34 they were px at any resolution: a 12 MP export averaged a quarter of the preview's area, its colour mottle showed).
-// A JPEG (no sensor noise floor, p.nr = 0) brings its own colour mottle (4:2:0 chroma, the phone's noise reduction): the film
+// A JPEG (p.luma.w) brings its own colour mottle (4:2:0 chroma, the phone's noise reduction): the film
 // doubles it into digital-looking blotches (user 2026-11-08, skin). Its rings x CHROMA_JPEG: on the cat JPEG, grain off, the
 // colour mottle at 27-108 um (DoG, flat patches) 0.33 in the source -> 0.67 rendered -> 0.49 (x2) / 0.38 (x3); real Gold
 // scans (HQ Noritsu) carry more with their grain, 0.66-2.4. No bleeding at iso-luminant edges by eye (pink flowers on leaves).
+// Until 7.23 a raw without a noise floor (NEF, ORF, some DNGs) was taken for a JPEG: leaves and skin came out smeared into one
+// colour, and the blind judges called them "worked by software" (eval/giuria/README.md).
 const CHROMA_JPEG = 3;
 const NR_KEEP = [3, 6];
 // Texture = micro-contrast: scale (µm), range k (per stop²), midtone width (stops), strength at ±1.
@@ -257,7 +259,7 @@ fn clean(pos: vec2<f32>) -> vec3<f32> {
   let y0 = dot(c, p.luma.xyz); let lift = chromaLift(pos);
   var sc = c; var sy = y0; var wt = 1.0; var w2 = 1.0; var lr = y0;
   let reach = lift * ${wf(CHROMA_LIFT_UM)} * p.fx.w; let ck = ${wf(CHROMA_K)} / ((1.0 + lift) * (1.0 + lift));
-  let rs = max(1.0, p.fx.w / ${wf(PREVIEW_KPX)}) * select(1.0, ${wf(CHROMA_JPEG)}, p.nr.x == 0.0);
+  let rs = max(1.0, p.fx.w / ${wf(PREVIEW_KPX)}) * select(1.0, ${wf(CHROMA_JPEG)}, p.luma.w > 0.5);
   var gq: array<vec3<f32>, ${NR_GRID * NR_GRID}>;
   if (lift > 0.0) {
     // Hyper Tone: a dense grid, NR_GRID² bilinear taps at pixel corners (each the mean of 2x2 px) NR_PITCH px apart at
@@ -446,7 +448,7 @@ export function inputUniform(W, H, space, x0, y0, w, h, scale, lens, expo, clari
   const { ox, oy, w: OW, h: OH } = cropPx(W, H, crop);
   const kpx = Math.max(OW, OH) / FRAME_UM;   // frame px per µm
   const geo = lensGeometry(OW, OH, lens), M = space === 'p3' ? P3_TO_REC2020 : IDENTITY, ab = tiltCoef(W, H, tilt);
-  const win = tile ? sourceWindow(W, H, tilt, { ox, oy }, x0, y0, w, h, tile.span, tapReach(geo, kpx, { clarity, texture, sharp, jpeg: space !== 'rec2020' || noise[0] === 0, lift: tile.lift })) : [0, 0, 0];
+  const win = tile ? sourceWindow(W, H, tilt, { ox, oy }, x0, y0, w, h, tile.span, tapReach(geo, kpx, { clarity, texture, sharp, jpeg: space !== 'rec2020', lift: tile.lift })) : [0, 0, 0];
   const u = new Float32Array([
     OW, OH, x0, y0,
     geo.cx, geo.cy, geo.rMax, geo.falloff,

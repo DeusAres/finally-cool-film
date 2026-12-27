@@ -8,6 +8,15 @@ knowing of an app, how many are real or what the others said; they may only look
 "Il giurato non dev'essere più in grado di dire che sia digitale con certezza": one fresh `giurato`, only our photos (nobody tells it), "film, maybe or digital?", one line each. "Film" and "maybe" pass. The decks below,
 ours among real scans, are the older test: most likely told by the picture as much as by the rendering (not proved).
 
+Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 1200 px preview 2 (portrait r16, maples r24); 7.23 at 2000 px, nearer the export, 3 (also the snowy street r19); with a 3 % veil 2 (r16, r24);
+7.24 at 2000 px 2 (r16, r19). One judge's noise is about one picture: read which fall every time, not the count. Show them the big render: the preview smears fine detail more.
+- **Found, 7.24: raws taken for JPEGs.** r24 fell at each of the first three votes, "smeared, as after noise reduction". The colour cleaning (lens-gpu.js `clean`) chose its wide JPEG rings by "no noise floor", which a NEF, an ORF and
+  some DNGs do not have either: colour averaged over three times the reach. With the raw's own rings leaves and skin get their different hues back (a* / b* detail on the maples 2.71 / 5.78 -> 2.92 / 6.53) and r24 passes.
+  No cleaning at all gives still more, with blue specks on the leaves: not taken.
+- **Tried, not taken: a lens veil.** A veil over the finished scan (6 % of the light spread) turned r16, r19, r24 from "digital" into film / maybe / maybe, but its blacks (L* 2nd percentile 12-13) are not the real scans' (3.5-7.9).
+  In the scene, before the film, 8 % gives 12 as well and 3 % 7.4, and there r16 and r24 stayed digital; our shadows are already the more open (10th percentile 15 against 8-17).
+- **Measured, no fault**: edges (10-90 % width at 1600 px 2.9 px, real 2.4-2.7), grain strength, tone percentiles. Coloured grain: only Argall's scans have a* and b* near L*'s; kg200 and the LS-1100 are as grey as ours.
+
 ## From a vote to a fix (user, 2026-12-27: the jury must help find where the error is, with someone in between who understands both)
 1. `giurato` (.claude/agents), first sitting: the vote, then for each fault where, which tone, which direction, what film would do. It can only read pictures.
 2. `interprete`: gets the reports and the key; is the fault ours, which stage makes it, was it closed already, which test proves it. It edits nothing.
