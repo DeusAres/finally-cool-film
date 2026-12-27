@@ -98,6 +98,16 @@ The third deck's kind of photos in two decks, two fresh judges each. A: whole ph
     already), and on the charts, same negatives, our greens spread as the real ones at L* 55-75 (slope 0.96 / 1.08), less only in the dark (0.58 / 0.67, some twenty patches; dark greens closed in the third jury).
     So most of the gap is not shown to be ours: only the same scene on film and in raw could tell. The Frontier's own loss was not taken apart.
 
+### The go-between's first round on it (2026-12-27)
+- **One warm tint, Frontier**: ours by the charts, light greys less dark ones a* +5.7 on the real machine, +1.6 on ours (18 Kodak frames, 18 of 18). A tint on every stock (`tint_r` -0.017 -0.017 0.007 0.031 -0.003, `tint_b`
+  -0.013 -0.013 0.014 0.046 0.017) takes the greys' dE00 from 2.93 to 2.14, but Auto then prints up to 5.6 L* darker. With the brightness made equal, two fresh judges on four pairs: one took the new on 3 (sure 25-60
+  of 100), the other on none (rocks and wall "towards pink"). They cannot see it: **closed**.
+- **The same, Noritsu**: partly ours (the shape, not the warmth), no fix ready: a tint by tone helps the greys (2.48 -> 2.33) and harms the colours (3.72 -> 4.02). **Lifeless skin**: mostly in the raw.
+  **Empty whites**: clipped in the raw on the two photos checked. Closed.
+- **Found by a judge on the way: a blue blotch on a dark blue shirt, Frontier.** Even in the raw and on Nessuno (b* -24 shoulder, -13 mid back), on the Frontier b* -14 and 0: `cool_neutral_warm` 1.0 (v3's, by eye)
+  takes all the blue out of dark, dull tones and stops at the livelier ones. At 0 the shirt is even. Charts, 18 frames: greys 2.93 -> 3.03, colours 3.77 -> 3.75, dark ones 4.97 -> 4.84, skin still. On seven photos it shows
+  on three (shirt, wet street, hill in the shade), 0-4 % of the pixels over dE 3. Fewer than the 2 in 3 CLAUDE.md asks for a colour: the user's call.
+
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
 (public domain, 12 Noritsu LS-1100, stock not stated). Camera raws, archive.org: Toskin, Leung (CC BY-SA 4.0), Wilfredor (CC0), 18 NEF, which the app opens. Subjects differ (people on ours, cars and houses on film).
