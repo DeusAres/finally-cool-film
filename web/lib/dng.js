@@ -561,18 +561,28 @@ function satLift(v, o1, o2, hi, q) {
 // into view). There the pixel goes neutral at its brightest original channel, by the second-largest of the three channels' clip
 // weights (the same smoothstep over 0.92..1 of white): one clipped channel keeps the lift (a sky with only green blown stays
 // blue), two make it white, as LibRaw's clip / blend modes do (its sky without clipping: a* up to +111).
+// Unless the third channel, the one still measured, says it is not white: the light is coloured for certain, and the pixel
+// keeps its lifts (the user's cloud at sunset, red and green clipped: until 7.24 it had blue-white patches with ragged edges
+// inside the orange). Both must hold, each a fade [coloured, white]:
+// - WHITE_SHARE, that channel over its own sensor white: 0.52 at most on the cloud (99th percentile), 0.72 and up on the overcast
+//   skies above (1st). Alone it takes a white shirt for coloured (red at 0.47: a sensor weak in red, large red gain);
+// - WHITE_RATIO, that channel over the brightest: 0.33 at most on the cloud, 0.55 and up on the shirt. Alone it fails when the
+//   third channel is green, which clips first: at its white it is still half the others.
+const WHITE_SHARE = [0.52, 0.72], WHITE_RATIO = [0.35, 0.55];
+const fade = (v, [a, b]) => { const u = v <= a ? 0 : v >= b ? 1 : (v - a) / (b - a); return u * u * (3 - 2 * u); };
 function liftPixel(sat, r, g, b, qq) {
   const r0 = r, g0 = g, b0 = b;
   r = satLift(r, g, b, sat[0], qq && qq[0]); g = satLift(g, r0, b, sat[1], qq && qq[1]); b = satLift(b, r0, g0, sat[2], qq && qq[2]);
   const w = (v, c) => { const lo = 0.92 * sat[c]; if (v <= lo) return 0; const u = v >= sat[c] ? 1 : (v - lo) / (sat[c] - lo); return u * u * (3 - 2 * u); };
   const wr = w(r0, 0), wg = w(g0, 1), wb = w(b0, 2);
-  const two = wr + wg + wb - Math.max(wr, wg, wb) - Math.min(wr, wg, wb);   // the middle weight
+  const m = Math.max(r0, g0, b0), fr = r0 / sat[0], fg = g0 / sat[1], fb = b0 / sat[2], least = Math.min(fr, fg, fb);
+  const white = Math.max(fade(least, WHITE_SHARE), fade((least === fr ? r0 : least === fg ? g0 : b0) / m, WHITE_RATIO));
+  const two = (wr + wg + wb - Math.max(wr, wg, wb) - Math.min(wr, wg, wb)) * white;   // the middle weight, where white can be
   // The level: the brightest ORIGINAL channel (the clip level), not the brightest lift. With two channels at their white the
   // lifts rest on q from wherever the grid found unclipped pixels, not on this pixel: on the user's P5282761 (an overcast sky
   // blown in all three channels or in green and blue, beside a statue) q 1.5-2 from the leaves raised the sky around the
   // head to 1.35x its clip level, brighter where red said there was LESS light, in 256 px blocks before the bilinear push.
   if (two > 0) {
-    const m = Math.max(r0, g0, b0);
     r += two * (m - r); g += two * (m - g); b += two * (m - b);
   }
   sat.v[0] = r; sat.v[1] = g; sat.v[2] = b;

@@ -10,6 +10,7 @@ import { FILMS } from '../../../web/lib/films.js';
 import { FRAME_OPTS, FRAME_STYLES, drawFrame, frameMargins } from '../../../web/lib/filmframe.js';
 import { LEAK_KINDS, addLeakCPU, leakUniform, leaksOf, nextLeak } from '../../../web/lib/leak.js';
 import { turnRows } from '../../../web/lib/util.js';
+import { CFA_WHITE, PAD, developCFA } from '../../../web/lib/dng.js';
 
 let fails = 0, checks = 0;
 const ok = (cond, what) => { checks++; if (!cond) { fails++; console.log('FAIL', what); } };
@@ -153,5 +154,24 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
   const big = field(0, 3 * W, 3 * H).red; ok(red.every((v, i) => near(v, big[(3 * Math.floor(i / W) + 1) * 3 * W + 3 * (i % W) + 1], 1e-4 + 1e-3 * v)), 'leak: the same at another size');
   ok(leakUniform(leaksOf(7, 0), 0, W, H, 0, false).every((v) => v === 0), 'leak at 0: nothing'); ok(nextLeak(999) === 0 && 1000 % LEAK_KINDS.length === 0, 'leak kinds take turns');
 }
+// blown highlights of a raw (dng.js liftPixel): a patch with two channels at sensor white inside a flat field of one colour. An orange
+// cloud (blue measured far below) keeps its colour, 7.25; an overcast sky and a white shirt on a sensor weak in red go white, 4.48
+{
+  const blown = (wb, scene, gain) => {   // scene: white-balanced colour of the field, the patch is `gain` times it, clipped
+    const n = 96, P = n + 2 * PAD, cfa = new Int16Array(P * P), top = Math.max(...wb), colorAt = (y, x) => (y & 1) + (x & 1);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const c = colorAt(y, x), k = Math.abs(x - 48) < 12 && Math.abs(y - 48) < 12 ? gain : 1;
+      cfa[(y + PAD) * P + x + PAD] = Math.round(Math.min(wb[c] / top, scene[c] * k) * CFA_WHITE);
+    }
+    const r = developCFA({ cfa, PW: P, PH: P, aW: n, aH: n, cx: 0, cy: 0, cw: n, ch: n, colorAt, wb, M: [1, 0, 0, 0, 1, 0, 0, 0, 1], maps: [] });
+    return [...r.rgb.slice((48 * n + 48) * 3, (48 * n + 48) * 3 + 3)];
+  };
+  const spread = (v) => Math.min(...v) / Math.max(...v);
+  const cloud = blown([2.47, 1, 1.59], [0.85, 0.36, 0.22], 1.3), sky = blown([1.7, 1, 1.8], [0.5, 0.5, 0.52], 1.5), shirt = blown([2.4, 1, 1.4], [0.33, 0.36, 0.38], 1.7);
+  ok(spread(cloud) < 0.4, `blown orange cloud keeps its colour ${cloud.map((v) => v.toFixed(2))}`);
+  ok(spread(sky) > 0.9, `blown overcast sky is white ${sky.map((v) => v.toFixed(2))}`);
+  ok(spread(shirt) > 0.9, `blown white shirt is white ${shirt.map((v) => v.toFixed(2))}`);
+}
+
 console.log(`geometry: ${checks - fails}/${checks} ok`);
 process.exit(fails ? 1 : 0);

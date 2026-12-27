@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.25**: **Raw: niente più chiazze bianco-azzurre dentro nuvole e tramonti arancioni.** (dal giurato, su una foto del telefono)
+  - Dove il sensore satura rosso e verde l'app metteva bianco puro. Ma se il blu è ancora misurato, ed è basso, lì la luce è arancione per forza: ora il colore resta quello della nuvola intorno.
+  - I cieli coperti bruciati e le magliette bianche restano bianchi come prima.
 - **v7.24**: **Raw delle fotocamere (NEF, ORF, alcuni DNG): foglie e pelle non più impastate.** (dai giurati: "dettaglio lavorato dal software")
   - L'app scambiava questi raw per JPEG del telefono e ne puliva il colore su una zona tre volte più larga del dovuto: i verdi diventavano una macchia sola, la pelle una tinta sola. Ora tornano i verdi diversi, i riflessi e i rosa.
   - I DNG con i dati di rumore dentro (come quelli dell'iPhone) e i JPEG non cambiano.
