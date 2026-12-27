@@ -75,7 +75,7 @@ export function analyse(img, grid = img) {
 }
 
 /** The frame `s` against `ref`, the same frame as its scanner gives it with every slider at its default (the same pixels: same
- * scanner, Interno, crop and turn), pixel by pixel over those at L* 15..95 in both: a* b* = k x the reference's + (tA, tB).
+ * scanner, crop and turn), pixel by pixel over those at L* 15..95 in both: a* b* = k x the reference's + (tA, tB).
  * k (least squares) takes the colours' scale out, (tA, tB) is the cast laid over them: the median of what k leaves (the median:
  * Vividezza lifts the dull colours more than the vivid ones, which a mean offset reads as a cast). A saturation scales, a light
  * of another colour shifts, so neither reads as the other; the frame's mean a* b* moves with both (Saturazione +-9 moved it up
@@ -202,7 +202,7 @@ const BRIEF = { white: 'Bianchi bruciati', black: 'Neri chiusi', dark: 'Un po’
  * name(id): the tool's short name, modified(id), renderDefault(key): Promise of the frame as the scanner shown gives it with
  * every slider at its default (ImageData; null when `key` is no longer what is shown) }.
  * Returns { update(img, look): analyse a newly rendered frame (debounced; look: { key: what its default render depends on,
- * the scanner, Interno and the frame; atDefault: its sliders were all at their default }), reset(): a new photo }. */
+ * the scanner and the frame; atDefault: its sliders were all at their default }), reset(): a new photo }. */
 export function initMascot(stage, host) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
   stage.insertAdjacentHTML('beforeend', `<div id="u2mascot" hidden><canvas width="${W}" height="${H}" aria-label="Consigli sulla foto" role="button"></canvas><div id="u2bubble" hidden></div></div>`);

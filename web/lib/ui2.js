@@ -637,7 +637,6 @@ export function initUI2(api) {
 
   // --- the picker (filmbands.js): the film, the scanner, the presets. Phone: the whole screen (drawings E2), the photos as each film leaves them
   // over the bands, its tabs in the header's place; desktop: a card under the header's button
-  document.addEventListener('pointerdown', (e) => { if (picking() && DESK.matches && !e.target.closest('#u2pk, #u2rec, #u2pill, .u2modal')) closePicker(); }, { capture: true });
   const picking = () => document.body.classList.contains('u2picking');
   let picked0 = null;   // the edit state it was opened on
   let forSheet = null;   // a choice made in it may still be landing after Fatto (a film takes a render): { sheet: every photo's, not only the opened one's }; null: nothing on its way

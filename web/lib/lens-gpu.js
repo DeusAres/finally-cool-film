@@ -162,7 +162,7 @@ struct P {
   frame: vec2<f32>, origin: vec2<f32>,      // frame size, region origin (frame px)
   axis: vec2<f32>, rMax: f32, falloff: f32,
   dR: f32, dB: f32, blur: f32, depth: f32,
-  scale: f32, expo: f32, regionW: f32, regionH: f32,   // lens gain; scene exposure gain (Esposizione, Interno, DNG baseline)
+  scale: f32, expo: f32, regionW: f32, regionH: f32,   // lens gain; scene exposure gain (Esposizione, DNG baseline)
   m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, // frame primaries → engine input primaries, rows (xyz)
   fx: vec4<f32>,                               // micro-contrast radius (px), Texture strength, Nitidezza, frame px per µm
   l0: vec4<f32>, l1: vec4<f32>, l2: vec4<f32>, // the scene's light, rows (xyz; engine input space: the raw's as-shot light x Temperatura); l0.w: Chiarezza contrast
@@ -376,7 +376,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   // JPEG: display → scene (color.js), a common gain on max(R,G,B). A raw frame is scene-linear already.
   if (p.luma.w > 0.5) { c *= displayGain(max(c.r, max(c.g, c.b))); }
-  // Exposure: Esposizione, minus Interno's underexposure, plus the DNG baseline, as scene light before the film.
+  // Exposure: Esposizione plus the DNG baseline, as scene light before the film.
   c *= p.expo;
   var gainOut = p.scale;
   if (p.depth > 0.0) {
