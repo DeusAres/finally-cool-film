@@ -60,6 +60,9 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
     ours in 24 frames of 26, so it is the machine's; the real Noritsu's are b* ~4 warmer on the six Kodaks, though on photos ours are already the warmer (b* +9.8, Argall's +6.8). `setup_neutral_ev` 0 / 3 and
     `cool_neutral_warm` 0 do not give it. A tint of a* -2 on the Frontier's shadows, fitted leaving each stock out: greys' dE00 better on 8 of 9, but 3.72 -> 3.44 at best, dark colours still, and hardly
     visible on six photos: not worth a new operation in the engine. How dark they print is Auto's: see "Tone" above, a cure tried and dropped.
+  - **Heavy shadows against the light (7.20): closed, the Auto is not at fault.** Each of the 12 Argall Frontier scans rebuilt as a scene and keyed by our Auto (0 = printed as the real one): the two whose lights sit
+    more than 3 EV over the mean ask +0.49 and +0.32 EV, so the real machine printed them darker than we would. `lowkey_lift` 0.5 -> 1 makes them +0.64 and +0.61, rms 0.35 -> 0.40. Two frames, but both the
+    same way. Our raws in that class reach a spread of 3.2-4.6 EV, the real ones 3.5 at most: the scenes differ. For a deck, take raws under 3 EV.
 - `gold200-dataset` (../gold200) holds three scenes, camera-scanned, not lab-scanned: good for the negative, not for a deck.
 - Bias of the deck: people and cities on ours, one photographer's cars and gardens on the film side; two judges said so. Until the same scenes exist on film and in raw, a judge can sort by subject and by lens.
 
