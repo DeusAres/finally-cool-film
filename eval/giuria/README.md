@@ -62,6 +62,7 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
 - **7.27 on all 30 photos, saved by the app at full size, six fresh judges, the same six questions (film / maybe / digital):** usual 5 / 4 / 1, suspicious 5 / 5 / 0, glance 6 / 4 / 0, editor 5 / 5 / 0, forced 7 / - / 3 (none "certain"), probability mean 51 (was 37).
   The 20 phone photos, all the words together: **3 / 20 / 10 -> 21 / 11 / 1**, 17 up, none down, probability 36 -> 55 (7 photos). The 10 camera photos, which the release does not touch, are the control: 10 / 5 / 2 -> 7 / 7 / 3, probability 38 -> 41 (3 photos). These decks also carry the app's white border and are exports, not previews:
   on the camera photos neither helped. The only "digital" given with certainty is a camera's: Gr09, the waterfall (Ultramax, Frontier), for its hard fine contrast and violet greys; both judges had called it film the round before. Left among the camera's: Gr16 (faces that jump to white), Gr24 (acid greens).
+- **The three camera photos left (Gr09, Gr16, Gr24): left alone (2026-12-27).** Three faults, not one: violet rock, foreheads near white, vivid leaves. Fine detail, highlights and the greys' tint were measured against the real scans in round 13 and are as theirs, and a colour fixed on one photo moves the others (rule 5).
 - **Amount of grain: closed (2026-12-27).** L* std of the finest band in the smoothest tenth of each tone, 1500 px, L* 5-15 / 15-30 / 30-45 / 45-60 / 60-75 / 75-92:
   | | |
   |---|---|

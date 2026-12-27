@@ -101,7 +101,12 @@ const val = (id) => document.getElementById(id).value;
     ok('a slider moved while the photo develops can be undone', early && v === '40' && !off, `${early ? 'early' : 'late'}, ${v}, Annulla ${off ? 'off' : 'on'}`); if (!off) { await p.click('#u2undo'); await u.quiet(); ok('and undone it is back', await p.evaluate(val, 'vibrance') === '0', await p.evaluate(val, 'vibrance')); } 
     // a file that does not open leaves the photo on screen as it was, its undo too
     await p.click('.u2t[data-t=grain]'); await p.waitForTimeout(260); await p.click('[data-step="1"]'); await p.waitForTimeout(800); await p.setInputFiles('#pick', { name: 'rotta.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('non una foto') }); await p.waitForTimeout(800);
-    const still = await p.evaluate(() => !document.getElementById('u2undo').disabled && !document.getElementById('export').disabled); ok('a file that does not open leaves the undo of the photo on screen', still, 'Annulla or Esporta off'); await p.context().close();
+    const still = await p.evaluate(() => !document.getElementById('u2undo').disabled && !document.getElementById('export').disabled); ok('a file that does not open leaves the undo of the photo on screen', still, 'Annulla or Esporta off');
+    for (const type of ['', 'image/x-sony-arw']) {   // a raw of a maker the app does not read: said in words, whatever type the browser gives it
+      await p.setInputFiles('#pick', { name: 'DSC1.ARW', mimeType: type, buffer: Buffer.from([73, 73, 42, 0, 8, 0, 0, 0, 0, 0]) }); await p.waitForTimeout(600);
+      const says = await p.evaluate(() => document.getElementById('u2pill').textContent); ok(`a Sony raw (${type || 'no type'}): which one, what to do`, /Sony \(ARW\).*DNG/.test(says), says);
+    }
+    await p.context().close();
   };
   const roll = async () => {   // photos picked together: each file is the one it gives alone, a broken one is named, the first photo comes back as it was, and a page closed before Salva still has them
     const c = await browser.newContext({ ...PHONE, serviceWorkers: 'block' }), dir = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'roll-')), at = (n, data) => { const f = `${dir}/${n}`; fs.writeFileSync(f, data); return f; };   // on the disk: one date, one grain

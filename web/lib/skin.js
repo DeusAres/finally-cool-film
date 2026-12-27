@@ -97,8 +97,8 @@ body.u2fine:not(.u2desk) :is(.u2lb, .u2dock) { display: none; } body.u2fine:not(
 .u2name { font-size: 16px; font-weight: 650; } .u2val { font: 600 17px ${MONO}; }
 body.ui2:not(.u2desk) .u2row { padding: 0 14px; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "name auto val rst" "track track track track"; grid-template-rows: 44px 48px; column-gap: 8px; }
 body.ui2:not(.u2desk) .u2row::before { inset: 44px 12px 0; border-radius: var(--r); background: var(--key); }
-body.ui2:not(.u2desk) .u2row .u2name { font-size: 16px; line-height: 1.12; -webkit-line-clamp: 2; justify-self: start; max-width: calc(100% - 23px); }
-body.ui2:not(.u2desk) .u2ask { grid-area: name; justify-self: start; display: grid; grid-template-columns: auto 17px; gap: 6px; max-width: 100%; height: 44px; color: var(--muted); } .u2ask svg { width: 17px; height: 17px; } body.ui2:not(.u2desk) .u2ask span { display: block; visibility: hidden; font: 650 16px/1.12 ${FONT}; text-align: left; } body.ui2:not(.u2desk) .u2ask svg { order: 2; }
+body.ui2:not(.u2desk) .u2row .u2name { font-size: 16px; line-height: 1.12; -webkit-line-clamp: 2; justify-self: start; max-width: calc(100% - 23px); overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
+body.ui2:not(.u2desk) .u2ask { grid-area: name; justify-self: start; display: grid; grid-template-columns: minmax(0, auto) 17px; gap: 6px; max-width: 100%; height: 44px; color: var(--muted); } .u2ask svg { width: 17px; height: 17px; } body.ui2:not(.u2desk) .u2ask span { display: block; visibility: hidden; overflow: hidden; font: 650 16px/1.12 ${FONT}; text-align: left; } body.ui2:not(.u2desk) .u2ask svg { order: 2; }
 body.ui2:not(.u2desk) .u2row .u2val { width: auto; min-width: 58px; font-size: 17px; min-height: 44px; display: flex; align-items: center; justify-content: center; white-space: nowrap; cursor: pointer; color: var(--accent); }
 .u2auto, .u2sauto { background: none; box-shadow: inset 0 0 0 1.5px var(--fg); color: var(--fg); border-radius: var(--r); font: 600 14.5px ${FONT}; }
 body.ui2:not(.u2desk) .u2auto { width: auto; max-width: none; height: 44px; padding: 0 13px; box-shadow: none; position: relative; } body.ui2:not(.u2desk) .u2auto::before { content: ""; position: absolute; inset: 0; border: 1.5px solid currentColor; border-radius: var(--r); } .u2auto:disabled, .u2sauto:disabled { color: var(--off); box-shadow: inset 0 0 0 1.5px var(--line); }
@@ -120,7 +120,8 @@ body.ui2:not(.u2desk) .u2row .u2range { position: absolute; inset: 0; height: 10
 /* the strip: five tools a turn, Tutti always there */
 .u2dock { flex: none; display: flex; height: 62px; padding: 6px 6px 0; } body.u2desk .u2dock { display: none; }
 .u2dock .u2tools { flex: 5; min-width: 0; gap: 0; padding: 0; scroll-padding: 0; -webkit-mask: none; scroll-snap-type: x mandatory; } .u2dock #u2all { flex: 1; min-width: 0; }
-.u2dock .u2t { flex: 0 0 20%; min-width: 0; } .u2dock .u2t:nth-child(5n+1) { scroll-snap-align: start; }
+/* a fifth of the strip each; wider only for a name in enlarged text (they lay over each other): the turn then stops at both its ends, so that its five are all reached */
+.u2dock .u2t { flex: 0 0 auto; min-width: 20%; } .u2dock .u2t:nth-child(5n+1) { scroll-snap-align: start; } .u2dock .u2t:is(:nth-child(5n), :last-child) { scroll-snap-align: end; }
 .u2dock .u2t, #u2all { height: 54px; display: flex; flex-direction: column; align-items: center; padding: 7px 0 0; gap: 5px; border: 0; border-radius: 0; background: none; font: 500 12px/1.2 ${FONT}; letter-spacing: -.01em; color: var(--muted); white-space: nowrap; } #u2all { border-left: 1px solid var(--line); color: var(--fg); font-weight: 600; }
 :is(.u2dock .u2t, #u2all) svg { width: 23px; height: 23px; } .u2dock .u2t.on { color: var(--fg); font-weight: 650; background: none; }
 .u2t .v { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

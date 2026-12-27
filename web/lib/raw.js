@@ -17,6 +17,11 @@ import { decodeNEF, isNEF } from './nef.js';
 import { REC2020_TO_P3, linearToSrgb } from './color.js';
 import { stripRows, turnRows } from './util.js';
 
+// The other makers' raws, which nothing here decodes: by their extension
+const FOREIGN = { arw: 'Sony (ARW)', sr2: 'Sony (SR2)', cr2: 'Canon (CR2)', cr3: 'Canon (CR3)', raf: 'Fujifilm (RAF)', rw2: 'Panasonic (RW2)', pef: 'Pentax (PEF)', srw: 'Samsung (SRW)', '3fr': 'Hasselblad (3FR)', iiq: 'Phase One (IIQ)' };
+/** The maker of a raw the app cannot open, by the file's name; undefined for any other file. */
+export const foreignRaw = (name = '') => FOREIGN[/\.(\w+)$/.exec(name.toLowerCase())?.[1]];
+
 /** True for a DNG, an Olympus ORF or a Nikon NEF (by name/type, or a TIFF / ORF header when the name says nothing). */
 export async function isRaw(file) {
   if (/\.(dng|orf|nef)$/i.test(file.name || '') || /dng|orf|nef/i.test(file.type || '')) return true;

@@ -382,8 +382,13 @@ export function initUI2(api) {
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('mod', mod); b.querySelector('.v').textContent = mod ? says(t) : '';
     }
   }
-  /** The strip turns to the five the tool in hand is among. */
-  const showChip = (smooth) => { const i = [...dock.children].findIndex((b) => b.classList.contains('on')); if (i >= 0) dock.scrollTo({ left: Math.floor(i / STRIP_N) * dock.clientWidth, behavior: smooth && !reduced() ? 'smooth' : 'auto' }); };
+  /** The strip turns to the five the tool in hand is among; as far on as it takes to see it whole, where enlarged text made them wider than the strip. */
+  const showChip = (smooth) => {
+    const chips = [...dock.children], i = chips.findIndex((b) => b.classList.contains('on'));
+    if (i < 0) return;
+    const x0 = chips[0].getBoundingClientRect().left, turn = chips[Math.floor(i / STRIP_N) * STRIP_N].getBoundingClientRect().left - x0, end = chips[i].getBoundingClientRect().right - x0;
+    dock.scrollTo({ left: Math.max(turn, end - dock.clientWidth), behavior: smooth && !reduced() ? 'smooth' : 'auto' });
+  };
   /** Another tool in hand (phone). */
   function pickTool(t) {
     const g = groupOf(t), ids = inHand(), dir = Math.sign(ids.indexOf(t) - ids.indexOf(sel[group]));

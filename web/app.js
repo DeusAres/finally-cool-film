@@ -14,7 +14,7 @@ import { DISPLAY_GAIN_LUT } from './lib/color.js';
 import { log, logText, prevLogText, setBusy, takeCrashMarker } from './lib/debuglog.js';
 import { isPhone, readShot, withMetadata } from './lib/exif.js';
 import { LENS_IDS, cropBase, cropMoved, lensBase, withBase } from './lib/phonelens.js';
-import { isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw.js';
+import { foreignRaw, isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw.js';
 import { invertAnchors, invertUniform, invertCPU } from './lib/invert.js';
 import { iccSegment } from './lib/icc.js';
 import { addLeakCPU, leaksOf, leakUniform } from './lib/leak.js';
@@ -671,7 +671,7 @@ async function render() {
       } else if (fade && !showingBefore && !peek.up()) pic.keep();   // (the bands' preview is what is on screen, and fades itself)
       shownCrop = viewCrop();
       if (!low) dissolve = 0;
-      if (frameLayer.dataset.key && frameLayer.dataset.key !== frameKey()) drawOverlays();   // a stock of the other kind: its film around it
+      if (!low && frameLayer.dataset.key && frameLayer.dataset.key !== frameKey()) drawOverlays();   // a stock of the other kind, another light leak: its film around it (~0.1 s: not while a slider moves)
       if (!showingBefore && low) drawReduced(img);
       else if (!showingBefore) { ctx.putImageData(photo.after, 0, 0); drawHistogram(photo.after); ui2?.rendered(photo.after, look); lib?.rendered(photo); roll?.rendered(photo); resume?.changed(); peek.rendered(s); pic.dissolve(fade || MOTION.standard); }
       const t2 = performance.now(), ms = (v) => Math.round(v);
@@ -766,8 +766,9 @@ const dustAmount = () => +$('dust').value;
 const frameStyle = () => FRAME_STYLES[+$('frame').value] || 'none';
 /** Spessore (Cornice, ui2.js), nero's or limato's, fraction of the long side; undefined for the others. */
 const frameWidth = () => ({ nero: +$('neroPct').value / 100, limato: +$('filedWidth').value / 100 })[frameStyle()];
-/** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, the number; and the stock's kind. */
-const frameOpts = () => ({ width: frameWidth(), hole: hexRgb($('holeColor')?.value, FRAME_OPTS.hole), mono: !!filmOf(film).grain.bw, no: +$('frameNo').value, name: filmOf(film).short.toUpperCase() });
+/** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, the number; the stock's kind and the light leak on it. */
+const frameOpts = () => ({ width: frameWidth(), hole: hexRgb($('holeColor')?.value, FRAME_OPTS.hole), mono: !!filmOf(film).grain.bw, no: +$('frameNo').value, name: filmOf(film).short.toUpperCase(),
+  leak: +$('leak').value > 0 ? { draw: +$('leakDraw').value, amount: +$('leak').value, rot: photo.rot } : null });
 const frameKey = () => `${frameStyle()}|${photo.grainSeed}|${view.width}x${view.height}|${frameOptsKey(frameOpts())}`;
 let frameM = { mx: 0, my: 0 };   // the preview's frame + mat margins (fitToScreen fits the image with both)
 /** The photo's dust for a w×h image (its aspect: the marks are in fractions of it), the same in the preview and in the export. */
@@ -972,6 +973,8 @@ async function loadPhoto(file, fresh = true) {
       if (my !== loadSeq) return;
       loupe.sync(null); dropFullFrame();
     }
+    const maker = foreignRaw(file.name);
+    if (maker) throw new Error(`I raw ${maker} qui non si aprono: convertili in DNG`);
     if (await isRaw(file)) {
       // DNG (raw.js): scene-linear Rec.2020, half-float frame.
       if (!gpu) throw new Error('I file RAW (DNG / ORF / NEF) richiedono WebGPU');

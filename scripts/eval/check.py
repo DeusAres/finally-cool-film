@@ -63,7 +63,7 @@ AUTO_SMOKE = ['v4_sea', 'jpeg_export_ig']
 # its area changed since the deploy branch; the photo cases only for what can move the look. geometry (pure functions, < 1 s)
 # always runs. Area: (files, what it checks).
 AREAS = {
-    'geometry': (re.compile(r'^(web/lib/(tilt|cropui|filmframe|leak)\.js|scripts/eval/areas/geometry\.mjs)$'),
+    'geometry': (re.compile(r'^(web/lib/(tilt|cropui|filmframe|leak|phonelens)\.js|scripts/eval/areas/geometry\.mjs)$'),
                  'Raddrizza, Ritaglia, quarter turns, frame margins: invariants (node, < 1 s)'),
     'grain': (re.compile(r'^(web/pkg/.*|web/lib/(look|films)\.js|eval/grain/ours\.(py|cjs)|scripts/eval/areas/grain\.py|eval/check/grain_baseline\.json)$'),
               'a wedge with edges, Gold and Tri-X on the scanners: grain strength, colour, size, sharpness (~30 s)'),
@@ -77,10 +77,10 @@ AREAS = {
            'the interface driven by touch and by keys, phone upright and on its side, desktop, reduced motion (~1 min)'),
     'motion': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(motion|picture|ui2|pill|tips|viewport|cropui|loupe|mascot|library|skin|filmbands|rollview)\.js|scripts/eval/areas/motion\.cjs)$'),
                'the transitions: only what the compositor moves, at rest at the end, interrupted without a jump, taps taken meanwhile, reduced motion (~25 s)'),
-    'export': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|motion|picture|cropui|tilt|hypertone|filmframe|dust|encoder|library|viewport|roll|rollview)\.js|'
+    'export': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|motion|picture|cropui|tilt|hypertone|filmframe|leak|phonelens|dust|encoder|library|viewport|roll|rollview)\.js|'
                           r'scripts/eval/areas/export\.cjs)$'),
                'the exported file: the same from Ritaglia, untouched by what moves meanwhile, offered as what it is (~1 min)'),
-    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|motion|picture|library|films|presets|resume|catalog|roll|rollview|filmbands)\.js|scripts/eval/areas/kept\.cjs)$'),
+    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|motion|picture|library|films|phonelens|exif|presets|resume|catalog|roll|rollview|filmbands)\.js|scripts/eval/areas/kept\.cjs)$'),
              'nothing asked for is lost on a slow network or a slow render: a stock, a preset, a slider, an unsaved file, the last photo or roll on a phone (~90 s)'),
     'memory': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(common|raw|lens-gpu)\.js|scripts/eval/areas/memory\.cjs)$'),
                'opens, turns, sliders, exports destroy no big GPU buffer, and hold only the known ones (~50 s)'),

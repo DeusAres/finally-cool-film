@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.28**: **La luce infiltrata attraversa tutta la pellicola, e due piccoli difetti dell'app.**
+  - Con Pellicola intera, Bordo nero e Carrier limato la luce infiltrata si fermava di netto dove finisce la foto. Ora continua sul bordo, sopra scritte e codici, con lo stesso colore; i fori restano neri, perché lì la pellicola non c'è. In bianco e nero la luce è bianca. Nella Perforata c'era già: la foto arriva fino al taglio.
+  - Il colore sul bordo è misurato sul nero dell'app a ogni dose di luce, su quattro pellicole a colori e sulla Tri-X.
+  - I raw che l'app non sa leggere (Sony ARW, Canon CR2 e CR3, Fujifilm RAF e altri) lo dicono in italiano, con la marca e cosa fare: convertirli in DNG.
+  - Con il testo del telefono ingrandito i nomi degli strumenti non si accavallano più e si leggono interi. A dimensione normale non cambia niente.
 - **v7.27**: **Le foto del telefono partono da una macchina a pellicola: formato 3:2 e obiettivo.** (dalla giuria cieca)
   - Il telefono scatta in 4:3, con gli angoli già schiariti dal suo software. Il 35 mm è 3:2, e gli angoli li ha più scuri. Ora queste foto si aprono ritagliate al centro in 3:2, con Vignettatura 45 e Aberrazione 60 già accese.
   - Il ritaglio non è definitivo: Ritaglia > Originale riporta tutta la foto. Vignettatura e Aberrazione si abbassano fino a 0 dai loro comandi; Azzera torna a come la foto si è aperta.

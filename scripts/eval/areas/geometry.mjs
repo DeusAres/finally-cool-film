@@ -3,13 +3,14 @@
 // node scripts/eval/areas/geometry.mjs   (exit 1 on a failure)
 import { FULL, cropPx, turnCrop, tiltScale, frameMap, frameImage } from '../../../web/lib/tilt.js';
 import { resizedCrop, fitCrop } from '../../../web/lib/cropui.js';
+import { foreignRaw } from '../../../web/lib/raw.js';
 import { cropBase, cropMoved, withBase } from '../../../web/lib/phonelens.js';
 import { matMargins } from '../../../web/lib/mat.js';
 import { autoDid, scanAuto } from '../../../web/lib/scanauto.js';
 import { readShot } from '../../../web/lib/exif.js';
 import { FILMS } from '../../../web/lib/films.js';
 import { FRAME_OPTS, FRAME_STYLES, drawFrame, frameMargins } from '../../../web/lib/filmframe.js';
-import { LEAK_KINDS, addLeakCPU, leakUniform, leaksOf, nextLeak } from '../../../web/lib/leak.js';
+import { LEAK_KINDS, addLeakCPU, leakDose, leakUniform, leaksOf, nextLeak } from '../../../web/lib/leak.js';
 import { turnRows } from '../../../web/lib/util.js';
 import { CFA_WHITE, PAD, developCFA } from '../../../web/lib/dng.js';
 import { f16Rows, rawObject, rawStrip } from '../../../web/lib/raw.js';
@@ -163,6 +164,14 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
   const { u, red } = field(0, W, H), tile = new Float32Array(3 * 20 * 10); addLeakCPU(tile, 40, 30, 20, 10, u);
   ok(tile.filter((_, i) => i % 3 === 0).every((v, i) => near(v, red[(30 + Math.floor(i / 20)) * W + 40 + i % 20], 1e-6)), 'leak: a tile is its part of the whole');
   const big = field(0, 3 * W, 3 * H).red; ok(red.every((v, i) => near(v, big[(3 * Math.floor(i / W) + 1) * 3 * W + 3 * (i % W) + 1], 1e-4 + 1e-3 * v)), 'leak: the same at another size');
+  // the film's border goes on from the picture: lit where the picture beside it is, black where it is not, the photo turned or not
+  for (let rot = 0; rot < 4; rot++) for (let draw = 0; draw < LEAK_KINDS.length; draw++) for (const style of ['intera', 'nero']) {
+    const w = rot & 1 ? 480 : 720, h = rot & 1 ? 720 : 480, { mx, my } = frameMargins(style, w, h), fw = w + 2 * mx, a = new Uint8ClampedArray(fw * (h + 2 * my) * 4), u = leakUniform(leaksOf(5, draw), 1, w, h, rot, false);
+    drawFrame(a, style, 5, w, h, 0, 0, fw, h + 2 * my, { ...FRAME_OPTS, leak: { draw, amount: 1, rot } });
+    let lit = 0, off = 0; const at = (x, y) => { const d = leakDose(u, x, y), r = a[((y + my) * fw + x + mx) * 4]; if (d > 0.12) { lit++; off += r < 120; } else if (d < 0.003) off += r > 50; };
+    for (let x = 20; x < w - 20; x++) { at(x, -2); at(x, h + 1); } for (let y = 20; y < h - 20; y++) { at(-2, y); at(w + 1, y); }
+    ok(lit > 0 && !off, `${style}: the leak ${LEAK_KINDS[draw]} goes on past the picture, turned ${rot} (${lit} lit, ${off} wrong)`);
+  }
   ok(leakUniform(leaksOf(7, 0), 0, W, H, 0, false).every((v) => v === 0), 'leak at 0: nothing'); ok(nextLeak(999) === 0 && 1000 % LEAK_KINDS.length === 0, 'leak kinds take turns');
 }
 // blown highlights of a raw (dng.js liftPixel): a patch with two channels at sensor white inside a flat field of one colour. An orange
@@ -201,6 +210,8 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
     ok(good, `raw in parts: orientation ${orientation}, turn ${rot}`);
   }
 }
+
+ok(foreignRaw('DSC1.ARW') === 'Sony (ARW)' && foreignRaw('a.cr3') === 'Canon (CR3)' && ['a.dng', 'a.nef', 'a.orf', 'a.jpg', 'IDG_1', ''].every((n) => !foreignRaw(n)), 'foreignRaw: the makers the app cannot open, no other file');
 
 console.log(`geometry: ${checks - fails}/${checks} ok`);
 process.exit(fails ? 1 : 0);

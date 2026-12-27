@@ -110,23 +110,32 @@ fn leak(pos: vec2<f32>) -> vec3<f32> {
   return dose * p.al.xyz;
 }`;
 
-/** LEAK_WGSL for the app without WebGPU: the leaks `u` (leakUniform) added to the region (x0, y0, w, h) in `rgb`. */
+/** LEAK_WGSL's dose (red exposure) of the leaks `u` (leakUniform) at output px (X, Y), off the picture too: the film's border (filmframe.js). */
+export function leakDose(u, X, Y) {
+  const S = Math.sin, T = 2 * Math.PI, edge = (v) => 1 + Math.exp(Math.max(-40, Math.min(40, v)));
+  const fx = u[0] * X + u[1] * Y + u[2], fy = u[4] * X + u[5] * Y + u[6];
+  let sum = 0;
+  for (let i = 0, k = 12; i < u[3]; i++, k += 12) {
+    const from = u[k], len = u[k + 1], tilt = u[k + 4], lean = u[k + 6], lump = u[k + 7], way = u[k + 8], p0 = u[k + 9], p1 = u[k + 10], p2 = u[k + 11], corner = way === CORNER;
+    let s = way === ALONG ? fx : fy, t = way === ALONG ? fy : fx;
+    if (corner) {   // from the picture's corner inwards: past it, in the border, the light is as strong as there
+      const dx = Math.max(0, from ? 1 - fx : fx), dy = Math.max(0, tilt ? 1 - fy : fy) * u[11];
+      s = Math.hypot(dx, dy); t = Math.atan2(dy, dx) / 3.1416;
+    }
+    const w1 = 0.6 * S(T * (1.1 * t + p0)) + 0.4 * S(T * (2.7 * t + p1)), w2 = 0.6 * S(T * (1.7 * t + p1)) + 0.4 * S(T * (4.3 * t + p2));
+    const start = corner ? -1 : from + tilt * (t - 0.5) + WAVE * lump * Math.min(len, WAVE_OF) * w1, size = len + SWELL * lump * Math.min(len, WAVE_OF) * w2 + (corner ? 1 : 0);
+    sum += u[k + 5] * (way === HOLES ? holeAt(t, p0) : 1) / (edge(-(s - start) / u[k + 2]) * edge((s - start - size) / u[k + 3]))
+      * Math.max(0, 1 + lean * (2 * t - 1)) * (corner ? 1 : Math.max(0.05, 1 + lump * w1));
+  }
+  return sum;
+}
+/** LEAK_WGSL for the app without WebGPU: the leaks `u` added to the region (x0, y0, w, h) in `rgb`. */
 export function addLeakCPU(rgb, x0, y0, w, h, u) {
-  const n = u[3], S = Math.sin, T = 2 * Math.PI, edge = (v) => 1 + Math.exp(Math.max(-40, Math.min(40, v)));
-  if (!n) return;
+  if (!u[3]) return;
   for (let y = 0, j = 0; y < h; y++) {
     for (let x = 0; x < w; x++, j += 3) {
-      const X = x0 + x, Y = y0 + y, film = [u[0] * X + u[1] * Y + u[2], u[4] * X + u[5] * Y + u[6]];
-      let sum = 0;
-      for (let i = 0, k = 12; i < n; i++, k += 12) {
-        const [from, len, e0, e1, tilt, dose, lean, lump, way, p0, p1, p2] = u.subarray(k, k + 12), edgeOn = way === ALONG ? 0 : 1; let s = film[edgeOn], t = film[1 - edgeOn], hole = 1;
-        if (way === CORNER) { const dx = Math.abs(film[0] - from), dy = Math.abs(film[1] - tilt) * u[11]; s = Math.hypot(dx, dy); t = Math.atan2(dy, dx) / 3.1416; }
-        if (way === HOLES) hole = holeAt(t, p0);
-        const w1 = 0.6 * S(T * (1.1 * t + p0)) + 0.4 * S(T * (2.7 * t + p1)), w2 = 0.6 * S(T * (1.7 * t + p1)) + 0.4 * S(T * (4.3 * t + p2));
-        const start = way === CORNER ? -1 : from + tilt * (t - 0.5) + WAVE * lump * Math.min(len, WAVE_OF) * w1, size = len + SWELL * lump * Math.min(len, WAVE_OF) * w2 + (way === CORNER ? 1 : 0);
-        sum += dose * hole / (edge(-(s - start) / e0) * edge((s - start - size) / e1)) * Math.max(0, 1 + lean * (2 * t - 1)) * (way === CORNER ? 1 : Math.max(0.05, 1 + lump * w1));
-      }
-      for (let c = 0; c < 3; c++) rgb[j + c] += sum * u[8 + c];
+      const d = leakDose(u, x0 + x, y0 + y);
+      for (let c = 0; c < 3; c++) rgb[j + c] += d * u[8 + c];
     }
   }
 }

@@ -70,6 +70,12 @@ const watchFrame = async () => {
   await p.click('#helloFilm [data-film=kodak_ultramax_400]'); await p.waitForTimeout(400);
   await p.setInputFiles('#pick', photo); await u.quiet(); await p.waitForTimeout(300);
   ok('the film chosen before the photo is the photo\'s', await p.evaluate(() => document.getElementById('stock').value) === 'kodak_ultramax_400');
+  // text enlarged by half (the phone's setting): the tools' names whole, none over the next, each reached; at its own size a fifth of the strip each
+  const strip = () => p.evaluate(() => { const L = [...document.querySelectorAll('.u2dock .u2t')], w = document.querySelector('.u2dock .u2tools').clientWidth; return { even: L.every((e) => Math.abs(e.offsetWidth - w / 5) <= 1), whole: L.every((e) => e.querySelector('span').offsetWidth <= e.offsetWidth + 1) }; });
+  ok('the strip: five even tools', (await strip()).even); const big = await p.addStyleTag({ content: '* { text-size-adjust: 150% !important; }' }); await p.waitForTimeout(200);
+  const tools = await p.$$eval('.u2dock .u2t', (L) => L.slice(0, 7).map((e) => e.dataset.t)), lost = []; ok('enlarged text: the names whole, side by side', (await strip()).whole);
+  for (const t of tools) { await p.evaluate((t) => document.querySelector(`.u2dock .u2t[data-t=${t}]`).click(), t); await p.waitForTimeout(450); lost.push(...await p.evaluate((t) => { const d = document.querySelector('.u2dock .u2tools').getBoundingClientRect(), r = document.querySelector(`.u2dock .u2t[data-t=${t}]`).getBoundingClientRect(); return r.left < d.left - 2 || r.right > d.right + 2 ? [t] : []; }, t), ...await p.evaluate(cutText)); }
+  ok('enlarged text: each tool in hand in sight, its name whole', !lost.length, lost.join(', ')); await big.evaluate((e) => e.remove()); await p.evaluate((t) => document.querySelector(`.u2dock .u2t[data-t=${t}]`).click(), tools[0]); await p.waitForTimeout(450);
   ok('no render times on the photo', !(await u.vis('#status')) && !/ms/.test(await u.pill()));
   await u.group('transform'); await u.tool('tilt'); await p.click('#rotR'); await u.quiet();   // upright: it runs on under the panel
   ok('a quarter turn', await p.evaluate(() => { const v = document.getElementById('view'); return v.width < v.height; }));

@@ -30,6 +30,7 @@
 // the same bytes as one call.
 
 import { FRAME_UM, rng } from './util.js';
+import { leakDose, leakUniform, leaksOf } from './leak.js';
 
 export const FRAME_STYLES = ['none', 'nero', 'limato', 'intera', 'perforata'];
 export const FRAME_NAMES = { none: 'Nessuna', nero: 'Bordo nero', limato: 'Carrier limato', intera: 'Pellicola intera', perforata: 'Perforata' };
@@ -50,7 +51,14 @@ const HOLE_NOISE = 0.9;                // ± levels: the scanner's own noise in 
 const AMBER = [255, 180, 70];          // latent-image edge print, per the brief
 // A silver film (opts.mono) has no mask and one layer: its rebate is neutral, at REBATE's level, and what light printed on it only lightens
 // (white: a grey print or fog would darken a sky). Visual
-const MONO = { rebate: [13, 13, 13], print: [240, 240, 240], rim: [130, 130, 130], fog: [[255, 255, 255], [255, 255, 255], [255, 255, 255]] };
+const MONO = { rebate: [13, 13, 13], print: [240, 240, 240], rim: [130, 130, 130], fog: [[255, 255, 255], [255, 255, 255], [255, 255, 255]],
+  leak: [0, 0, 4, 14, 46, 116, 187, 227, 246, 251, 251].map((v) => [v, v, v]) };
+// Light leak (leak.js) past the picture, on the film's border: what its dose adds to the black there (screen), a step a stop from 2^LEAK_FROM. Measured on
+// the app's own black at each dose, so that it goes on from the picture without a seam (2026-12-27: Gold 200, Portra 400, X-Tra 400, Ektar 100 on the Frontier,
+// Gold on the Noritsu, which differ little: their mean; MONO's is Tri-X's).
+const LEAK_FROM = -8;
+const LEAK_GRAIN = 0.15;               // stops, ±: its grain, strong where the ladder climbs, little in its yellows, as on the picture beside it. Visual
+const LEAK = [[0, 0, 0], [9, 0, 0], [28, 2, 2], [89, 21, 14], [170, 43, 16], [202, 70, 28], [224, 127, 48], [239, 184, 51], [243, 211, 57], [246, 231, 97], [247, 239, 136]];
 
 // Camera gate (all styles), per the brief: it eats 1-3 px at 12 MP into the picture, edge ramp ~1.5 px at 12 MP.
 const GATE_EAT = [1 * PX12, 3 * PX12];  // mm, min and max of the inward offset
@@ -289,17 +297,18 @@ function grainTile(sd) {
  * The film's colours: the grain tile and the slow field of the film-space canvas (rebate unevenness), sampled every ~0.1 mm and interpolated: they vary over mm, a per-pixel evaluation would cost most of the frame
  * for nothing.
  */
-function palette(seed, g, mono) {
+function palette(seed, g, mono, lit) {
   const sd = seed >>> 0, { u, FW, FH } = g;
   const step = Math.max(1, Math.round(0.1 * u)), nx = Math.ceil(FW / step) + 2, ny = Math.ceil(FH / step) + 2;
-  const reb = new Float32Array(nx * ny);
+  const reb = new Float32Array(nx * ny), leak = lit && new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const xm = i * step / u, ym = j * step / u;
     // 4 mm and 1 mm patches
     reb[j * nx + i] = 1 + REBATE_UNEVEN * (0.7 * noise2(sd, xm / 4, ym / 4) + 0.3 * noise2(sd + 1, xm, ym));
+    if (lit) leak[j * nx + i] = Math.min(LEAK.length - 1, Math.max(0, Math.log2(lit(i * step, j * step)) - LEAK_FROM));   // the step of LEAK
   }
-  return { seed: sd, tile: grainTile(sd + 3), reb, nx, step, mono,
-    ...(mono ? MONO : { rebate: REBATE, print: AMBER, rim: RIM, fog: FOG }) };
+  return { seed: sd, tile: grainTile(sd + 3), reb, light: leak, nx, step, mono,
+    ...(mono ? MONO : { rebate: REBATE, print: AMBER, rim: RIM, fog: FOG, leak: LEAK }) };
 }
 /** The slow field `f` of palette `P` at film px (x, y). */
 function slowAt(P, f, x, y) {
@@ -314,6 +323,14 @@ const chromaAt = (P, cx, cy) => P.tile[((cy + 211) & GRAIN_MASK) * GRAIN_TILE + 
 function rebateInto(P, c, x, y, cx, cy) {
   const k = slowAt(P, P.reb, x, y) * (1 + REBATE_GRAIN * grainAt(P, cx, cy)), ch = P.mono ? 0 : 0.3 * REBATE_GRAIN * chromaAt(P, cx, cy), R = P.rebate;
   c[0] = R[0] * k * (1 + ch); c[1] = R[1] * k; c[2] = R[2] * k * (1 - ch);
+  if (P.light) lightInto(P, c, slowAt(P, P.light, x, y), cx, cy);
+}
+/** The leak's light at step `l` of the palette's ladder added to `c`, with the emulsion's grain. */
+function lightInto(P, c, l, cx, cy) {
+  if (l <= 0) return;
+  l = Math.min(P.leak.length - 1, Math.max(0, l + LEAK_GRAIN * grainAt(P, cx, cy)));
+  const i = Math.min(P.leak.length - 2, l | 0), a = P.leak[i], b = P.leak[i + 1];
+  for (let k = 0; k < 3; k++) c[k] = 255 - (255 - c[k]) * (1 - Math.min(1, (a[k] + (b[k] - a[k]) * (l - i)) / 255));
 }
 /** The hole's colour (`hole`, the user's) with the scanner's own noise at canvas px (cx, cy), into `h`. */
 function holeInto(P, hole, h, cx, cy) {
@@ -660,10 +677,12 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
 const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perforata: shadePerforata };
 
 /** Everything a style draws from (style, seed, W, H, the options). The same fields for every style, so every scene has one shape. */
-function buildScene(style, seed, W, H, { width, hole, mono, no, name }) {
+function buildScene(style, seed, W, H, { width, hole, mono, no, name, leak }) {
   const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g);
   const opening = style === 'limato' ? filedOpening(R, g) : null;
-  const P = palette(R() * 4294967296, g, mono);
+  // the leak where a film px (x, y) falls on the picture's own coordinates (a canvas px less the margins; portrait: drawFrame)
+  const u = leak && style !== 'perforata' && leakUniform(leaksOf(seed, leak.draw), leak.amount, W, H, leak.rot, false), { portrait, ML, MS, FH } = g;   // perforata: the film's whole width is picture
+  const P = palette(R() * 4294967296, g, mono, u && ((x, y) => (portrait ? leakDose(u, FH - y - MS, x - ML) : leakDose(u, x - ML, y - MS))));
   const T = style === 'intera' ? strip(R, g, { no, name }) : style === 'perforata' ? sprockets(R, g, { no, name }) : null;
   // perforata: the picture is untouched between the rails' fog and the ends' black
   const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, FOG_REACH * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - FOG_REACH * g.u - 1] : G.safe;
@@ -671,9 +690,9 @@ function buildScene(style, seed, W, H, { width, hole, mono, no, name }) {
 }
 
 /** The frame's options (the user's, Cornice): Spessore of nero and limato (fraction of the long side; undefined: the style's default), the
- * holes' colour (sRGB 0-255), the frame's number. And the film's: mono, a silver one. */
-export const FRAME_OPTS = { width: undefined, hole: HOLE, mono: false, no: 12, name: '' };
-export const frameOptsKey = (o) => `${o.width}|${+o.mono}|${o.hole.join(',')}|${o.no}|${o.name}`;
+ * holes' colour (sRGB 0-255), the frame's number. And the film's: mono, a silver one; leak, the light on it ({ draw, amount, rot }: leak.js; null: none). */
+export const FRAME_OPTS = { width: undefined, hole: HOLE, mono: false, no: 12, name: '', leak: null };
+export const frameOptsKey = (o) => `${o.width}|${+o.mono}|${o.hole.join(',')}|${o.no}|${o.name}|${o.leak ? Object.values(o.leak).join(',') : ''}`;
 
 let cached = null;                     // the last scene: an export draws the same frame strip after strip
 function scene(style, seed, W, H, opts) {
