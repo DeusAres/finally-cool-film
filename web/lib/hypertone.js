@@ -130,22 +130,31 @@ function shadowExcess(d) {
   return x <= -t ? 0 : x >= t ? x : (x + t) * (x + t) / (4 * t);
 }
 
+/** The darkest luminance the map tells apart, in the thumb's units: the gain counts only without a noise floor. */
+export const hyperYMin = (gain, noise) => (noise > 0 ? Y_MIN : MID_GREY / gain * 2 ** -JPEG_FLOOR_EV);
+
+/** The costly part of the map, the areas of a thumb (`rgb` w×h×3, scene-linear, upright as rendered; `luma`: its luminance
+ * weights): its log2 luminance L from `yMin` up (hyperYMin) and the two filtered bases, `hi` the lights', `lo` the shadows'. The gain
+ * only moves mid grey over them, so while yMin stays (a raw with a noise profile) Esposizione asks for them once. */
+export function hyperAreas(rgb, w, h, luma, yMin, noise = 0) {
+  const n = w * h, L = new Float32Array(n), off = NOISE_FLOOR_SIGMAS * noise;
+  for (let i = 0; i < n; i++) L[i] = Math.log2(Math.max(yMin, off + luma[0] * rgb[3 * i] + luma[1] * rgb[3 * i + 1] + luma[2] * rgb[3 * i + 2]));
+  const r = Math.max(1, Math.round(RADIUS_FRAC * Math.max(w, h)));
+  const pr = Math.max(1, Math.round(PRE_FRAC * Math.max(w, h))), Ls = box(box(L, w, h, pr), w, h, pr);
+  return { w, h, L, hi: guided(L, w, h, r, EDGE_EV), lo: guided(Ls, w, h, r, EDGE_EV), off, yMin };
+}
+
 /**
- * The Hyper Tone map of a scene-linear thumb (`rgb` w×h×3, upright as rendered) with luminance weights `luma`, exposed for the
+ * The Hyper Tone map of a scene-linear thumb (`areas`: its hyperAreas, for this gain's hyperYMin), exposed for the
  * film by `gain` (the exposure gain the render applies): { map: Float32Array (EV beyond the dead zone from mid grey, bright > 0), w, h }
- * at MAP_LONG on the long side. `noise`: the thumb's luminance noise floor (dng.js noiseFloor at its pitch; 0: unknown), the
+ * at MAP_LONG on the long side. hyperAreas' `noise`: the thumb's luminance noise floor (dng.js noiseFloor at its pitch; 0: unknown), the
  * log's offset (util.js NOISE_FLOOR_SIGMAS): in log2 of the bare luminance, a frame's darkest areas, all sensor noise, spread
  * over many stops, the filter kept that as edges and the map lifted it as speckle (night frame IDG_20261028_222823_718).
  * Two bases: the lights' (bare log) and the shadows' (pre-smoothed, PRE_FRAC); where the lights' says bright it wins (a sky next to
  * a dark roof is never lifted by the shadows' wider base).
  */
-export function hyperToneMap(rgb, w, h, luma, gain = 1, noise = 0) {
-  const n = w * h, L = new Float32Array(n), off = NOISE_FLOOR_SIGMAS * noise;
-  const yMin = noise > 0 ? Y_MIN : MID_GREY / gain * 2 ** -JPEG_FLOOR_EV;
-  for (let i = 0; i < n; i++) L[i] = Math.log2(Math.max(yMin, off + luma[0] * rgb[3 * i] + luma[1] * rgb[3 * i + 1] + luma[2] * rgb[3 * i + 2]));
-  const r = Math.max(1, Math.round(RADIUS_FRAC * Math.max(w, h))), ref = Math.log2(MID_GREY / gain);
-  const pr = Math.max(1, Math.round(PRE_FRAC * Math.max(w, h))), Ls = box(box(L, w, h, pr), w, h, pr);
-  const hi = guided(L, w, h, r, EDGE_EV), lo = guided(Ls, w, h, r, EDGE_EV), full = new Float32Array(n), base = new Float32Array(n);
+export function hyperToneMap({ w, h, L, hi, lo, off }, gain = 1) {
+  const n = w * h, ref = Math.log2(MID_GREY / gain), full = new Float32Array(n), base = new Float32Array(n);
   const floor = off > 0 ? Math.log2(off) : -Infinity;   // the noise floor in the log (none known: no fade)
   for (let i = 0; i < n; i++) {
     const up = hi[i] - ref - DEAD_EV_HI, b = Math.max(lo[i], L[i] - SPILL_EV);
