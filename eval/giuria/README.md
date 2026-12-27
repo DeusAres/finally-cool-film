@@ -86,8 +86,11 @@ The third deck's kind of photos in two decks, two fresh judges each. A: whole ph
     light. Held at the daylight locus, on NEFs only (nef.js, 7.22): near-greys L* 45-65 a* +5.5 -> +3.1, +2.8 -> +0.9, +4.9 -> +2.3 on three D700 frames on the Frontier; +1.5 -> +0.3, +4.3 -> +3.0 on two on the Noritsu. Real scans: -2.6..+1.8.
     On every raw it also took the real purple out of a phone's dusk (0.020 under the locus; the same phone by day within 0.004), so DNGs keep their own.
     Less magenta in the Noritsu's `balance_cmy` (0.055 -> 0.035) was tried again on photos and dropped: the charts had refused it already (second jury, above).
-  - **Greens of one family**: true, cause open. Hue spread of the foliage inside a photo (Lab, 15-85 %): real 27-39 deg, ours 11-19. In the lights (L* 55-85) our own raws developed flat have 25 and we print 12;
-    in the mids and shadows the raws have no more than we do. Chart greens keep their spread, so it is not the look's hue operations on clean patches.
+  - **Greens of one family**: found, and left. Hue spread of the foliage inside a photo (Lab, 15-85 %): real 27-39 deg, ours 11-19, but the scenes differ: our own raws developed flat have 15-25.
+    The same leaves followed from the flat raw (Gold, four photos): Nessuno keeps their differences (slope of our hue on the raw's 0.87-1.22), the Frontier 0.52-0.66, the Noritsu 0.12-0.62. On the Noritsu, switching off one
+    operation at a time on two photos: `hue_shift`, `vivid_turn`, `warm_hue_shift` hardly count; `balance_cmy` at 0 gives 0.12 -> 0.96 and 0.35 -> 0.46. That warmth is the real machine's (chart greys, above; refused twice
+    already), and on the charts, same negatives, our greens spread as the real ones at L* 55-75 (slope 0.96 / 1.08), less only in the dark (0.58 / 0.67, some twenty patches; dark greens closed in the third jury).
+    So most of the gap is not shown to be ours: only the same scene on film and in raw could tell. The Frontier's own loss was not taken apart.
 
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
