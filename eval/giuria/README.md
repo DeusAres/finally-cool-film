@@ -56,8 +56,11 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
   - **Grain "laid on top", nearly without colour**: true. In the mids a* was about two thirds and b* half of a real Noritsu's; 7.19 (../grain/README.md, "Colour noise").
   - **Lights and greys pink or lilac on the Noritsu**: not ours to change. On the chart frames the real machine's Gold greys are a* +3.8, ours +3.4 (six Kodaks: +1.4 / +0.9); taking the magenta
     out of `balance_cmy` (-0.025 / -0.035) raises the greys' error over six Kodaks and three EVs from 6.7 to 9.3. The lilac rocks are partly in the raws.
-  - **Heavy shadows without colour**: open. Median a* / b* at L* 20-32 is +1.9 / +8.3 on ours, -3.3 / +10.2 on the real ones, but the scenes differ (foliage on theirs).
-- Bias of the deck: people and cities on ours, one photographer's cars and gardens on the film side; two judges said so.
+  - **Heavy shadows without colour**: the colour half is true, small, and left. Chart greys at L* 14-45 with the operator's keys fitted (9 stocks, -1 / 0 / +1 EV): the real Frontier's are a* 2.5 greener than
+    ours in 24 frames of 26, so it is the machine's; the real Noritsu's are b* ~4 warmer on the six Kodaks, though on photos ours are already the warmer (b* +9.8, Argall's +6.8). `setup_neutral_ev` 0 / 3 and
+    `cool_neutral_warm` 0 do not give it. A tint of a* -2 on the Frontier's shadows, fitted leaving each stock out: greys' dE00 better on 8 of 9, but 3.72 -> 3.44 at best, dark colours still, and hardly
+    visible on six photos: not worth a new operation in the engine. How dark they print is Auto's: see "Tone" above, a cure tried and dropped.
+- Bias of the deck: people and cities on ours, one photographer's cars and gardens on the film side; two judges said so. Until the same scenes exist on film and in raw, a judge can sort by subject and by lens.
 
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
