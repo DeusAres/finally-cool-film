@@ -30,6 +30,15 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
   Suspicion changes little, taking "maybe" away changes a lot: most of our "maybe" lean to digital. Only two pictures fall with both their judges, both new and both dark: woman with cat by a window (Portra 160, Frontier), concert (Gold 200,
   Noritsu). Named most: blacks smooth and without grain; fine detail too crisp on fur, leaves, stone. The concert's open shadows are the phone's night mode, already in the raw. Beside a flat development both follow their raw: the concert's crowd is as
   detailed there and brighter than ours, half of the window picture is nearly black in the raw and prints at L* 3-5, where the real scans' blacks are (1st percentile 3.3-4.4). Nothing of ours to turn there.
+- **The cause before the cure (user, 2026-12-27: "non ricerchi a fondo la causa prima di testare i fix miratamente e poi nel complessivo").** The order from now on: many measures at once on all real scans and all ours (AUC, with the real
+  scans split in two as the method's own noise); the same photo followed raw -> ours, to see which stage makes the gap; the fix tried on that measure alone; then all measures, the full check and the six judges.
+  First run, 61 real scans against our 30, 1500 px:
+  - **"Too crisp" is not too much detail**: our fine texture is weaker than the real one (AUC 0.28).
+  - **Colour separates most** (spread of hues 0.10 against 0.33, 95th percentile of chroma 24 against 35), and against a flat development of the same raw ours loses spread in 23 of 30. Known (greens of one family, the Noritsu's warmth, above), and
+    neither more chroma nor a real scan's tint changed the votes: a fault, not what says "digital".
+  - **Phone raws arrive cleaned and sharpened, and we pass it on.** Fine texture / kurtosis of the fine band / halo at the edges: real scans 3.8 / 4.4 / 0.029, camera raws through us 3.4 / 4.2 / 0.028, phone raws through us 2.1 / 5.8 / 0.040, already 2.2 / 6.9 / 0.037
+    in the raw. Half of it is the subjects: without the five sky pictures 2.9 / 5.6 / 0.034. Tried on the finished picture: holding back detail far over its surroundings' mean (4, 2.5, 1.5 times) brings the kurtosis to 4.1-3.3 but lowers the
+    texture (2.5-1.9) and raises the halo (0.035-0.041): not taken. Open: a cure at the input, for phone raws only, that takes the halo and leaves the texture.
 - **Grain missing in the deepest blacks: true, too small to see.** On the charts, three stocks, ours / real by L* 1.5-4, 4-7, 7-11, 11-16: Frontier 0.30 / 0.82 / 0.74 / 0.83, Noritsu 0.39 / 0.70 / 0.95 / 1.10. (fit.py starts at L* 8 and does not see it.) More base fog
   (`density_min` 0.03 -> 0.06 ... 0.25) hardly moves it (Frontier 0.30 -> 0.33 ... 0.41). The whole missing amount added to two dark photos cannot be told at normal size, barely at 100 %: left.
 - **Grain "too fine and even": measured, no fault from L* 8 up, not touched.** Seven colour stocks on the charts (`eval/grain/fit.py`, 7.25): fine / coarse ours over real 0.99 on both machines, strength -15 to +15 % by stock, by tone 0.85-1.03 with the lights at 0.89;
