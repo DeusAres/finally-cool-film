@@ -48,6 +48,13 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
   Open: grain's colour was tuned on the dull reading. On the wedge a* / b* over L* is now .57-.62 / .82-1.02 (read before .47-.50 / .74-.90) against .5 / .7 on the real Noritsu.
 - **Shaded rocks "green-black" (t06), chimney "flat brown" (t07): as the real machines print** (charts, operator's keys fitted on the greys). Portra 160 on the Frontier at 0 EV, greys L* 20-35: a* -2.2, real -5.7; darkest brown patch L* a* b* 15 13 10, real 14 13 14. Ektar on the Noritsu: 10 19 13,
   real 7 17 10. Vivid reds on the Frontier, six Kodaks: hue within 0-1 deg on the four most vivid patches. Left.
+- **Three full reports on the 30 photos, then four departments, one fault each (2026-12-27): nothing to change.** The faults the judges name are not there when the same thing is measured on real scans.
+  - *Detail "too incised"* (7 photos): fine texture 3.11 against 3.11 real, edge width 3.9 / 3.8 px, light rim .02 / .02 (62 real scans, 1600 px): the failed photos are our nearest to the real ones. Only the textured shadows (L* 15-35) differ: in real scans light points stand out of the dark, in ours
+    up and down alike (asymmetry .29 failed, .43 all ours, .69 real); it follows the raw (r .91) and digging the shadows by 3 / 6 / 9 L* did not cure it.
+  - *Blacks "empty", lights "that jump"*: tone scale as the charts (Gold Frontier at -3 / -2 / -1 / +1 / +2 EV L* 4 10 28 70 84, ours 4 10 27 69 85); 1st percentile within the real ones'. The scenes are dark: u07 has 81 % of its raw over 3 EV under mid grey.
+  - *Greys "petrol", "lilac"*: no single cause. The stock's tint (X-Tra on the Frontier a* -6 -> +1 from L* 30 to 80 on the charts, ours -6 -> 0), blue or pink already in the raw, shade light on t08. Open: mids with a* >= 5 on 9 of our 15 Noritsu photos, 4 of 30 real ones; the charts say the opposite.
+  - *Grain "laid on top"*: by tone, clumping, spectrum and colour as the real one. Deepest blacks (L* 1.5-4) .05-.13 in the exports against .30-.60. The view the judges see has 15-18 % less grain than the export at 1600 px (t05), one cause being `CLOUD_MIN_PX`.
+  - **What the votes do follow: the camera.** Full reports: 10 camera raws mean 59, 7 over 50; 20 phone raws mean 38, 3 over 50. Subjects differ too, and every phone photo is 4:3, every camera one 3:2.
 - **Amount of grain: closed (2026-12-27).** L* std of the finest band in the smoothest tenth of each tone, 1500 px, L* 5-15 / 15-30 / 30-45 / 45-60 / 60-75 / 75-92:
   | | |
   |---|---|
