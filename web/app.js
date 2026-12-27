@@ -1657,9 +1657,9 @@ function pastOf(past, now) {
 /** What the photo on screen has now, to be opened again with (openItem). */
 const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto() });
 
-// Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept up to SMALL_BYTES (a JPEG ~0.8 MB, a raw ~14: its
-// Hyper Tone thumbs are there for each turn; twelve were 170) so that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
-const SMALL_PX = HYPER_THUMB_PX, SMALL_BYTES = 32e6;   // (a choice: two raws, or every JPEG of a long roll)
+// Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept up to SMALL_BYTES (a JPEG ~0.8 MB, a raw ~7:
+// its frame, its view and its thumbs; twelve were 170 at 14 each) so that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
+const SMALL_PX = HYPER_THUMB_PX, SMALL_BYTES = 32e6;   // (a choice: four raws, or every JPEG of a long roll)
 const bytesOf = (x) => (ArrayBuffer.isView(x) ? x.byteLength : x && typeof x === 'object' ? Object.values(x).reduce((n, y) => n + bytesOf(y), 0) : 0);
 const smalls = new Map();   // File -> its preview, the last used at the end
 let smallDecode = null;     // the one being read: a photo asked for waits for it (loadPhoto), never two decodes in memory at once

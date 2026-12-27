@@ -208,35 +208,27 @@ function frameRows(r, y0, n, out) {
  * What the app keeps of a preview decode `r` (everything converted here, in the worker, once): r without its float image,
  * plus `frame`, its half-float RGBA frame before the user's turn (uploadRaw turns it), `view`, the 'before' view as turned
  * by r.rot (rawPreviewRGBA), `thumbs[turn][longSide]` (rawThumb, for every quarter turn: a turned thumb samples other
- * pixels, so it cannot be reordered from the upright one) and `means[turn][longSide]` (rawMeanThumb, turned).
+ * pixels, so it cannot be reordered from the upright one) and `means[longSide]` (rawMeanThumb, upright: previewThumb turns it).
  */
 export function previewOf(r, thumbSides = [], meanSides = []) {
   const { rgb, ...p } = r, upright = withRotation(r, 0);
   return {
     ...p, view: rawPreviewRGBA(r), frame: f16Rows(upright, 0, upright.h),
     thumbs: [0, 1, 2, 3].map((t) => Object.fromEntries(thumbSides.map((s) => [s, rawThumb(withRotation(r, t), s)]))),
-    means: turnedMeans(upright, meanSides),
+    means: Object.fromEntries(meanSides.map((s) => [s, rawMeanThumb(upright, s)])),
   };
 }
 
-// means[turn][side]: the upright mean thumb (one area mean over the decode per side), turned by reordering its pixels (util.js turnRows)
-function turnedMeans(upright, sides) {
-  const words = (a) => new Uint32Array(a.buffer, a.byteOffset, a.length);   // a float RGB pixel = 3 words
-  const base = Object.fromEntries(sides.map((s) => [s, rawMeanThumb(upright, s)]));
-  return [0, 1, 2, 3].map((t) => Object.fromEntries(sides.map((s) => {
-    const { rgb, w, h } = base[s];
-    if (!t) return [s, base[s]];
-    const out = new Float32Array(rgb.length), ow = t & 1 ? h : w, oh = t & 1 ? w : h;
-    turnRows(words(rgb), w, h, t, 0, oh, words(out));
-    return [s, { rgb: out, w: ow, h: oh }];
-  })));
-}
-
-/** A copy of a preview's thumb (`mean`: its mean thumb) at `longSide` for its turn (previewOf; the caller may scale it in place). */
+/** A copy of a preview's thumb (`mean`: its mean thumb, one area mean over the decode reordered by the turn, util.js turnRows) at
+ * `longSide` for its turn (previewOf; the caller may scale it in place). */
 export function previewThumb(r, longSide, mean = false) {
-  const t = (mean ? r.means : r.thumbs)[r.rot][longSide];
+  const t = (mean ? r.means : r.thumbs[r.rot])[longSide];
   if (!t) throw new Error(`no ${longSide} px raw ${mean ? 'mean ' : ''}thumb (loadRaw ${mean ? 'means' : 'thumbs'})`);
-  return { rgb: t.rgb.slice(), w: t.w, h: t.h };
+  if (!mean || !r.rot) return { rgb: t.rgb.slice(), w: t.w, h: t.h };
+  const words = (a) => new Uint32Array(a.buffer, a.byteOffset, a.length), [w, h] = r.rot & 1 ? [t.h, t.w] : [t.w, t.h];   // a float RGB pixel = 3 words
+  const rgb = new Float32Array(t.rgb.length);
+  turnRows(words(t.rgb), t.w, t.h, r.rot, 0, h, words(rgb));
+  return { rgb, w, h };
 }
 
 /** Scene-linear Rec.2020 thumb (sensor values, oriented, no baseline) for the engine's auto-exposure / AutoSetup: point samples

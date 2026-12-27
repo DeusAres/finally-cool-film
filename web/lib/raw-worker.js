@@ -13,7 +13,7 @@ self.onmessage = async ({ data: { buf, opt } }) => {
   try {
     const r = await decodeRaw(buf, opt);
     if (!opt.inParts) {
-      const p = previewOf(r, opt.thumbs, opt.means), thumbs = [...p.thumbs, ...p.means].flatMap((t) => Object.values(t).map(({ rgb }) => rgb.buffer));
+      const p = previewOf(r, opt.thumbs, opt.means), thumbs = [...p.thumbs, p.means].flatMap((t) => Object.values(t).map(({ rgb }) => rgb.buffer));
       self.postMessage({ r: p }, [p.view.buffer, p.frame.buffer, ...thumbs]);
       return;
     }
