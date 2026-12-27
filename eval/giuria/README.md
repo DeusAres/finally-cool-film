@@ -123,6 +123,9 @@ Deck A of the fourth jury (same twenty pictures, 600 x 400), changed in one resp
 - **Nor the saturation**: ours are duller, but so are the raws (median chroma 5-10 developed flat on four of five; the film and scanner raise it), and livelier they are found out as before.
 - **Real scans wearing our tint and our dull colour still pass for film** (both judges): on this deck the vote follows something else than those two, most likely the picture itself (subject, light, lens; not proved). Such a deck cannot say when goal 6 is met;
   the same scene on both sides, or a choice between versions of one photo, can.
+- **Same photo, ours (7.21) against the camera's own JPEG**, seven raws that carry one, two fresh judges: ours taken 14 times of 14, sure 68-88. So the engine moves a picture towards film; how far is not said by this.
+- **"Light skies and sunsets lose their colour"** (both, on that deck): not shown to be ours. In the lights (L* 80-97) our photos have median chroma 2.8, the real scans 4.2-8.3, but the subjects differ; on the
+  charts, same negatives, our light colours (L* 72-97) have 0.97-1.10 of the real chroma on the Frontier, 1.13-1.23 on the Noritsu. Closed.
 - **"Fine detail too incised, local contrast too high"** (both, on the grey deck): not found. Local contrast by scale at 600 px, ours (Frontier 3.8-5.3, Noritsu 3.4-4.4) is inside the real rolls' (3.1-6.3).
 - **Noritsu greys too pink, third try, closed.** New evidence for it: on 33 negatives scanned on both machines the real Noritsu's near-greys at L* 60-75 / 75-90 are a* -0.4 / -1.5 against the Frontier's, ours
   +2.6 / +1.2 (b* agrees). `balance_cmy` 0.035 / 0.05 / 0.1 (same lightness) brings them to +0.9 / 0.0, and on the charts it was not measured (0.02 / 0.035 / 0.085, the same tint but lighter, leaves the scores as they
