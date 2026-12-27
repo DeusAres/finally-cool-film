@@ -2,9 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
-- **v7.22**: **Raw di reflex: via il velo lilla da rocce, muri e grigi.** (dalla quarta giuria cieca; trovato sui raw Nikon)
-  - L'app dà alla pellicola la luce della scena, letta dal bilanciamento del bianco della macchina. Molte reflex la stimano più magenta di qualunque luce del giorno, e la pellicola la prendeva per vera. Ora il limite è la luce del giorno.
-  - Cambiano solo i raw con quella stima (15 dei 18 NEF di prova). I JPEG e i raw con la luce già giusta o verso il verde, come gli Olympus di prova, restano identici.
+- **v7.22**: **Raw Nikon (NEF): via il velo lilla da rocce, muri e grigi.** (dalla quarta giuria cieca)
+  - L'app dà alla pellicola la luce della scena, letta dal bilanciamento del bianco della macchina. Sui NEF usciva quasi sempre più magenta di qualunque luce del giorno, e la pellicola la prendeva per vera. Ora il limite è la luce del giorno.
+  - Le foto del telefono (DNG), gli ORF e i JPEG restano identici: lì la lettura era già giusta, e il viola di un tramonto è vero.
 - **v7.21**: **Grana: più puntini gialli e blu, meno forza dove era troppa.** (dalla terza giuria cieca; misurato su 9 pellicole, due macchine)
   - Lo strato della pellicola che vede il blu ha i cristalli più grossi. Da noi i tre strati erano uguali, e la grana mescolava soprattutto verde e magenta. Ora le proporzioni sono quelle delle scansioni Noritsu vere.
   - Su quasi tutte le pellicole la grana era un po' troppo forte sul Noritsu: ritarata, pellicola per pellicola. Il bianco e nero non cambia.

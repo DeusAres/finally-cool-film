@@ -83,7 +83,8 @@ The third deck's kind of photos in two decks, two fresh judges each. A: whole ph
   the second took ours for film more than the film. Two judges only, but the work is in the colour, not in the grain.
 - Named by both on A: one tint from the shadows to the lights; greens of one family; skin and greys lifeless, rocks lilac.
   - **Lilac greys on camera raws**: the camera's white, not the film. 19 of 27 raws at hand have an as-shot white more magenta than daylight, up to 0.024 in y; `sceneLight` gave it to the film as the scene's
-    light. Held at the daylight locus (7.22): near-greys L* 45-65 a* +5.5 -> +3.1, +2.8 -> +0.9, +4.9 -> +2.3 on three D700 frames on the Frontier; +1.5 -> +0.3, +4.3 -> +3.0 on two on the Noritsu. Real scans: -2.6..+1.8.
+    light. Held at the daylight locus, on NEFs only (nef.js, 7.22): near-greys L* 45-65 a* +5.5 -> +3.1, +2.8 -> +0.9, +4.9 -> +2.3 on three D700 frames on the Frontier; +1.5 -> +0.3, +4.3 -> +3.0 on two on the Noritsu. Real scans: -2.6..+1.8.
+    On every raw it also took the real purple out of a phone's dusk (0.020 under the locus; the same phone by day within 0.004), so DNGs keep their own.
     Less magenta in the Noritsu's `balance_cmy` (0.055 -> 0.035) was tried again on photos and dropped: the charts had refused it already (second jury, above).
   - **Greens of one family**: true, cause open. Hue spread of the foliage inside a photo (Lab, 15-85 %): real 27-39 deg, ours 11-19. In the lights (L* 55-85) our own raws developed flat have 25 and we print 12;
     in the mids and shadows the raws have no more than we do. Chart greens keep their spread, so it is not the look's hue operations on clean patches.

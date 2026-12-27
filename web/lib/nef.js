@@ -15,6 +15,12 @@
 
 import { parseTIFF, tiffMagic, huffLUT, cameraColour, developCFA, linearizeCFA, shotMeta, D65 } from './dng.js';
 
+// The scene's light (raw.js `light`, color.js sceneLight) no more magenta than daylight, the CIE locus below (7.22). One D65 matrix per model reads
+// the as-shot white too magenta: 15 of 18 NEFs at hand under the locus, by up to 0.024 in y, and the film took it for the light of the scene (lilac
+// rocks). Not on DNGs: five of a phone, with its maker's matrices, are within 0.004 of the locus but one at dusk, 0.020 under it, whose purple sky is
+// real. A NEF at dusk loses that purple: the price.
+const daylightY = (x) => -3 * x * x + 2.87 * x - 0.275;
+
 /**
  * Adobe ColorMatrix (D65) per Nikon model, x10000, from LibRaw's colordata (adobe_coeff; Adobe DNG Converter values), as
  * [model prefix, matrix, black] in LibRaw's order: the first prefix the model starts with wins (D810A before D810, D3S before
@@ -365,9 +371,10 @@ export async function decodeNEF(arrayBuffer, { maxLongSide } = {}) {
 
   const { cfa, PW, PH, clip } = linearizeCFA(data, W, H, colorAt, black, white, wb);
   const col = cameraColour({ cm1: cm }, neutral);
+  const [wx, wy] = col.whiteXY, whiteXY = [wx, Math.max(wy, daylightY(wx))];
   const meta = {
     make, model, orientation: P.one(ifd0, 274, 1), asShotNeutral: neutral, blackLevel: bl, whiteLevel: white, clipLevel: clip,
-    cfaPattern: cfaPat, rawW: W, rawH: H, crop: [cx, cy, cw, ch], cct: col.cct, whiteXY: col.whiteXY,
+    cfaPattern: cfaPat, rawW: W, rawH: H, crop: [cx, cy, cw, ch], cct: col.cct, whiteXY,
     cameraToRec2020: col.M, gainMaps: 0, decodeErrors: errors, bits,
   };
   if (exif) Object.assign(meta, shotMeta(P, exif));
