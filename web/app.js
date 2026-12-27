@@ -359,8 +359,8 @@ const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
 // ran at (and the stock, the scanner): cached per photo, never touches the sliders.
 
 // The camera's limit (5.4): a film camera can always give the film less light than its meter asks (faster shutter, smaller
-// aperture), but not more than the photo's own shot got: its aperture (the lens) and its shutter time, or HANDHELD_T if that is
-// slower. On film at the stock's box speed that light is the raw's x film ISO / phone ISO x the longer time; RAW_GREY_EV turns
+// aperture), but not more than the photo's own shot could get: its shutter time, or HANDHELD_T if that is slower, and its aperture, or
+// OPEN_N if that is wider. On film at the stock's box speed that light is the raw's x film ISO / phone ISO x the longer time x the wider aperture; RAW_GREY_EV turns
 // the raw's level into the film's: Auto's gain over the raw (exposure + baseline) when the phone's own meter is right, the median
 // over the daylight DNGs of the check set (EV100 >= 9.5, 18 frames: -1.9..+2.9, median +0.6; the spread is where the iPhone's
 // meter and the engine's centre-weighted one disagree). Daylight: the limit is 1.5-4 EV over Auto (ISO 32-64 vs 200), Auto wins.
@@ -370,7 +370,9 @@ const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
 // hand-held speed of a 35 mm compact (a choice), gives it -1.6; at the phone's own 1/59 s -2.6 (its ProRAW merges several frames,
 // so its EXIF time understates the light: unverified). The frame's own statistics cannot tell this night from day (its top 2 %
 // would sit at grey; on daylight DNGs +1..+4 EV over it): the light level the EXIF gives can. JPEGs, no EXIF: Auto alone.
-const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 30;
+// OPEN_N (7.18) f/2.8, the usual widest aperture of a 35 mm compact or zoom (a choice): a DSLR's shot at f/7.1 1/80 s ISO 1600 in a wood's shade gave Ultramax 400
+// 2 EV less than the meter asked, and the scanners pulled a thin negative up: magenta rocks. Phones are at f/2.8 or wider already: nothing moves there.
+const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 30, OPEN_N = 2.8;
 const DIM_EV100 = 9;   // under this much light the dark is the scene's (night, sunset 7.7), over it (10.1 and up) a fault of the light. Between nine sample shots; a choice
 /** The light photo `p` was shot in, EV at ISO 100, from its EXIF (a JPEG's or HEIC's too, 6.28: only for this, its Esposizione is the phone's);
  * Infinity without. */
@@ -379,7 +381,8 @@ const sceneEv100 = async (p) => { const x = p.preview.raw ? p.preview.raw.shot :
 function cameraEv({ film, photo }) {
   const s = photo.preview.raw?.shot;
   if (!s) return Infinity;
-  return Math.log2(filmOf(film).iso / s.iso * Math.max(s.t, HANDHELD_T) / s.t) + RAW_GREY_EV - baselineEv(photo);
+  const wider = s.n > OPEN_N ? (s.n / OPEN_N) ** 2 : 1;   // (a lens that tells no aperture: as it is)
+  return Math.log2(filmOf(film).iso / s.iso * Math.max(s.t, HANDHELD_T) / s.t * wider) + RAW_GREY_EV - baselineEv(photo);
 }
 
 /** Auto's exposure and the scanner's AutoSetup of the shot `s`'s photo (`evIn`: at that exposure). */

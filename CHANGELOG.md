@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.18**: **Le foto poco esposte non virano più al magenta.** (trovato provando l'app con raw di reflex, per la giuria cieca)
+  - Raw di reflex e mirrorless: con ISO alti e diaframma chiuso (per esempio f/7.1 nell'ombra di un bosco) la pellicola riceveva fino a 2 stop in meno del giusto e i colori si rompevano, soprattutto su Nessuno.
+    Ora l'app fa come un fotografo a pellicola: apre il diaframma fino a f/2.8. Le foto del telefono non cambiano, hanno già il diaframma aperto; le notti restano notti.
+  - Ultramax 400 sul Noritsu: le ombre, e tutta la foto se poco esposta, prendevano un velo magenta che sulle scansioni vere non c'è. Ora sono neutre.
 - **v7.17**: **Frontier: le foglie in ombra sono verde scuro, non più gialle.** (obiettivo dell'utente: "voglio tutto non distinguibile da analogica")
   - Nelle scansioni Frontier vere il verde si raffredda andando verso l'ombra. Il nostro restava dello stesso verde-giallo dalla luce all'ombra: era una regolazione a occhio della vecchia versione, ora tolta.
   - Si vede su siepi, boschi e controluce; pelle, cielo, grigi e prati al sole restano come prima. Noritsu e Nessuno non cambiano.

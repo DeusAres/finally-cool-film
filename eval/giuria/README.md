@@ -43,6 +43,13 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
 - **Detail: nothing taken.** Foliage against foliage the contrast is the real one; the halo is thin and red as on the real scans, the pale wide one is the camera's lens; brush strokes are in the
   phone's DNG. Real outdoor edges have an 8-10 % rim, ours 1 %: `V4_DIR.diffusion_size_um` 7 -> 14 gives part of it, hardly visible at 100 %, and makes edges harder, which the user disliked. Left.
 
+## First look at DSLR raws (2026-12-27): two faults the phone's files had hidden (7.18)
+- **A thin negative that need not be.** The camera's limit on Auto (app.js `cameraEv`, made for nights) held a wood's shade at f/7.1 1/80 s ISO 1600 2 EV under the meter: AutoSetup key +2.6 / +2.8 EV, broken
+  colours on Nessuno, magenta rocks on the Noritsu. The film photographer may open up to f/2.8 (`OPEN_N`): key +1.1. Of 33 raws at hand it can move only the ones stopped down with a high ISO.
+- **Ultramax on the Noritsu.** Grey rocks a* 13.7 where Gold gave 5.4, X-Tra 4.4, Portra 400 2.7. On the charts, greys L* 25-65 from 0 to -1 EV: real Noritsu a* -1.5, ours +6.0; no other stock or scanner is
+  off by more than ~4. Its lab tint in the shadows was steep and a thin frame falls whole into it (films.js). Checked against Gold's frames on the same charts at -1 / 0 / +1 EV: nothing gets worse on the mean.
+- Open: under sodium light Nessuno turns a face blood red (LastSummer 22-01-58, ISO 6400); real daylight film there is expected orange (unverified).
+
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
 (public domain, 12 Noritsu LS-1100, stock not stated). Camera raws, archive.org: Toskin, Leung (CC BY-SA 4.0), Wilfredor (CC0), 18 NEF, which the app opens. Subjects differ (people on ours, cars and houses on film).

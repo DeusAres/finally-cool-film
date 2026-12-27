@@ -66,7 +66,9 @@ const FILM_CHARACTER = {
   kodak_ultramax_400: { contrast: 0.278, shadow_contrast: 0.248, matrix: [[-0.021, 0.002, 0.019], [0.011, -0.031, 0.02], [-0.031, 0.156, -0.125]],
     tint_r: [0.005, 0.005, -0.029, -0.038, -0.003], tint_b: [0.04, 0.04, 0.058, 0.05, -0.031],
     lab: { frontier: { tint_r: [0.01, 0.01, 0.014, -0.008, -0.071], tint_b: [-0.014, -0.014, -0.033, -0.038, 0.011] },
-      noritsu: { tint_r: [0.049, 0.049, 0.016, -0.003, -0.068], tint_b: [0.043, 0.043, -0.013, -0.013, 0.014] } } },
+      // 7.18: the shadows' tint (0.049 / 0.043) made a thin frame magenta: the chart's greys from 0 to -1 EV a* +6.0, the real Noritsu's -1.5 (other stocks within the machines'
+      // spread). Refitted by hand on the -1 / 0 / +1 EV charts: greys 5.67 -> 5.59, colours 6.86 -> 6.81; at -2 EV a* +11.6 -> +4.0, as Gold's (eval/giuria/README.md).
+      noritsu: { tint_r: [-0.005, -0.005, 0.026, 0.007, -0.068], tint_b: [0.003, 0.003, -0.013, -0.013, 0.014] } } },
   kodak_portra_160: { contrast: -0.005, shadow_contrast: -0.039, matrix: [[0.152, -0.276, 0.124], [-0.133, 0.124, 0.009], [-0.063, 0.108, -0.046]],
     tint_r: [-0.034, -0.034, -0.045, -0.032, 0.023], tint_b: [0.024, 0.024, 0.053, 0.038, -0.012],
     lab: { frontier: { tint_r: [-0.024, -0.024, 0.016, 0.014, -0.016], tint_b: [0.033, 0.033, -0.018, -0.02, 0.001] },
