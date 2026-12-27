@@ -41,6 +41,18 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
     texture (2.5-1.9) and raises the halo (0.035-0.041): not taken. **No halo to take away**: mean profile of the isolated strong edges in the
     linear raw at 1500 px (log2 luminance, 278-837 edges a photo): overshoot on the light side -0.16..+0.03 on the 20 phone raws, -0.03..+0.09 on the 10 camera ones; on the dark side over 0.1 only on t04 and t08. Edges 10-90 % wide 1.7-9 px and 1.7-3.2 px: the phone's are
     not sharper. The "halo" figure above (band 3 over gradient) rises with soft wide edges and smooth subjects, it is not proof of sharpening. So no cure at the input for sharpening. Not measured: halos under a pixel at 1500 px, seen only at full size.
+- **Amount of grain: closed (2026-12-27).** L* std of the finest band in the smoothest tenth of each tone, 1500 px, L* 5-15 / 15-30 / 30-45 / 45-60 / 60-75 / 75-92:
+  | | |
+  |---|---|
+  | 19 kg200 | .85 1.23 1.39 1.45 1.07 .57 |
+  | 42 other real scans, other labs | .68 1.29 1.43 1.42 1.06 .59 |
+  | Color Precision, whole frames, Frontier (34) / Noritsu (35) | .66 1.08 .97 .87 .65 .31 / .89 1.32 1.46 1.23 .88 .50 |
+  | ours, Frontier (15) / Noritsu (15) | .46 1.06 1.18 1.06 .69 .33 / .64 1.31 1.61 1.29 .85 .43 |
+  | 20 phone raws through us with the grain off | .16 .30 .32 .22 .12 .08 (10 camera raws .31 .63 .84 .66 .39 .18) |
+
+  Ours is Color Precision's, the lab it was fitted on; other labs' lights carry up to twice as much, scene or scanner, not separated. In a phone's smooth areas nearly all the texture is our grain. The blacks are a third short on both machines.
+  Judges: ten phone photos, grain x1 against x1.5 (mixed in the deck, two judges a deck, the second deck swapped; probability of film; rule set before: +10 on the mean and most photos up): **46 -> 45**, 5 up of 10. Not taken.
+  The vote follows the photo (means 21-62), and the four judges point at the same places: t06's shaded rocks "green-black, smooth", t07's chimney side "flat brown", t08's flowers "one red".
 - **Grain missing in the deepest blacks: true, too small to see.** On the charts, three stocks, ours / real by L* 1.5-4, 4-7, 7-11, 11-16: Frontier 0.30 / 0.82 / 0.74 / 0.83, Noritsu 0.39 / 0.70 / 0.95 / 1.10. (fit.py starts at L* 8 and does not see it.) More base fog
   (`density_min` 0.03 -> 0.06 ... 0.25) hardly moves it (Frontier 0.30 -> 0.33 ... 0.41). The whole missing amount added to two dark photos cannot be told at normal size, barely at 100 %: left.
 - **Grain "too fine and even": measured, no fault from L* 8 up, not touched.** Seven colour stocks on the charts (`eval/grain/fit.py`, 7.25): fine / coarse ours over real 0.99 on both machines, strength -15 to +15 % by stock, by tone 0.85-1.03 with the lights at 0.89;
