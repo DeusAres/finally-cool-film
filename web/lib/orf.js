@@ -160,7 +160,7 @@ function olympusDecompress(u8, off, end, W, H) {
   return { out, errors };
 }
 
-export async function decodeORF(buf, { maxLongSide } = {}) {
+export async function decodeORF(buf, { maxLongSide, inParts } = {}) {
   const P = parseTIFF(buf), ifd0 = P.ifd0, u8 = new Uint8Array(buf);
   const model = P.str(ifd0, 272);
   const W = P.one(ifd0, 256), H = P.one(ifd0, 257), comp = P.one(ifd0, 259, 1);
@@ -202,6 +202,6 @@ export async function decodeORF(buf, { maxLongSide } = {}) {
   const col = cameraColour({ cm1: adobe.map((v) => v / 10000) }, neutral);
   const meta = { orientation: P.one(ifd0, 274, 1), crop: [cx, cy, cw, ch], whiteXY: col.whiteXY };
   if (exif) Object.assign(meta, shotMeta(P, exif));
-  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide });
+  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide, inParts });
   return { ...res, space: 'rec2020', exposure: 0, meta };
 }

@@ -28,7 +28,7 @@ import { OUTPUT_WGSL, packParams, toSrgbCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
 import { matMargins } from './lib/mat.js';
 import { tiltRuler } from './lib/ruler.js';
-import { hyperToneMap, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hypertone.js';
+import { hyperAreas, hyperToneMap, hyperYMin, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hypertone.js';
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initPeek } from './lib/peek.js';
@@ -408,7 +408,7 @@ function hyperSharp(s, region) {
 
 const htOn = ({ u, scanner }) => scanner === 'frontier' && (u.htHi > 0 || u.htLo > 0);
 /** photo.hyper: the Hyper Tone map of the output frame (lib/hypertone.js): built from the thumb at HYPER_THUMB_PX once per photo
- * and scanner density (photo.hyperBase, the guided filter: the costly part), then turned and cropped like the render, a cheap
+ * and scanner density (photo.hyperBase, whose `areas` are the costly part), then turned and cropped like the render, a cheap
  * resample of the smooth map, so a Raddrizza drag or a crop does not rebuild it. */
 function syncHyperMap({ u, crop, photo, auto }) {
   // The thumb as the scanner renders it, as on the machine (Hypertone dodges the scanned image): Auto's exposure + baseline (v4 has
@@ -418,8 +418,13 @@ function syncHyperMap({ u, crop, photo, auto }) {
   // (a darker print, lights less recovered, brighter again), shown when the slider rested; Densità now acts on top of the map.
   const gain = 2 ** (u.ev + baselineEv(photo) + (auto?.[0] ?? 0));
   if (photo.hyperBase?.gain !== gain) {
-    const { preview } = photo, { rgb, w, h } = thumbOf(preview, HYPER_THUMB_PX, true);   // a raw's mean thumb (raw.js rawMeanThumb)
-    photo.hyperBase = { ...hyperToneMap(rgb, w, h, LUMA[preview.raw || preview.p3 ? 'rec2020' : 'srgb'], gain, noiseAt(preview, Math.max(w, h))[0]), gain };   // a P3 JPEG's thumb is Rec.2020 (extractLinear)
+    const { preview } = photo, noise = noiseAt(preview, Math.min(HYPER_THUMB_PX, Math.max(preview.w, preview.h)))[0], yMin = hyperYMin(gain, noise);
+    let areas = photo.hyperBase?.areas;
+    if (areas?.yMin !== yMin) {
+      const { rgb, w, h } = thumbOf(preview, HYPER_THUMB_PX, true);   // a raw's mean thumb (raw.js rawMeanThumb)
+      areas = hyperAreas(rgb, w, h, LUMA[preview.raw || preview.p3 ? 'rec2020' : 'srgb'], yMin, noise);   // a P3 JPEG's thumb is Rec.2020 (extractLinear)
+    }
+    photo.hyperBase = { ...hyperToneMap(areas, gain), gain, areas: noise > 0 ? areas : null };   // without a noise floor every gain has its own
     log(`hyper tone map ${photo.hyperBase.w}x${photo.hyperBase.h}`);
   }
   // the map spans the output frame as rendered (turned and cropped like it: the input pass samples it in output-frame px)
@@ -688,6 +693,7 @@ async function render() {
     rendering = false;
     setBusy(exporting ? 'export' : loadingPhoto ? loadMark : null, !photo?.reduced);   // a decode in flight gets its marker back
     warmHyper();
+    warmKnots();
     scheduleLoupe();
   }
 }
@@ -1231,9 +1237,28 @@ const scanEv = () => +$('ev').value;
  * inversion's anchors, or the Frontier / Noritsu AutoSetup. `turning`: Esposizione is under the finger: between two measured knots, EV_KNOT apart (a measure
  * is ~28 ms of the main thread, and there was one every 0.1 EV); the render at rest measures its own. */
 const EV_KNOT = 0.5;
+const measureScanner = (e, s) => (neutralScan(s.scanner) ? v4Anchors(e, s) : autoSetup(e, s).auto);
+// The knots Esposizione will need first, measured at rest, one at a time: its first touch measured two in one go, before its first
+// frame. Kept apart from photo.autoCache, by what they were measured with (the film's own halation is in them, no other slider), and
+// taken only by the drag that asks for one: the same numbers it would measure itself.
+const knotKey = (e, s) => `${autoKey(e, s)}:${s.u.halation}`;
+let knotTimer = 0;
+function warmKnots(wait = HYPER_REST_MS) {
+  clearTimeout(knotTimer);
+  if (!gpu || !photo) return;
+  knotTimer = setTimeout(() => {
+    if (!idle()) { warmKnots(); return; }
+    const s = shot(), ev = s.u.ev, a = Math.floor(ev / EV_KNOT) * EV_KNOT, { min, max } = $('ev');
+    const e = [ev - a < 1e-6 ? a - EV_KNOT : a, a + EV_KNOT].find((k) => k >= +min && k <= +max && !photo.autoCache[autoKey(k, s)] && !photo.knots?.[knotKey(k, s)]);
+    if (e === undefined) return;
+    (photo.knots ??= {})[knotKey(e, s)] = measureScanner(e, s);
+    syncEngine(s);   // the render's own parameters back (Nessuno's measure takes the grain off): the next slider does not pay for it
+    warmKnots(0);
+  }, wait);
+}
 function prepareScanner(ev = scanEv(), u = ui(), s = shot(u), turning = false) {
   const { photo: p } = s, key = autoKey(ev, s), none = neutralScan(s.scanner), quiet = p !== photo;   // a roll's thumbnail (developThumb): not in the log
-  const measure = (e) => p.autoCache[autoKey(e, s)] ??= none ? v4Anchors(e, s) : autoSetup(e, s).auto;
+  const measure = (e) => p.autoCache[autoKey(e, s)] ??= p.knots?.[knotKey(e, s)] ?? measureScanner(e, s);
   const put = (m, k = key) => { if (none) p.inv = { ...m, key: k }; else p.auto = m; };
   if (turning && !p.autoCache[key]) {
     const a = Math.floor(ev / EV_KNOT) * EV_KNOT, f = (ev - a) / EV_KNOT, mix = (x, y) => (Array.isArray(x) ? x.map((v, i) => mix(v, y[i])) : x + (y - x) * f);
@@ -1652,9 +1677,9 @@ function pastOf(past, now) {
 /** What the photo on screen has now, to be opened again with (openItem). */
 const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto() });
 
-// Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept up to SMALL_BYTES (a JPEG ~0.8 MB, a raw ~14: its
-// Hyper Tone thumbs are there for each turn; twelve were 170) so that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
-const SMALL_PX = HYPER_THUMB_PX, SMALL_BYTES = 32e6;   // (a choice: two raws, or every JPEG of a long roll)
+// Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept up to SMALL_BYTES (a JPEG ~0.8 MB, a raw ~7:
+// its frame, its view and its thumbs; twelve were 170 at 14 each) so that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
+const SMALL_PX = HYPER_THUMB_PX, SMALL_BYTES = 32e6;   // (a choice: four raws, or every JPEG of a long roll)
 const bytesOf = (x) => (ArrayBuffer.isView(x) ? x.byteLength : x && typeof x === 'object' ? Object.values(x).reduce((n, y) => n + bytesOf(y), 0) : 0);
 const smalls = new Map();   // File -> its preview, the last used at the end
 let smallDecode = null;     // the one being read: a photo asked for waits for it (loadPhoto), never two decodes in memory at once

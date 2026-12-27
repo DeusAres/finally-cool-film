@@ -322,7 +322,7 @@ function unpack(P, raw, u8, model, mn) {
   return { data: out, rawW: W, bits: bps, errors };
 }
 
-export async function decodeNEF(buf, { maxLongSide } = {}) {
+export async function decodeNEF(buf, { maxLongSide, inParts } = {}) {
   const P = parseTIFF(buf), ifd0 = P.ifd0, u8 = new Uint8Array(buf);
   const model = P.str(ifd0, 272).replace(/^NIKON\s+/i, '');
   const adobe = adobeOf(model);
@@ -371,6 +371,6 @@ export async function decodeNEF(buf, { maxLongSide } = {}) {
   const [wx, wy] = col.whiteXY, whiteXY = [wx, Math.max(wy, daylightY(wx))];
   const meta = { orientation: P.one(ifd0, 274, 1), crop: [cx, cy, cw, ch], whiteXY };
   if (exif) Object.assign(meta, shotMeta(P, exif));
-  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide });
+  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide, inParts });
   return { ...res, space: 'rec2020', exposure: 0, meta };
 }

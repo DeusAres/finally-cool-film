@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.26**: **Raw più leggeri per il telefono, Esposizione più pronta.** L'aspetto delle foto non cambia.
+  - Esportare un raw da 12 MP usa circa metà della memoria (picco 292 -> 151 MB, misurato qui e non su iPhone): i colori si ricostruiscono a strisce, l'immagine intera non esiste più. Meno anche per l'anteprima (253 -> 208 MB) e per i raw nel rullino (14 -> 7 MB l'uno).
+  - Il primo tocco su Esposizione non fa più lo scatto: le due misure dello scanner che lo causavano si fanno prima, a foto ferma.
+  - Via il codice morto: la vecchia uscita Display P3, conti scritti due volte, opzioni che nessuno usava.
 - **v7.25**: **Raw: niente più chiazze bianco-azzurre dentro nuvole e tramonti arancioni.** (dal giurato, su una foto del telefono)
   - Dove il sensore satura rosso e verde l'app metteva bianco puro. Ma se il blu è ancora misurato, ed è basso, lì la luce è arancione per forza: ora il colore resta quello della nuvola intorno.
   - I cieli coperti bruciati e le magliette bianche restano bianchi come prima.

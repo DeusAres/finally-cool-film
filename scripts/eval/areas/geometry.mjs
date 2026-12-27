@@ -11,6 +11,7 @@ import { FRAME_OPTS, FRAME_STYLES, drawFrame, frameMargins } from '../../../web/
 import { LEAK_KINDS, addLeakCPU, leakUniform, leaksOf, nextLeak } from '../../../web/lib/leak.js';
 import { turnRows } from '../../../web/lib/util.js';
 import { CFA_WHITE, PAD, developCFA } from '../../../web/lib/dng.js';
+import { f16Rows, rawObject, rawStrip } from '../../../web/lib/raw.js';
 
 let fails = 0, checks = 0;
 const ok = (cond, what) => { checks++; if (!cond) { fails++; console.log('FAIL', what); } };
@@ -171,6 +172,24 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
   ok(spread(cloud) < 0.4, `blown orange cloud keeps its colour ${cloud.map((v) => v.toFixed(2))}`);
   ok(spread(sky) > 0.9, `blown overcast sky is white ${sky.map((v) => v.toFixed(2))}`);
   ok(spread(shirt) > 0.9, `blown white shirt is white ${shirt.map((v) => v.toFixed(2))}`);
+}
+// a raw's full frame read a strip at a time (raw.js rawStrip, demosaiced from the CFA): the bits of the whole decode, for every
+// orientation and turn, on a noisy field with clipped spots and a lens shading map
+{
+  const W = 62, H = 46, PW = W + 2 * PAD, PH = H + 2 * PAD, wb = [1.9, 1, 1.6], cx = 1, cy = 2, cw = 58, ch = 42, crop = [cx, cy, cw, ch];
+  const cfa = Int16Array.from({ length: PW * PH }, (_, i) => (i * 7919 % 97 === 0 ? 1 : (i * 2654435761 % 1000) / 1600 - 0.01) * CFA_WHITE);
+  const shade = { top: 0, left: 0, bottom: H, right: W, plane: 0, planes: 3, rowPitch: 1, colPitch: 1, nv: 3, nh: 4, spV: 0.5, spH: 1 / 3, orV: 0, orH: 0, mapPlanes: 1,
+    gains: Float32Array.from([1.9, 1.3, 1.2, 1.8, 1.4, 1, 1.1, 1.5, 2, 1.3, 1.25, 1.7]) };
+  const decode = (inParts) => developCFA({ cfa: cfa.slice(), PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt: (y, x) => (y & 1) + (x & 1), wb,
+    M: [1.5, -0.4, -0.1, -0.2, 1.3, -0.1, 0, -0.5, 1.5], maps: [shade], inParts });
+  const whole = decode(false), parts = decode(true);
+  ok(!parts.rgb && whole.rgb.length === cw * ch * 3, 'raw in parts: no float image');
+  for (let orientation = 1; orientation <= 8; orientation++) for (let rot = 0; rot < 4; rot++) {
+    const [a, b] = [whole, parts].map((d) => rawObject({ ...d, meta: { orientation, crop } }, rot));
+    let good = true;
+    for (let y0 = 0; y0 < a.h; y0 += 9) { const n = Math.min(9, a.h - y0), p = f16Rows(a, y0, n), q = rawStrip(b, y0, n); good &&= p.length === q.length && p.every((v, i) => v === q[i]); }
+    ok(good, `raw in parts: orientation ${orientation}, turn ${rot}`);
+  }
 }
 
 console.log(`geometry: ${checks - fails}/${checks} ok`);

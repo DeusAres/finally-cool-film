@@ -33,14 +33,15 @@ export function rawObject(d, rot = 0) {
   const o = d.meta?.orientation || 1, swap = o >= 5;
   const [cw, ch] = (d.meta?.crop || [0, 0, d.w, d.h]).slice(2);   // full (cropped) sensor size
   const ow = swap ? d.h : d.w, oh = swap ? d.w : d.h, ofw = swap ? ch : cw, ofh = swap ? cw : ch;
-  return withRotation({ sw: d.w, sh: d.h, ow, oh, ofw, ofh, rgb: d.rgb, baseline: d.exposure || 0, orientation: o, noise: d.noise || [0, 0, 0, 0],
+  return withRotation({ sw: d.w, sh: d.h, ow, oh, ofw, ofh, rgb: d.rgb, rect: d.rect, baseline: d.exposure || 0, orientation: o, noise: d.noise || [0, 0, 0, 0],
     light: d.meta?.whiteXY || null,   // the as-shot white: the scene's light (color.js sceneLight)
     shot: d.meta?.iso > 0 && d.meta?.exposureTime > 0 ? { iso: d.meta.iso, t: d.meta.exposureTime, n: d.meta.fNumber } : null }, rot);   // EXIF: app.js cameraEv
 }
 
-/** Decode and assemble, in this thread (the worker's job; here only as the fallback and in node: eval/dng2npy.mjs). */
-export async function decodeRaw(buf, { maxLongSide, rot = 0 } = {}) {
-  return rawObject(await decodeRawBuffer(buf, maxLongSide ? { maxLongSide } : {}), rot);
+/** Decode and assemble, in this thread (the worker's job; here only as the fallback and in node: eval/dng2npy.mjs). `inParts`: a
+ * frame not resized is read a strip at a time (rawStrip), without its float image (dng.js developCFA). */
+export async function decodeRaw(buf, { maxLongSide, rot = 0, inParts = false } = {}) {
+  return rawObject(await decodeRawBuffer(buf, { maxLongSide, inParts }), rot);
 }
 
 // In a page each decode runs in its own raw-worker.js, terminated when it is done (its garbage, the file and the CFA, goes
@@ -52,9 +53,10 @@ export async function decodeRaw(buf, { maxLongSide, rot = 0 } = {}) {
 //   preview size, desktop headless Chromium, CDP profile); main now only uploads, and on a turn reorders pixels (~0.15 s).
 //   The float image stays in the worker and goes with it.
 //   The full frame (`sink` given): the worker posts { head } (r without pixels); main allocates the GPU frame and asks for one
-//   half-float strip at a time ('more' -> { strip, y0 }, transferred), uploading each before asking for the next. So the
-//   full f16 image never exists and main converts nothing. Worker peak: file + CFA + float image during the decode, then the
-//   float image + one strip while streaming (measured, 12 MP DNG: <= 199 MB, then 146 MB); main holds one strip at a time.
+//   half-float strip at a time (a message -> { strip, y0 }, transferred), uploading each before asking for the next, and gives its
+//   buffer back for it (24 strips of 4 MB were left to the garbage collector). So neither the f16 image nor the float one ever
+//   exists: each strip is demosaiced from the CFA when it is asked for (rawStrip), and the worker holds the file + the CFA, then
+//   the CFA + one strip (12 MP DNG: 38 MB, then 35). A resized frame (over MAX_EXPORT_PIXELS) still has its float image.
 const canWork = typeof Worker !== 'undefined' && typeof document !== 'undefined';
 let workerOk = canWork;
 function decodeInWorker(file, buf, opt, sink, signal) {
@@ -76,26 +78,26 @@ function decodeInWorker(file, buf, opt, sink, signal) {
       if (over) return;   // an event queued before terminate()
       try {
         if ('error' in data) { end(); reject(new Error(data.error)); } else if (data.r) { end(); resolve({ ...data.r, decodedIn: 'worker' }); } else if (data.head) {
-          head = data.head; sink.alloc_frame_f16(head.w, head.h); w.postMessage('more');
+          head = data.head; sink.alloc_frame_f16(head.w, head.h); w.postMessage(null);
         } else {
           sink.set_frame_rows_f16(data.strip, data.y0);
-          if (data.y0 + data.strip.length / (4 * head.w) < head.h) w.postMessage('more'); else { end(); resolve({ ...head, decodedIn: 'worker' }); }
+          if (data.y0 + data.strip.length / (4 * head.w) < head.h) w.postMessage(data.strip.buffer, [data.strip.buffer]); else { end(); resolve({ ...head, decodedIn: 'worker' }); }
         }
       } catch (e) { end(); reject(e); }   // a GPU upload error
     };
     w.onerror = (e) => { e.preventDefault?.(); fallback(); };
     w.onmessageerror = fallback;
     signal?.addEventListener('abort', abort);
-    w.postMessage({ buf, opt: { ...opt, stream: !!sink } }, [buf]);
+    w.postMessage({ buf, opt: { ...opt, inParts: !!sink } }, [buf]);
   });
 }
 
 // The fallback: decode in this thread; with `sink`, upload and drop the float image (the full frame's form).
 async function decodeHere(buf, opt, sink) {
-  const r = await decodeRaw(buf, opt);
+  const r = await decodeRaw(buf, { ...opt, inParts: !!sink });
   if (!sink) return { ...previewOf(r, opt.thumbs, opt.means), decodedIn: 'main' };
   uploadRaw(sink, r);
-  return { ...r, rgb: null, decodedIn: 'main' };
+  return { ...r, rgb: null, rect: null, decodedIn: 'main' };
 }
 
 /**
@@ -168,6 +170,15 @@ export function f16Rows(r, y0, n, out = new Uint16Array(r.w * n * 4)) {
   return out;
 }
 
+/** f16Rows of a decode, whether it holds its float image or reads parts of it (`rect`): those rows are a rectangle of the sensor,
+ * read and converted as a small raw with the same orientation and turn. */
+export function rawStrip(r, y0, n, out) {
+  if (!r.rect) return f16Rows(r, y0, n, out);
+  const a = srcIndex(r, 0, y0), b = srcIndex(r, r.w - 1, y0 + n - 1), [xa, xb, ya, yb] = [a % r.sw, b % r.sw, Math.floor(a / r.sw), Math.floor(b / r.sw)];   // opposite corners
+  const sw = Math.abs(xa - xb) + 1, sh = Math.abs(ya - yb) + 1, [ow, oh] = r.orientation >= 5 ? [sh, sw] : [sw, sh];
+  return f16Rows(withRotation({ ...r, sw, sh, ow, oh, rgb: r.rect(Math.min(xa, xb), Math.min(ya, yb), sw, sh) }, r.rot), 0, n, out);
+}
+
 /** The export strips of `r`, in order: [y0, n] (raw-worker.js). */
 export function* stripsOf(r) {
   const rows = stripRows(r.w, 8);   // half-float RGBA
@@ -176,11 +187,11 @@ export function* stripsOf(r) {
 
 /**
  * Upload the oriented raw to the GPU frame slot `sink` (loadRaw), in strips: a preview's half-float frame turned by its r.rot
- * (frameRows), or a decode's float image converted (f16Rows: a full frame decoded in this thread).
+ * (frameRows), or a full frame decoded in this thread (rawStrip).
  */
 export function uploadRaw(sink, r) {
   sink.alloc_frame_f16(r.w, r.h);
-  const buf = new Uint16Array(r.w * stripRows(r.w, 8) * 4), rows = r.frame ? frameRows : f16Rows;
+  const buf = new Uint16Array(r.w * stripRows(r.w, 8) * 4), rows = r.frame ? frameRows : rawStrip;
   for (const [y0, n] of stripsOf(r)) sink.set_frame_rows_f16(rows(r, y0, n, buf).subarray(0, r.w * n * 4), y0);
 }
 
@@ -197,35 +208,27 @@ function frameRows(r, y0, n, out) {
  * What the app keeps of a preview decode `r` (everything converted here, in the worker, once): r without its float image,
  * plus `frame`, its half-float RGBA frame before the user's turn (uploadRaw turns it), `view`, the 'before' view as turned
  * by r.rot (rawPreviewRGBA), `thumbs[turn][longSide]` (rawThumb, for every quarter turn: a turned thumb samples other
- * pixels, so it cannot be reordered from the upright one) and `means[turn][longSide]` (rawMeanThumb, turned).
+ * pixels, so it cannot be reordered from the upright one) and `means[longSide]` (rawMeanThumb, upright: previewThumb turns it).
  */
 export function previewOf(r, thumbSides = [], meanSides = []) {
   const { rgb, ...p } = r, upright = withRotation(r, 0);
   return {
     ...p, view: rawPreviewRGBA(r), frame: f16Rows(upright, 0, upright.h),
     thumbs: [0, 1, 2, 3].map((t) => Object.fromEntries(thumbSides.map((s) => [s, rawThumb(withRotation(r, t), s)]))),
-    means: turnedMeans(upright, meanSides),
+    means: Object.fromEntries(meanSides.map((s) => [s, rawMeanThumb(upright, s)])),
   };
 }
 
-// means[turn][side]: the upright mean thumb (one area mean over the decode per side), turned by reordering its pixels (util.js turnRows)
-function turnedMeans(upright, sides) {
-  const words = (a) => new Uint32Array(a.buffer, a.byteOffset, a.length);   // a float RGB pixel = 3 words
-  const base = Object.fromEntries(sides.map((s) => [s, rawMeanThumb(upright, s)]));
-  return [0, 1, 2, 3].map((t) => Object.fromEntries(sides.map((s) => {
-    const { rgb, w, h } = base[s];
-    if (!t) return [s, base[s]];
-    const out = new Float32Array(rgb.length), ow = t & 1 ? h : w, oh = t & 1 ? w : h;
-    turnRows(words(rgb), w, h, t, 0, oh, words(out));
-    return [s, { rgb: out, w: ow, h: oh }];
-  })));
-}
-
-/** A copy of a preview's thumb (`mean`: its mean thumb) at `longSide` for its turn (previewOf; the caller may scale it in place). */
+/** A copy of a preview's thumb (`mean`: its mean thumb, one area mean over the decode reordered by the turn, util.js turnRows) at
+ * `longSide` for its turn (previewOf; the caller may scale it in place). */
 export function previewThumb(r, longSide, mean = false) {
-  const t = (mean ? r.means : r.thumbs)[r.rot][longSide];
+  const t = (mean ? r.means : r.thumbs[r.rot])[longSide];
   if (!t) throw new Error(`no ${longSide} px raw ${mean ? 'mean ' : ''}thumb (loadRaw ${mean ? 'means' : 'thumbs'})`);
-  return { rgb: t.rgb.slice(), w: t.w, h: t.h };
+  if (!mean || !r.rot) return { rgb: t.rgb.slice(), w: t.w, h: t.h };
+  const words = (a) => new Uint32Array(a.buffer, a.byteOffset, a.length), [w, h] = r.rot & 1 ? [t.h, t.w] : [t.w, t.h];   // a float RGB pixel = 3 words
+  const rgb = new Float32Array(t.rgb.length);
+  turnRows(words(t.rgb), t.w, t.h, r.rot, 0, h, words(rgb));
+  return { rgb, w, h };
 }
 
 /** Scene-linear Rec.2020 thumb (sensor values, oriented, no baseline) for the engine's auto-exposure / AutoSetup: point samples
