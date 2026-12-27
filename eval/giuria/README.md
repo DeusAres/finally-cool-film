@@ -28,7 +28,8 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
   | C | photo editor of a film-only magazine | 3 / 6 / 1, another one |
 
   Suspicion changes little, taking "maybe" away changes a lot: most of our "maybe" lean to digital. Only two pictures fall with both their judges, both new and both dark: woman with cat by a window (Portra 160, Frontier), concert (Gold 200,
-  Noritsu). Named most: blacks smooth and without grain; fine detail too crisp on fur, leaves, stone. The concert's open shadows are the phone's night mode, already in the raw.
+  Noritsu). Named most: blacks smooth and without grain; fine detail too crisp on fur, leaves, stone. The concert's open shadows are the phone's night mode, already in the raw. Beside a flat development both follow their raw: the concert's crowd is as
+  detailed there and brighter than ours, half of the window picture is nearly black in the raw and prints at L* 3-5, where the real scans' blacks are (1st percentile 3.3-4.4). Nothing of ours to turn there.
 - **Grain missing in the deepest blacks: true, too small to see.** On the charts, three stocks, ours / real by L* 1.5-4, 4-7, 7-11, 11-16: Frontier 0.30 / 0.82 / 0.74 / 0.83, Noritsu 0.39 / 0.70 / 0.95 / 1.10. (fit.py starts at L* 8 and does not see it.) More base fog
   (`density_min` 0.03 -> 0.06 ... 0.25) hardly moves it (Frontier 0.30 -> 0.33 ... 0.41). The whole missing amount added to two dark photos cannot be told at normal size, barely at 100 %: left.
 - **Grain "too fine and even": measured, no fault from L* 8 up, not touched.** Seven colour stocks on the charts (`eval/grain/fit.py`, 7.25): fine / coarse ours over real 0.99 on both machines, strength -15 to +15 % by stock, by tone 0.85-1.03 with the lights at 0.89;
