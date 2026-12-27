@@ -15,6 +15,9 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
   No cleaning at all gives still more, with blue specks on the leaves: not taken.
 - **Ten phone raws of the user (Indigo DNGs from the git history, 7.24, nine film / scanner pairs)**: 5 film, 4 maybe, 1 digital: the orange cloud, "blue-white patches with ragged edges, a clipped channel". Right, and ours, but
   the raw decoder's, not the film's: `liftPixel` (dng.js) made every pixel with two clipped channels white. Fixed in 7.25 (WHITE_SHARE, WHITE_RATIO: the third channel, still measured, says when it cannot be white).
+  Shown again alone to a fresh judge: "maybe", for grain "too fine and even, the same in the sky and in the lights" (Gold 200, Noritsu; one judge, not measured yet).
+- **r16's bright faces: known, not ours to fix by the margin.** The raw puts them 2.5 stops over the frame's mean (2 % brightest). `highlight_margin` back to -0.08 takes its mean L* from 58 to 50 and p90 from 92 to 89, but touches only
+  r16 and r13 of five Noritsu frames, and -0.02 is what fits the real scans (rms 0.74 -> 0.65). 6 of 30 real Noritsu scans have more than 8.8 % over L* 93. Left.
 - **Open: r16 and r19** ("local contrast too hard, lights that end in white without density"). Both are a 400 on the Noritsu, but it is neither: on the Frontier r16 digital, r19 maybe; with Gold on the Noritsu r16 maybe, r19
   digital (one judge). r16 has 8.8 % of its pixels over L* 93, real scans 0.4-4.5 (medians of four sources); r19 is within them. Look next at the lights of r16, before touching a constant.
 - **Tried, not taken: a lens veil.** A veil over the finished scan (6 % of the light spread) turned r16, r19, r24 from "digital" into film / maybe / maybe, but its blacks (L* 2nd percentile 12-13) are not the real scans' (3.5-7.9).
