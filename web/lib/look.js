@@ -125,10 +125,13 @@ export const V4_TOE_SLOPE = [1.0, 1.0];
 const LAB_SHARED = { sensor_fwhm_nm: [40, 50, 40], setup_toe_slope: V4_TOE_SLOPE, setup_neutral_ev: 1.5, highlight_neutral: 0.6 };
 // The Frontier keeps two more of v3's ops (v3.18): cool_neutral_warm 1.0 (grey-blue cast of dark / mid low-chroma tones, e.g.
 // rock, warmed; no yellowing of the lights), balance Y 0.02 / M 0.005 (a step of warmth in mids and lights); saturation_warm off (v3.19's sunset tuning
-// turned yellow-orange fur pink).
+// turned yellow-orange fur pink). green_hue_shift off since 7.17: v3's 20, by eye for woods, turned the dull dark greens towards yellow, so foliage kept one hue from light to
+// shadow (Lab 124-127 deg) where the real Frontier's Gold cools it (126-128 at L* 42-55, 142-149 at 10-20). With it hue_shift's green knot 6.0 -> 3.5 holds the vivid greens. Charts,
+// dark greens' dE00 at 0 EV: six Kodaks 5.80 -> 5.48, three Fujis 6.34 -> 5.68; all colours 3.72 -> 3.72, 4.76 -> 4.72;
+// 11 Frontier scans of another photographer's rolls, L* 10-20 to 42-55: 142 / 132 / 127 / 123 deg, our foliage 119 / 115 / 114 / 115 -> 128 / 121 / 118 / 116 (eval/frontier_cp/README.md, "Dark cyans").
 export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, balance_cmy: [0, 0.005, 0.02], saturation_warm: 0, gradation_a: 11.15, black_point: 0.023, white_point: 0.97, white_top: 1.0, white_top_from: 0.92, shoulder_start: 0.95, shoulder_sharpness: 0,
-  saturation: 0.92, saturation_blue: 0.05, blue_hue_shift: 18, green_hue_shift: 20, sensor_peak_nm: [650, 555, 450], warm_hue_shift: 6,
-  hue_lightness: [0.91, 0.93, 0.57, 0.80, 0.95, 0.93], hue_saturation: [0.86, 1.08, 0.94, 1.07, 0.77, 0.76], hue_shift: [2.4, 1.3, 6.0, 4.1, -2.9, 15.3],
+  saturation: 0.92, saturation_blue: 0.05, blue_hue_shift: 18, green_hue_shift: 0, sensor_peak_nm: [650, 555, 450], warm_hue_shift: 6,
+  hue_lightness: [0.91, 0.93, 0.57, 0.80, 0.95, 0.93], hue_saturation: [0.86, 1.08, 0.94, 1.07, 0.77, 0.76], hue_shift: [2.4, 1.3, 3.5, 4.1, -2.9, 15.3],
   vivid_turn: { hue: 177.5, width: 34, shift: 13 },
   deep_colour: { luma: [0.03, 0.085], saturation: 0.68, lightness: 0.7, blue_shift: 12 } };
 // v4 Noritsu (Scanner tab): the Frontier's scanner model with a Noritsu's tone, colour and AutoSetup, fitted as V4_FRONTIER on the

@@ -378,7 +378,9 @@ rule written before the fits: **the Frontier's green-cyans taken (6.18)**, three
   halves), -1 / +1 EV 4.64 / 4.73 -> 3.27 / 3.22, Fujis 7.0-7.7 -> 5.1-5.3; all colours -0.05..-0.13 in every group, no other patch worse by more than 0.12, skin and the films' distance still. On what no fit had seen: Studio's SG
   -1.46 +- 0.27 on the patches it moves, better on 9 films of 9; 52 scene pairs, green-cyans -0.23 +- 0.28, greens -0.08 +- 0.05, the rest within 0.01. Such colours are rare: most photos do not change.
 - **Dark cyans.** `green_hue_shift` 20 (v3's, by eye, for woods) turns dull dark greens whole and fades out only at opponent hue 165-195. Ending at 130-160: E9 / B7 4.15 -> 3.64 / 5.37 -> 4.76, all colours
-  -0.01, F4 and I9 +0.2..+0.4; the two halves pick different ends. Left.
+  -0.01, F4 and I9 +0.2..+0.4; the two halves pick different ends. Left. **Taken, 7.17, whole:** the real Gold scans' foliage
+  cools in the shade (Lab hue 126-128 deg at L* 42-55, 142-149 at 10-20), ours stayed at 124-127: shift 20 -> 0, the green knot 6.0 -> 3.5. Dark greens 5.80 -> 5.48 (Kodaks, 0 EV), 6.34 -> 5.68 (Fujis), all
+  colours 3.72 -> 3.72 / 4.76 -> 4.72; F4 and I9 +0.2, the price. A photo's hedges go about half the way (131 / 130 / 128 / 126).
 - **Vivid reds.** From -1 to +1 EV the real Frontier prints M4 5 L* darker against the same greys (49 / 46 / 44; Noritsu 57 / 56 / 55), ours stays (49 / 50 / 50). A scanner's constant cannot follow it: the film's layers
   or the lab's per-frame handling. Open.
 - **The LUT: the eval now reads the app's.** The app's GPU reads a 49-node table trilinearly; the CPU scan, so every fit in eval/ until 6.17, read a 17-node PCHIP surface of its own, up to 0.9 dE00 off it on the

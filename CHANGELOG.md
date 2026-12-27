@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.17**: **Frontier: le foglie in ombra sono verde scuro, non più gialle.** (obiettivo dell'utente: "voglio tutto non distinguibile da analogica")
+  - Nelle scansioni Frontier vere il verde si raffredda andando verso l'ombra. Il nostro restava dello stesso verde-giallo dalla luce all'ombra: era una regolazione a occhio della vecchia versione, ora tolta.
+  - Si vede su siepi, boschi e controluce; pelle, cielo, grigi e prati al sole restano come prima. Noritsu e Nessuno non cambiano.
 - **v7.16**: **Noritsu: in controluce il soggetto si vede.** (dalla giuria cieca di esperti di pellicola, chiesta dall'utente)
   - Con un cielo grande e chiaro lo scanner teneva buio il soggetto e il cielo restava grigio. Ora schiarisce di più, come farebbe un laboratorio.
   - Cambiano solo le foto con un cielo o una zona molto chiara: su otto di prova, cinque; le altre tre sono identiche. I tramonti escono un po' più chiari: se serve, Densità giù.

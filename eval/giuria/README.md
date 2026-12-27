@@ -31,3 +31,18 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
   rms 4.6 -> 4.5: better at Night and Studio, Daylight worse (+4 -> +8). Of eight photos five open up, three stay to the pixel. One judge on blind pairs: new for
   statue, rocks, beach; old for the sunset (washed); "same" on the alley, which did change, and slight preferences between two identical pairs: that is the judge's noise.
   +0.06 washed the sunset out. On the Frontier `lowkey_lift` 1.0 changed little and undoes a fit on real -1 EV frames: left.
+
+## The departments (2026-12-27): each fault named by the judges, looked for on real scans
+- **Tone: a large white sky counted as the subject; a cure tried and dropped.** On the 90 real scans at hand, rebuilt as scenes, our Auto printed frames with a white sky or a sunlit wall 0.5-1.4 EV too
+  dark. A rule that lets such a sky go past the highlight guard (spread over the mean and bright area gate it) took the Frontier's rms from 0.49 to 0.46 EV and a blind judge liked it a little (60 of 100, three pairs).
+  Then 12 Frontier scans of other rolls, never seen by any fit: 0.35 -> 0.43. The thresholds stood on ~4 scenes of one lab. **New rules for Auto are tested on those first** (below). Dropped, engine and all.
+  The same new scans side with 7.16 on the Noritsu: 30 frames, margin -0.08 -> -0.02, rms 0.74 -> 0.65, mean -0.23 -> +0.02.
+  A clipped phone sky is not the cause: raised 1 EV before the film, Auto darkens the frame further. Blacks: 1st percentile L* ours 4.9, Gold 3.9, CP 3.3: no general fault.
+- **Colour: one real fault, the Frontier's dark greens** (7.17, ../frontier_cp/README.md "Dark cyans"; the other rolls confirm it). The Noritsu's mids are 2 a* too pink against the Frontier, too little to see.
+  Blue shadows on "Nessuno" are mostly in the raw. Median a* and chroma of the whole frame differ because the scenes do.
+- **Detail: nothing taken.** Foliage against foliage the contrast is the real one; the halo is thin and red as on the real scans, the pale wide one is the camera's lens; brush strokes are in the
+  phone's DNG. Real outdoor edges have an 8-10 % rim, ours 1 %: `V4_DIR.diffusion_size_um` 7 -> 14 gives part of it, hardly visible at 100 %, and makes edges harder, which the user disliked. Left.
+
+## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
+Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
+(public domain, 12 Noritsu LS-1100, stock not stated). Camera raws, archive.org: Toskin, Leung (CC BY-SA 4.0), Wilfredor (CC0), 18 NEF, which the app opens. Subjects differ (people on ours, cars and houses on film).
