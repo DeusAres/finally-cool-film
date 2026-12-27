@@ -50,6 +50,15 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
   off by more than ~4. Its lab tint in the shadows was steep and a thin frame falls whole into it (films.js). Checked against Gold's frames on the same charts at -1 / 0 / +1 EV: nothing gets worse on the mean.
 - Open: under sodium light Nessuno turns a face blood red (LastSummer 22-01-58, ISO 6400); real daylight film there is expected orange (unverified).
 
+## Second jury (2026-12-27, 7.18): ten DSLR raws among ten real scans, three fresh judges
+- They still tell them apart: 19, 20 and 19 right of 20; both misses are the same real scan (nearly grainless) taken for ours, none of ours passed for film. All three did better than chance by far: goal 6 is not met.
+- Named by all three, and what the real scans say:
+  - **Grain "laid on top", nearly without colour**: true. In the mids a* and b* were about half of a real Noritsu's; 7.19 (../grain/README.md, "Colour noise").
+  - **Lights and greys pink or lilac on the Noritsu**: not ours to change. On the chart frames the real machine's Gold greys are a* +3.8, ours +3.4 (six Kodaks: +1.4 / +0.9); taking the magenta
+    out of `balance_cmy` (-0.025 / -0.035) raises the greys' error over six Kodaks and three EVs from 6.7 to 9.3. The lilac rocks are partly in the raws.
+  - **Heavy shadows without colour**: open. Median a* / b* at L* 20-32 is +1.9 / +8.3 on ours, -3.3 / +10.2 on the real ones, but the scenes differ (foliage on theirs).
+- Bias of the deck: people and cities on ours, one photographer's cars and gardens on the film side; two judges said so.
+
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
 (public domain, 12 Noritsu LS-1100, stock not stated). Camera raws, archive.org: Toskin, Leung (CC BY-SA 4.0), Wilfredor (CC0), 18 NEF, which the app opens. Subjects differ (people on ours, cars and houses on film).
