@@ -1257,6 +1257,7 @@ function warmKnots(wait = HYPER_REST_MS) {
     const e = [ev - a < 1e-6 ? a - EV_KNOT : a, a + EV_KNOT].find((k) => k >= +min && k <= +max && !photo.autoCache[autoKey(k, s)] && !photo.knots?.[knotKey(k, s)]);
     if (e === undefined) return;
     (photo.knots ??= {})[knotKey(e, s)] = measureScanner(e, s);
+    syncEngine(s);   // the render's own parameters back (Nessuno's measure takes the grain off): the next slider does not pay for it
     warmKnots(0);
   }, wait);
 }
