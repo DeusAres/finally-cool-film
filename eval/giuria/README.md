@@ -109,6 +109,27 @@ The third deck's kind of photos in two decks, two fresh judges each. A: whole ph
   on three (shirt, wet street, hill in the shade), 0-4 % of the pixels over dE 3. Fewer than the 2 in 3 CLAUDE.md asks for a colour, but the user
   wants it if it is closer to film (2026-12-27), and film has no blotch: the operation is out of the engine (7.23). Its limit was a fixed chroma (0.03-0.06, linear), which a dark blue never reaches.
 
+### What gives us away, by taking one thing out at a time (2026-12-27)
+Deck A of the fourth jury (same twenty pictures, 600 x 400), changed in one respect each time, two fresh judges a deck.
+
+| Deck | Right of 20 | AUC | Mean vote, real / ours |
+|---|---|---|---|
+| no colour at all (grey) | 16, 15 | 0.94, 0.83 | 65 / 43 |
+| ours given the near-grey tint, tone by tone, of ten real scans (drawn at random) | 19, 19 | 0.93, 0.99 | 80 / 18, 85 / 16 |
+| ours with 1.5 times the chroma (mids' median 11.5, the real scans' 18.6) | 19, 19 | 0.97, 0.99 | 82 / 17, 83 / 17 |
+| the other way round: the real scans given our near-grey tint and their chroma divided by 1.5, ours untouched | 19 (one judge so far) | 1.00 | 79 / 16 |
+
+- **Colour weighs most, but not the tint of the greys**: with a real scan's own tint along the scale ours are found out as before. No more work on casts for the jury's sake.
+- **Nor the saturation**: ours are duller, but so are the raws (median chroma 5-10 developed flat on four of five; the film and scanner raise it), and livelier they are found out as before.
+- **Real scans wearing our tint and our dull colour still pass for film** (one judge): on this deck the vote seems to follow the picture (subject, light, lens) more than those two. Such a deck cannot say when goal 6 is met;
+  the same scene on both sides, or a choice between versions of one photo, can.
+- **"Fine detail too incised, local contrast too high"** (both, on the grey deck): not found. Local contrast by scale at 600 px, ours (Frontier 3.8-5.3, Noritsu 3.4-4.4) is inside the real rolls' (3.1-6.3).
+- **Noritsu greys too pink, third try, closed.** New evidence for it: on 33 negatives scanned on both machines the real Noritsu's near-greys at L* 60-75 / 75-90 are a* -0.4 / -1.5 against the Frontier's, ours
+  +2.6 / +1.2 (b* agrees). `balance_cmy` 0.035 / 0.05 / 0.1 (same lightness) brings them to +0.9 / 0.0, and on the charts it was not measured (0.02 / 0.035 / 0.085, the same tint but lighter, leaves the scores as they
+  are; those let the operator's keys absorb a balance, so they cannot tell). Three fresh judges on five photos: 7 for the new, 7 for the old, 1 the same (identical pairs told, 3 of 3): better on
+  a pink wall (3-0), worse on a wet street that turned green (0-3). One balance for every scene does not do it.
+- **Same scene on film and in raw**: looked for again, nothing to download beyond gold200's three scenes (the Cinestill pairs of arXiv 2411.15967 are not released).
+
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
 (public domain, 12 Noritsu LS-1100, stock not stated). Camera raws, archive.org: Toskin, Leung (CC BY-SA 4.0), Wilfredor (CC0), 18 NEF, which the app opens. Subjects differ (people on ours, cars and houses on film).
