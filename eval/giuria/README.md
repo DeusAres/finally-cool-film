@@ -106,7 +106,8 @@ The third deck's kind of photos in two decks, two fresh judges each. A: whole ph
   **Empty whites**: clipped in the raw on the two photos checked. Closed.
 - **Found by a judge on the way: a blue blotch on a dark blue shirt, Frontier.** Even in the raw and on Nessuno (b* -24 shoulder, -13 mid back), on the Frontier b* -14 and 0: `cool_neutral_warm` 1.0 (v3's, by eye)
   takes all the blue out of dark, dull tones and stops at the livelier ones. At 0 the shirt is even. Charts, 18 frames: greys 2.93 -> 3.03, colours 3.77 -> 3.75, dark ones 4.97 -> 4.84, skin still. On seven photos it shows
-  on three (shirt, wet street, hill in the shade), 0-4 % of the pixels over dE 3. Fewer than the 2 in 3 CLAUDE.md asks for a colour: the user's call.
+  on three (shirt, wet street, hill in the shade), 0-4 % of the pixels over dE 3. Fewer than the 2 in 3 CLAUDE.md asks for a colour, but the user
+  wants it if it is closer to film (2026-12-27), and film has no blotch: the operation is out of the engine (7.23). Its limit was a fixed chroma (0.03-0.06, linear), which a dark blue never reaches.
 
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's

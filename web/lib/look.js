@@ -123,13 +123,13 @@ export const V4_TOE_SLOPE = [1.0, 1.0];
 // out of pale whites and light tones; v3.18's, the Noritsu too since 6.10: its whites were b* +2..+9 warmer than the real machine's on six Kodaks at -1 / 0 /
 // +1 EV, their dE00 2.6-5.9 -> 1.7-3.7; 1.0 measured a little better but leaves no cream at all; eval/frontier_cp/README.md, "Vivid yellows, whites").
 const LAB_SHARED = { sensor_fwhm_nm: [40, 50, 40], setup_toe_slope: V4_TOE_SLOPE, setup_neutral_ev: 1.5, highlight_neutral: 0.6 };
-// The Frontier keeps two more of v3's ops (v3.18): cool_neutral_warm 1.0 (grey-blue cast of dark / mid low-chroma tones, e.g.
-// rock, warmed; no yellowing of the lights), balance Y 0.02 / M 0.005 (a step of warmth in mids and lights); saturation_warm off (v3.19's sunset tuning
+// The Frontier keeps one more of v3's ops (v3.18): balance Y 0.02 / M 0.005 (a step of warmth in mids and lights). Its warming of dark grey-blues, by eye for rocks,
+// went in 7.23: it took dark blue clothes for grey, in blotches (eval/giuria/README.md); saturation_warm off (v3.19's sunset tuning
 // turned yellow-orange fur pink). green_hue_shift off since 7.17: v3's 20, by eye for woods, turned the dull dark greens towards yellow, so foliage kept one hue from light to
 // shadow (Lab 124-127 deg) where the real Frontier's Gold cools it (126-128 at L* 42-55, 142-149 at 10-20). With it hue_shift's green knot 6.0 -> 3.5 holds the vivid greens. Charts,
 // dark greens' dE00 at 0 EV: six Kodaks 5.80 -> 5.48, three Fujis 6.34 -> 5.68; all colours 3.72 -> 3.72, 4.76 -> 4.72;
 // 11 Frontier scans of another photographer's rolls, L* 10-20 to 42-55: 142 / 132 / 127 / 123 deg, our foliage 119 / 115 / 114 / 115 -> 128 / 121 / 118 / 116 (eval/frontier_cp/README.md, "Dark cyans").
-export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, balance_cmy: [0, 0.005, 0.02], saturation_warm: 0, gradation_a: 11.15, black_point: 0.023, white_point: 0.97, white_top: 1.0, white_top_from: 0.92, shoulder_start: 0.95, shoulder_sharpness: 0,
+export const V4_FRONTIER = { ...LAB_SHARED, balance_cmy: [0, 0.005, 0.02], saturation_warm: 0, gradation_a: 11.15, black_point: 0.023, white_point: 0.97, white_top: 1.0, white_top_from: 0.92, shoulder_start: 0.95, shoulder_sharpness: 0,
   saturation: 0.92, saturation_blue: 0.05, blue_hue_shift: 18, green_hue_shift: 0, sensor_peak_nm: [650, 555, 450], warm_hue_shift: 6,
   hue_lightness: [0.91, 0.93, 0.57, 0.80, 0.95, 0.93], hue_saturation: [0.86, 1.08, 0.94, 1.07, 0.77, 0.76], hue_shift: [2.4, 1.3, 3.5, 4.1, -2.9, 15.3],
   vivid_turn: { hue: 177.5, width: 34, shift: 13 },
@@ -153,7 +153,7 @@ export const V4_FRONTIER = { ...LAB_SHARED, cool_neutral_warm: 1.0, balance_cmy:
 // The sensor peaks are v3's (v3.16: farther R), not refitted.
 export const V4_NORITSU = { ...LAB_SHARED, sensor_peak_nm: [650, 540, 450], gradation_a: 9.26, black_point: 0.025, white_point: 1.0, shoulder_start: 0.95, shoulder_sharpness: 0,
   saturation: 1.0, saturation_blue: 0, blue_hue_shift: 0, green_hue_shift: 0, saturation_warm: 0, warm_hue_shift: 6,
-  cool_neutral_warm: 0, balance_cmy: [0.02, 0.055, 0.095],
+  balance_cmy: [0.02, 0.055, 0.095],
   hue_shift: [2, -4.8, 3.1, 1.8, 1.6, 30.8], hue_lightness: [1.16, 0.99, 0.69, 0.86, 0.91, 0.94], hue_saturation: [0.84, 0.94, 0.96, 0.91, 0.62, 0.87],
   vivid_turn: { hue: 87.4, width: 30, shift: 16 },
   deep_colour: { luma: [0.03, 0.15], saturation: 0.95, lightness: 0.5, blue_shift: 11 } };

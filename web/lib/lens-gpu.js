@@ -84,7 +84,8 @@ const SHARP_UM = 25, SHARP_MAX = 2.2, SHARP_SOFT = 0.8, SHARP_T0 = 0.03, SHARP_T
 //                                                               neutral zone is much wider on the cool side, in the shadows above all
 //                                                               (measured on the check renders: scene C / L up to 0.06-0.12 at hue
 //                                                               250-300, L ~0.2-0.4, comes out grey (sky-lit rock shadows), ~0.015 for
-//                                                               warm / green: the model's grey balance, toe, cool_neutral_warm), so
+//                                                               warm / green: the model's grey balance, toe, a warming of
+//                                                               dark grey-blues gone in 7.23; not measured again since), so
 //                                                               the ramp is VIB_N (warm / green) and, in VIB_COOL_H, VIB_N_COOL (dark
 //                                                               to mid, L < VIB_COOL_L[0]) easing to VIB_N_COOL_LIGHT (L > [1])
 //           x smoothstep(VIB_D0, VIB_D1, L)                     deep shadows (sensor chroma noise) untouched

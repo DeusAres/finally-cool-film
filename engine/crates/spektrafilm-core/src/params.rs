@@ -384,10 +384,6 @@ pub struct FrontierModelParams {
     /// Rotation of the same band towards red, degrees, luminance preserved (see `warm_weight`): the film + scanner chain renders
     /// yellow-oranges ~5 deg yellower than the scene and the Gold target (sunsets turned yellow). 0 = off.
     pub warm_hue_shift: f64,
-    /// Share (0..1) of the cold chroma (opponent hue ~150-260 deg, away from neutral-warm) removed from low-chroma, dark-to-mid
-    /// tones (see `cool_neutral`): warms grey-blue-green casts of shadows / mid-tones without touching saturated blues, skin,
-    /// light skies or the neutral greys. Luminance kept. 0 = off.
-    pub cool_neutral_warm: f64,
     /// Share (0..1) of the chroma removed from pale, light, yellow-orange tones (see `pale_light_neutral`): whites that
     /// come out cream. Luminance kept; mids, saturated yellows, skin untouched. 0 = off.
     pub highlight_neutral: f64,
@@ -441,7 +437,6 @@ impl Default for FrontierModelParams {
             green_hue_shift: 0.0,
             saturation_warm: 0.0,
             warm_hue_shift: 0.0,
-            cool_neutral_warm: 0.0,
             highlight_neutral: 0.0,
             hue_shift: [0.0; 6],
             hue_lightness: [1.0; 6],

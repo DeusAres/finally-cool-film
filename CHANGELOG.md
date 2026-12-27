@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.23**: **Frontier: i blu scuri restano blu, senza chiazze.** (notato da un giurato su una maglietta)
+  - Una regolazione a occhio della vecchia versione scaldava i grigi-blu scuri e scambiava per grigi anche i vestiti blu: blu sulle spalle, grigio sulla schiena. Sulla pellicola la chiazza non c'è, quindi la regolazione è stata tolta.
+  - Anche asfalto bagnato e colline in ombra escono un po' più freddi. Pelle e cieli restano praticamente uguali; Noritsu e Nessuno non cambiano.
 - **v7.22**: **Raw Nikon (NEF): via il velo lilla da rocce, muri e grigi.** (dalla quarta giuria cieca)
   - L'app dà alla pellicola la luce della scena, letta dal bilanciamento del bianco della macchina. Sui NEF usciva quasi sempre più magenta di qualunque luce del giorno, e la pellicola la prendeva per vera. Ora il limite è la luce del giorno.
   - Le foto del telefono (DNG), gli ORF e i JPEG restano identici: lì la lettura era già giusta, e il viola di un tramonto è vero.

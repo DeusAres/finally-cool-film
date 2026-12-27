@@ -24,7 +24,7 @@ Run from a WORK directory (needs sf-eval, scripts/eval/build-sf-eval.sh; python 
     CP_SLIDER=SLIDER python3 -I recon_model.py NAME '{auto params}' [SET/FRAME ...]   # level error on any frame (SCAN=Noritsu)
     # (recon_model.py / sgref.py read ColorCheckerSG_After_Nov2014.txt and slider/ from the current directory: run in WORK)
     python3 -I sim.py ext '{"scanner":{"frontier":{"model":{"gradation_a":0.001,"shoulder_sharpness":0,"black_point":0,
-        "white_point":1,"range_density":2.4,"cool_neutral_warm":0,"highlight_neutral":0}}}}' -1 0 1 2   # linear curve: density per patch
+        "white_point":1,"range_density":2.4,"highlight_neutral":0}}}}' -1 0 1 2   # linear curve: density per patch
     python3 -I fit_tone.py Frontier gradation_a,black_point,white_point '{"shoulder_sharpness":0,"shoulder_start":0.95}'
     python3 -I fit_colour.py NAME '{tone}' '[density,c,m,y]' saturation,saturation_blue,blue_hue_shift,green_hue_shift
     python3 -I colour.py NAME '{model}' EV        # nuisance keys fitted on the greys, then chroma / hue / L by hue family
@@ -343,7 +343,7 @@ Each Fuji fitted on its own charts, then judged on scenes no fit had used. Taken
   the new fit; its mids and hues do not. C200's deep greys stay b* +3.7 / +5.1 over the real.
 - **Against it**: Richard Photo Lab's pairs (Pro 400H - Portra 400, Frontier; V4.md) go from 4.84 / 3.43 to 5.77 / 3.99 (rms greys a* b* / hue families): another lab, and against our Portra 400.
 - **A level the chart cannot see**: a tint common to every level is the operator's keys', so fit_abs.py keeps the old mean of the tints at -1.5 / 0 / +1.5 EV.
-- **Tried and left.** `setup_toe_slope` R 1.3 / 1.6 for the Fujis (greys at +1 EV 2.73 -> 3.52 / 4.08), B 1.3 (worse); the Frontier's `cool_neutral_warm` 0.5 / 0 (under 0.15).
+- **Tried and left.** `setup_toe_slope` R 1.3 / 1.6 for the Fujis (greys at +1 EV 2.73 -> 3.52 / 4.08), B 1.3 (worse); the Frontier's `cool_neutral_warm` 0.5 / 0 (under 0.15; removed in 7.23, ../giuria/README.md).
 
 ## The machines' own errors
 machines.py: every SG patch of the nine films at -1 / 0 / +1 EV on both machines, what is wrong alike on the stocks (the machine) and what is not. Four corrections tried under a
