@@ -160,12 +160,9 @@ function olympusDecompress(u8, off, end, W, H) {
   return { out, errors };
 }
 
-export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
-  const buf = ArrayBuffer.isView(arrayBuffer)
-    ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
-    : arrayBuffer;
+export async function decodeORF(buf, { maxLongSide } = {}) {
   const P = parseTIFF(buf), ifd0 = P.ifd0, u8 = new Uint8Array(buf);
-  const model = P.str(ifd0, 272), make = P.str(ifd0, 271);
+  const model = P.str(ifd0, 272);
   const W = P.one(ifd0, 256), H = P.one(ifd0, 257), comp = P.one(ifd0, 259, 1);
   const offs = P.values(ifd0, 273), cnts = P.values(ifd0, 279);
   if (!W || !H || !offs || offs.length !== 1) throw new Error('ORF: raw strip not found');
@@ -200,14 +197,10 @@ export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
   const { out: raw, errors } = olympusDecompress(u8, offs[0], offs[0] + cnts[0], W, H);
   if (errors > W * H * 1e-4) throw new Error('ORF: dati compressi non validi');
 
-  const { cfa, PW, PH, clip } = linearizeCFA(raw, W, H, colorAt, black, white, wb);
+  const { cfa, PW, PH } = linearizeCFA(raw, W, H, colorAt, black, white, wb);
 
   const col = cameraColour({ cm1: adobe.map((v) => v / 10000) }, neutral);
-  const meta = {
-    make, model, orientation: P.one(ifd0, 274, 1), asShotNeutral: neutral, blackLevel: bl, whiteLevel: white, clipLevel: clip,
-    cfaPattern: cfaPat, rawW: W, rawH: H, crop: [cx, cy, cw, ch], cct: col.cct, whiteXY: col.whiteXY,
-    cameraToRec2020: col.M, gainMaps: 0, decodeErrors: errors,
-  };
+  const meta = { orientation: P.one(ifd0, 274, 1), crop: [cx, cy, cw, ch], whiteXY: col.whiteXY };
   if (exif) Object.assign(meta, shotMeta(P, exif));
   const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide });
   return { ...res, space: 'rec2020', exposure: 0, meta };
