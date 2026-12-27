@@ -72,7 +72,10 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
   - **Grain laid on top, light and dark only**: on a flat test card the balance of its colours was wrong (7.21, ../grain/README.md, `layer_area`).
   - **Shadows without a colour of their own**: partly. On the charts with the operator's keys fitted, patches at L* 3-17: the Kodaks' colours are right but for the Frontier's dark greens (a* -8 for -13) and the Noritsu's
     browns (b* 4 too low); the Fujis' greys and blacks are a* -10 on both real machines, ours 0: that session's own, the tints were fitted on photos instead (../xtra/README.md). With the Frontier's greys a* 2.5 greener (second jury).
-- Digital detail under the grain (rocks, hair, signs): the camera's, seen before; left.
+    The greens were tried a second time (`deep_colour.saturation` 0.68 -> 0.85 / 1 / 1.15, four Kodaks at -1 / 0 EV): dark greens dE00 5.72 -> 5.40 at best, the other dark colours 5.03 -> 5.46, and 1-3 a* at L* 10
+    is not to be seen. Closed.
+  - **Digital detail under the grain** (rocks, hair, signs): not found. The sharpest edges of each photo at 1800 px, 10-90 % width: real 2.05-2.40 px over six groups of scans, ours 1.96 on the Frontier, 2.70 on the
+    Noritsu (five photos each); the light rim 0.02-0.09, ours 0.07 / 0.02. Left.
 
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
