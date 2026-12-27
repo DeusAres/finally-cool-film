@@ -15,12 +15,12 @@ import { tiltRuler, wheelOf } from './ruler.js';
 import { MAT_RATIOS } from './mat.js';
 import { autoDid } from './scanauto.js';
 import { FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
-import { onThumbDoubleTap, FORMAT, WORDS, stepOf } from './sliders.js';
+import { onThumbDoubleTap, WORDS, stepOf } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
 import { TOUCH_SLOP_PX } from './viewport.js';
 import { allDone, dropDone } from './catalog.js';
 import { zipWriter } from './zip.js';
-import { MOTION, MOTION_CSS, enter, leave, swap, morph, pullDown, glow, reflow, reduced } from './motion.js';
+import { MOTION_CSS, enter, leave, swap, pullDown, glow, reflow, reduced } from './motion.js';
 import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
 import { filmPicker, filmWheel, STOCK_IDS, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
 import { SKIN_CSS, TONES, toneChosen, chooseTone, setTone } from './skin.js';
@@ -1085,15 +1085,10 @@ export function initUI2(api) {
       const dir = Math.sign(GROUPS.findIndex((x) => x.id === g) - GROUPS.findIndex((x) => x.id === group));
       if (group === 'transform') parkAll();
       group = g; sel[g] = id; api.openTab('film'); syncCrop(); draw(true, dir);
-    } else if (sel[g] !== id) {
-      const ids = toolsOf(g), dir = Math.sign(ids.indexOf(id) - ids.indexOf(sel[g]));
-      sel[g] = id; if (DESK.matches) draw(false); else swapTool(slot.lastElementChild, g, dir);
-    }
-    if (DESK.matches) {
-      const t = slot.lastElementChild?.querySelector(`.u2tool[data-id="${id}"]`);
-      t?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
-      if (t) glow(t);
-    }
+    } else if (sel[g] !== id) { sel[g] = id; draw(false); }
+    const t = slot.lastElementChild?.querySelector(`.u2tool[data-id="${id}"]`);
+    t?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+    if (t) glow(t);
     haptic();
   }
   const mascot = initMascot($('stage'), {

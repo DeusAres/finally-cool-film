@@ -232,11 +232,11 @@ const frameSlot = (slot, live = () => true) => ({
 const previewSlot = frameSlot(PREVIEW_SLOT);
 // The frame goes to the GPU a strip at a time: the wasm heap (which never
 // shrinks) only ever holds one strip, not the whole frame.
-function uploadFrame(data, w, h, slot = PREVIEW_SLOT) {
-  sf.alloc_frame(slot, w, h);
+function uploadFrame(data, w, h) {
+  sf.alloc_frame(PREVIEW_SLOT, w, h);
   for (let y = 0, n = stripRows(w); y < h; y += n) {
     const rows = Math.min(h, y + n) - y;
-    sf.set_frame_rows(slot, data.subarray(y * w * 4, (y + rows) * w * 4), y);
+    sf.set_frame_rows(PREVIEW_SLOT, data.subarray(y * w * 4, (y + rows) * w * 4), y);
   }
 }
 
@@ -1498,7 +1498,7 @@ async function exportFull(ig = false, deliver = download) {
 
     // a strip of canvas rows from ey0: the frame over it, the dust, then to the encoder (IG: into the whole canvas)
     const emit = (strip, ey0, rows) => {
-      frameIntoStrip(strip, style, fseed, w, h, mx, my, ey0, rows, fo);
+      frameIntoStrip(strip, style, fseed, w, h, mx, ey0, rows, fo);
       dustIntoStrip(strip, w, h, mx, my, ey0, rows, dust, dustD);
       if (ig) igFull.set(strip, ey0 * W * 3);
       else enc.post({ cmd: 'rows', rgb: strip.buffer }, [strip.buffer]);
@@ -1857,7 +1857,7 @@ if (UI2) {
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on), fit: (how) => fitToScreen(how), peek, library: () => lib,
     format: (id, v) => FORMAT[id](v, shownOf()),
-    landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
+    landed, exportFull, exportRoll, exportKey, photoName, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   /** Between a cell and the editor (the Libreria's, the roll's). */

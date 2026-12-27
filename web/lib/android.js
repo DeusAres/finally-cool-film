@@ -84,10 +84,8 @@ export async function save(blob, name) {
   }
   const r = B.saveEnd(t);
   if (!r.startsWith('ok')) throw new Error(r);
-  return { token: t, where: r.slice(3) };
+  return r.slice(3);
 }
-/** Android's share sheet for a file save() wrote. */
-export const share = (token) => B.share(token);
 function base64(u8) {
   let s = '';
   for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));

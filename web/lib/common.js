@@ -233,5 +233,5 @@ export function readPixels(bitmap, longSide = Infinity) {
   const { data, w, h, p3 } = decodeRGBA(bitmap, longSide);
   const rgb = extractLinear(data, w, p3);
   const before = new ImageData(data, w, h, p3 ? { colorSpace: 'display-p3' } : undefined);
-  return { rgb, w, h, p3, before, data };
+  return { rgb, w, h, p3, before };
 }

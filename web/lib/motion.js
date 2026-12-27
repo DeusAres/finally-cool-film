@@ -16,7 +16,6 @@ export const MOTION = {
   out: 'cubic-bezier(.4,.2,.9,.6)',   // leave: off at once (a slow start reads as a tap not taken), faster as it goes
   mix: 'cubic-bezier(.4,0,.6,1)',     // one picture into another of the same thing: even, neither end is seen as a cut
 };
-const STAGGER = { items: 8, step: 20 };   // the first 8 one after the other, 140 ms in all; the rest with the eighth (a choice)
 const NEAR = 0.96;                        // 'scale': the size it comes from / goes to: a hint of depth, not a zoom (a choice)
 const SHORTEST = 0.4;                     // a motion turned back half way has less to go: as much less time, down to this share
 const GLOW_MS = 1200;                     // a light to be found by the eye, not a transition: time to look there (was ui2.js's)
@@ -28,7 +27,7 @@ export const reduced = () => query.matches;
 
 /** For the page's stylesheet: the same numbers for the CSS transitions, and what a leaving element does. */
 export const MOTION_CSS = `
-:root { --m-quick: ${MOTION.quick}ms; --m-standard: ${MOTION.standard}ms; --m-large: ${MOTION.large}ms; --m-in: ${MOTION.in}; --m-out: ${MOTION.out}; }
+:root { --m-quick: ${MOTION.quick}ms; --m-standard: ${MOTION.standard}ms; --m-large: ${MOTION.large}ms; --m-in: ${MOTION.in}; }
 .m-out, .m-out * { pointer-events: none !important; }
 .m-glow { position: absolute; inset: 0; background: rgb(232 163 61 / .16); }
 `;
@@ -102,10 +101,10 @@ export function enter(el, { from = 'fade', dur = MOTION.standard, by, delay = 0,
 export function leave(el, { to = 'fade', dur = MOTION.quick, by, easing = to === 'fade' ? MOTION.in : MOTION.out } = {}) {   // (what only fades is gone early: two texts over each other read as neither)
   return play(el, {}, off(el, to, by), { dur: time(dur), easing, leaving: true });
 }
-/** The shared element: `to` grows out of `from`'s place (an element, or a rectangle kept from one that is gone), cropped to its shape;
- * `radius`: `from`'s corners, px. `back`: the other way, `from` shrinks into `to`'s place and is the caller's to hide, as in leave.
+/** The shared element: `to` grows out of `from`'s place (an element, or a rectangle kept from one that is gone), cropped to its shape.
+ * `back`: the other way, `from` shrinks into `to`'s place and is the caller's to hide, as in leave.
  * The one that moves turns about its centre (the default transform-origin). */
-export function morph(from, to, { radius = 0, dur = MOTION.large, back = false } = {}) {
+export function morph(from, to, { back = false } = {}) {
   const el = back ? from : to, small = back ? to : from;
   if (reduced()) return back ? leave(el) : enter(el);
   const s = small.getBoundingClientRect?.() ?? small, at = take(el), r = el.getBoundingClientRect();   // `el` measured in its own place
@@ -114,9 +113,9 @@ export function morph(from, to, { radius = 0, dur = MOTION.large, back = false }
   // the element's own transform is inside: its centre before it is where `scale` turns about
   const far = (a, len, b, blen, own) => { const c = b + blen / 2, o = c - own; return a + len / 2 - o - k * own; };
   const x = far(s.left, s.width, r.left, r.width, m.e), y = far(s.top, s.height, r.top, r.height, m.f);
-  const cut = (len, blen) => `${Math.max(0, (1 - len / (k * blen)) * 50).toFixed(3)}%`, round = radius / (k * r.width / el.offsetWidth);
-  const place = { translate: `${x}px ${y}px`, scale: String(k), clipPath: `inset(${cut(s.height, r.height)} ${cut(s.width, r.width)} round ${round}px)` };
-  return back ? play(el, {}, place, { dur, easing: MOTION.in, leaving: true, at }) : play(el, place, {}, { dur, easing: MOTION.in, at });
+  const cut = (len, blen) => `${Math.max(0, (1 - len / (k * blen)) * 50).toFixed(3)}%`;
+  const place = { translate: `${x}px ${y}px`, scale: String(k), clipPath: `inset(${cut(s.height, r.height)} ${cut(s.width, r.width)} round 0px)` };
+  return back ? play(el, {}, place, { dur: MOTION.large, easing: MOTION.in, leaving: true, at }) : play(el, place, {}, { dur: MOTION.large, easing: MOTION.in, at });
 }
 /** `newEl` comes in as `oldEl` goes, both already in the page, one over the other. `dir` +1: the choice moved to the right, and the content
  * goes the way it moved (user, 4.25: "si vede che si sposta"), by `by` px; 0: a cross-fade. The promise is oldEl's, as leave's. */
@@ -125,10 +124,6 @@ export function swap(oldEl, newEl, dir = 0, { by = 0.3 * newEl.offsetWidth, dur 
   const way = { dur: time(dur), easing: MOTION.in };   // the same curve: they move as one
   play(newEl, off(newEl, from, by), {}, way);
   return play(oldEl, {}, off(oldEl, to, by), { ...way, leaving: true });
-}
-/** `fn(el, delay)` on each: enter(el, { from, delay }), one after the other. */
-export function stagger(els, fn) {
-  return Promise.all([...els].map((el, i) => fn(el, Math.min(i, STAGGER.items - 1) * STAGGER.step)));
 }
 /** `el` (at rest without a transform of its own) goes with something that was at `a` on screen and is now at `b` (rectangles of one shape):
  * the photo's layers when the zoom, the fit or the crop changes. From where it is seen: `a` is measured before the change, moving or not. */

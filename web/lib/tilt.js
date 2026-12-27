@@ -3,13 +3,12 @@
 // Ritaglia (crop, v4.9): a rectangle of that turned frame, in fractions of it ({x, y, w, h}, FULL = all of it). The crop IS the
 // output frame: the lens (vignette / falloff / CA), grain, dust, Hyper Tone's map, the histogram and the export see only it, as
 // if the photo had been framed so (user). The metering (Auto, AutoSetup) stays on the whole negative, as a lab scans it.
-// It is a sampling transform of the input pass (lens-gpu.js `src`, lens.js extractLens, dodge.js): every tap of the output pixel at
+// It is a sampling transform of the input pass (lens-gpu.js `src`, lens.js extractLens): every tap of the output pixel at
 // `pos` (frame px, pixel centres at integers, full-frame coordinates also for export tiles) reads the source at
 //   src = c + k R(-a) (pos - c),   c = ((W - 1) / 2, (H - 1) / 2),   k = TILT crop scale (<= 1)
 // so the lens (vignette / falloff / CA), grain, dust and the export mat stay on the output frame: only the scene turns.
 // Angle in degrees, > 0 = the photo turns clockwise. 0 = no transform at all (bit-identical to the app without it).
 
-export const TILT_MAX = 45;
 export const FULL = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
 export const isFull = (c) => c.x === 0 && c.y === 0 && c.w === 1 && c.h === 1;
 

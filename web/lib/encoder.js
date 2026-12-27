@@ -56,7 +56,7 @@ export async function openEncoder() {
 let lastDownloadUrl = null;
 export function download(blob, name) {
   if (APP) {   // a WebView ignores <a download>: the app writes it (the gallery for a JPEG, Download/ for a zip)
-    save(blob, name).then(({ where }) => log(`salvato: ${where}`), (e) => { log(`salvataggio fallito: ${e?.message || e}`); alert(`Salvataggio non riuscito: ${e?.message || e}`); });
+    save(blob, name).then((where) => log(`salvato: ${where}`), (e) => { log(`salvataggio fallito: ${e?.message || e}`); alert(`Salvataggio non riuscito: ${e?.message || e}`); });
     return;
   }
   if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
