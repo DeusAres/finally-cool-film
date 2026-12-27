@@ -160,7 +160,7 @@ function olympusDecompress(u8, off, end, W, H) {
   return { out, errors };
 }
 
-export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
+export async function decodeORF(arrayBuffer, { maxLongSide, inParts } = {}) {
   const buf = ArrayBuffer.isView(arrayBuffer)
     ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
     : arrayBuffer;
@@ -209,6 +209,6 @@ export async function decodeORF(arrayBuffer, { maxLongSide } = {}) {
     cameraToRec2020: col.M, gainMaps: 0, decodeErrors: errors,
   };
   if (exif) Object.assign(meta, shotMeta(P, exif));
-  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide });
+  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide, inParts });
   return { ...res, space: 'rec2020', exposure: 0, meta };
 }

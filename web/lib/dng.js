@@ -429,16 +429,20 @@ function gainEvaluator(maps, imgW, imgH, ox, oy, step, outW) {
   });
   const gR = new Float32Array(outW), gG = new Float32Array(outW), gB = new Float32Array(outW);
   const planesOut = [gR, gG, gB];
-  const mulRow = (dst, row, segs) => {
+  const mulRow = (dst, row, segs, xa, xb) => {
     for (let k = 0; k < segs.length; k++) {
-      const sg = segs[k], a = row[sg.i0], d = row[sg.i1] - a, xe = sg.xe;
-      let gv = a + d * sg.w0;
+      const sg = segs[k];
+      if (sg.xe <= xa || sg.xs >= xb) continue;
+      const a = row[sg.i0], d = row[sg.i1] - a, xe = Math.min(sg.xe, xb);
+      let gv = a + d * sg.w0, x = sg.xs;
       const dg = d * sg.dw;
-      for (let x = sg.xs; x < xe; x++) { dst[x] *= gv; gv += dg; }
+      for (; x < xa; x++) gv += dg;   // added up from the run's start, not a product: a part of a row has the whole row's bits
+      for (; x < xe; x++) { dst[x] *= gv; gv += dg; }
     }
   };
-  return function evalRow(y) {
-    gR.fill(1); gG.fill(1); gB.fill(1);
+  /** The gains [R, G, B] of row y, valid for the columns xa ... xb - 1. */
+  return function evalRow(y, xa = 0, xb = outW) {
+    gR.fill(1, xa, xb); gG.fill(1, xa, xb); gB.fill(1, xa, xb);
     const cy = oy + step * (y + 0.5);
     const iy = Math.floor(cy);
     for (let k = 0; k < prepped.length; k++) {
@@ -457,7 +461,7 @@ function gainEvaluator(maps, imgW, imgH, ox, oy, step, outW) {
         }
       }
       for (let pl = g.plane; pl < Math.min(g.plane + g.planes, 3); pl++)
-        mulRow(planesOut[pl], pp.rows[Math.min(pl - g.plane, mps - 1)], pp.segs);
+        mulRow(planesOut[pl], pp.rows[Math.min(pl - g.plane, mps - 1)], pp.segs, xa, xb);
     }
     return planesOut;
   };
@@ -465,7 +469,6 @@ function gainEvaluator(maps, imgW, imgH, ox, oy, step, outW) {
 
 // ---------------------------------------------------------------- resample
 
-// Area (box) downscale of interleaved RGB float image.
 // Area (box) resampling weights along one axis: per destination sample, the source samples it covers and their share.
 function areaAxis(sn, dn) {
   const scale = sn / dn, idx = [], wts = [], start = new Int32Array(dn + 1);
@@ -481,23 +484,22 @@ function areaAxis(sn, dn) {
   return { idx: Int32Array.from(idx), wts: Float32Array.from(wts), start };
 }
 
-// Horizontal pass of one RGB row (sw px) into `to` (dw px).
-function resizeRow(ax, src, so, dw, to, oo) {
+// Horizontal pass of one RGB row `src` into `to` (dw px).
+function resizeRow(ax, src, dw, to) {
   const xIdx = ax.idx, xW = ax.wts, xSt = ax.start;
   for (let x = 0; x < dw; x++) {
     let r = 0, g = 0, b = 0;
     for (let k = xSt[x], ke = xSt[x + 1]; k < ke; k++) {
-      const i = so + xIdx[k] * 3, w = xW[k];
+      const i = xIdx[k] * 3, w = xW[k];
       r += src[i] * w; g += src[i + 1] * w; b += src[i + 2] * w;
     }
-    to[oo + x * 3] = r; to[oo + x * 3 + 1] = g; to[oo + x * 3 + 2] = b;
+    to[x * 3] = r; to[x * 3 + 1] = g; to[x * 3 + 2] = b;
   }
 }
 
 /**
  * Streaming area resize sw×sh -> dw×dh: `push(row, y)` takes source rows in order (RGB float, sw px) and adds them into the
- * output; only the output and one resized row are held (a 20 MP raw export no longer holds its full
- * float image plus a full-height intermediate, ~0.7 GB). Same weights as areaResize, so the result is identical.
+ * output; only the output and one resized row are held, never the full float image.
  */
 function areaResizer(sw, sh, dw, dh) {
   const ax = areaAxis(sw, dw), ay = areaAxis(sh, dh), rowLen = dw * 3;
@@ -510,29 +512,13 @@ function areaResizer(sw, sh, dw, dh) {
     push(row, y) {
       const f = feeds[y];
       if (!f.length) return;
-      resizeRow(ax, row, 0, dw, tmp, 0);
+      resizeRow(ax, row, dw, tmp);
       for (let j = 0; j < f.length; j += 2) {
         const oo = f[j] * rowLen, w = f[j + 1];
         for (let i = 0; i < rowLen; i++) out[oo + i] += tmp[i] * w;
       }
     },
   };
-}
-
-function areaResize(src, sw, sh, dw, dh) {
-  const ax = areaAxis(sw, dw), ay = areaAxis(sh, dh);
-  const tmp = new Float32Array(dw * sh * 3);
-  for (let y = 0; y < sh; y++) resizeRow(ax, src, y * sw * 3, dw, tmp, y * dw * 3);
-  const out = new Float32Array(dw * dh * 3);
-  const rowLen = dw * 3;
-  for (let y = 0; y < dh; y++) {
-    const oo = y * rowLen;
-    for (let k = ay.start[y], ke = ay.start[y + 1]; k < ke; k++) {
-      const so = ay.idx[k] * rowLen, w = ay.wts[k];
-      for (let i = 0; i < rowLen; i++) out[oo + i] += tmp[so + i] * w;
-    }
-  }
-  return out;
 }
 
 // Highlight recovery on camera RGB in CFA units (channel c hits sensor white at sat[c] = wb[c]/wbMax*CFA_WHITE).
@@ -773,7 +759,7 @@ export const shotMeta = (P, ex) => ({
   focalLength: P.one(ex, 37386, undefined), dateTimeOriginal: P.str(ex, 36867) || undefined,
 });
 
-export async function decodeDNG(arrayBuffer, { maxLongSide } = {}) {
+export async function decodeDNG(arrayBuffer, { maxLongSide, inParts } = {}) {
   const buf = ArrayBuffer.isView(arrayBuffer)
     ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
     : arrayBuffer;
@@ -891,7 +877,7 @@ export async function decodeDNG(arrayBuffer, { maxLongSide } = {}) {
   const maps = parseGainMaps(P.bytes(raw, 51022) || P.bytes(ifd0, 51022));
   meta.gainMaps = maps.length;
   const noiseProfile = P.values(raw, 51041) || P.values(ifd0, 51041);
-  const out = developCFA({ cfa, PW, PH, aW, aH, cx, cy, cw, ch, colorAt, wb, M: col.M, maps, maxLongSide, noiseProfile });
+  const out = developCFA({ cfa, PW, PH, aW, aH, cx, cy, cw, ch, colorAt, wb, M: col.M, maps, maxLongSide, noiseProfile, inParts });
   return { ...out, space: 'rec2020', exposure: baseline, meta };
 }
 
@@ -899,9 +885,10 @@ export async function decodeDNG(arrayBuffer, { maxLongSide } = {}) {
  * Shared back end of the raw decoders: `cfa` is the padded (PAD) Bayer image of the active area (aW x aH, CFA_WHITE),
  * linearized and white balanced as decodeDNG's `put` does (per channel wb[c] / max(wb)); `M` maps white-balanced camera RGB (clip = 1) to linear
  * Rec.2020; `maps` are GainMaps (or []); `noiseProfile` the DNG NoiseProfile (or null). Pads, demosaics (or bins) the
- * crop (cx, cy, cw, ch) and resizes to `maxLongSide`. Returns { w, h, rgb, noise } (noise: noiseFloor).
+ * crop (cx, cy, cw, ch) and resizes to `maxLongSide`. Returns { w, h, rgb, noise } (noise: noiseFloor). `inParts`: a frame that is
+ * not resized comes as { rgb: null, rect } instead (rectReader), its full float image never made (12 MP: 146 MB, the CFA is 24).
  */
-export function developCFA({ cfa, PW, PH, aW, aH, cx, cy, cw, ch, colorAt, wb, M: Mcam, maps, maxLongSide, noiseProfile = null }) {
+export function developCFA({ cfa, PW, PH, aW, aH, cx, cy, cw, ch, colorAt, wb, M: Mcam, maps, maxLongSide, noiseProfile = null, inParts = false }) {
   const wbMax = Math.max(...wb);
   // reflect-101 padding (preserves CFA phase)
   for (let y = PAD; y < PH - PAD; y++) {
@@ -918,70 +905,69 @@ export function developCFA({ cfa, PW, PH, aW, aH, cx, cy, cw, ch, colorAt, wb, M
   const sat = wb.map(w => w / wbMax * CFA_WHITE); // per-channel sensor-white in CFA units
   satStats(cfa, PW, PAD, cx, cy, cw, ch, colorAt, sat);
   const M = Mcam.map(v => v * s);
-  const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = M;
 
   const halfW = cw >> 1, halfH = ch >> 1;
   const target = maxLongSide && maxLongSide < Math.max(cw, ch) ? maxLongSide : 0;
-  const useBin = target && target <= Math.max(halfW, halfH);
-  let outW, outH, rgb;
-
-  if (useBin) {
-    // 2x2 superpixel binning over the crop
-    outW = halfW; outH = halfH;
-    rgb = new Float32Array(outW * outH * 3);
-    const gain = gainEvaluator(maps, aW, aH, cx, cy, 2, outW);
-    // within a 2x2 block at even offsets: positions of R, B, and the two G
-    const pos = [[0, 0], [0, 1], [1, 0], [1, 1]].map(([dy, dx]) => ({ c: colorAt(cy + dy, cx + dx), o: dy * PW + dx }));
-    const oR = pos.find(q => q.c === 0).o, oB = pos.find(q => q.c === 2).o;
-    const gs = pos.filter(q => q.c === 1).map(q => q.o);
-    const oG1 = gs[0], oG2 = gs[1];
-    for (let y = 0; y < outH; y++) {
-      const [gR, gG, gB] = gain(y);
-      let i = (cy + 2 * y + PAD) * PW + cx + PAD, o = y * outW * 3;
-      for (let x = 0; x < outW; x++, i += 2, o += 3) {
-        let r = cfa[i + oR] * gR[x], g = (cfa[i + oG1] + cfa[i + oG2]) * 0.5 * gG[x], b = cfa[i + oB] * gB[x];
-        if (r > sat.lo0 || g > sat.lo1 || b > sat.lo2) {
-          liftPixel(sat, r, g, b, satQ(sat, 2 * x, 2 * y) ? sat.q : null);
-          r = sat.v[0]; g = sat.v[1]; b = sat.v[2];
-        }
-        const R = m0 * r + m1 * g + m2 * b, G = m3 * r + m4 * g + m5 * b, B = m6 * r + m7 * g + m8 * b;
-        rgb[o] = R; rgb[o + 1] = G; rgb[o + 2] = B;
-      }
-    }
-  } else {
-    // Malvar-He-Cutler demosaic over the crop, fused with gain map + colour matrix. When the result is resized, the rows are
-    // demosaiced into one row buffer and streamed into the resize (the full-resolution float image never exists).
-    outW = cw; outH = ch;
-    const k = target && Math.max(outW, outH) > target ? target / Math.max(outW, outH) : 0;
-    const dw = k ? Math.max(1, Math.round(outW * k)) : 0, dh = k ? Math.max(1, Math.round(outH * k)) : 0;
-    const resizer = k ? areaResizer(outW, outH, dw, dh) : null;
-    rgb = new Float32Array(k ? outW * 3 : outW * outH * 3);
-    const gain = gainEvaluator(maps, aW, aH, cx, cy, 1, outW);
-    const a = cfa, w = PW;
-    for (let y = 0; y < outH; y++) {
-      const [gR, gG, gB] = gain(y);
-      const Y = cy + y;
-      sat.y = y;
-      const rowBase = (Y + PAD) * PW + PAD;
-      for (let ph = 0; ph < 2; ph++) {
-        const X0 = cx + ph;
-        const c = colorAt(Y, X0);
-        // green sites: swap=1 when R is vertical; R/B sites: swap=1 at blue
-        const swap = c === 1 ? (colorAt(Y, X0 + 1) === 0 ? 0 : 1) : (c === 2 ? 1 : 0);
-        (c === 1 ? mhcGreen : mhcRB)(a, w, rgb, rowBase + X0, resizer ? 0 : y * outW * 3, ph, outW, swap, gR, gG, gB, M, sat);
-      }
-      resizer?.push(rgb, y);
-    }
-    if (resizer) { rgb = resizer.out; outW = dw; outH = dh; }
+  // 2x2 superpixel binning when the target is at most half the size, else the Malvar-He-Cutler demosaic
+  const useBin = target && target <= Math.max(halfW, halfH), srcW = useBin ? halfW : cw, srcH = useBin ? halfH : ch;
+  const phase = [0, 1, 2, 3].map((k) => colorAt(cy + (k >> 1), cx + (k & 1)));
+  const row = (useBin ? binner : demosaicer)({ cfa, PW, at: (cy + PAD) * PW + cx + PAD, phase, gain: gainEvaluator(maps, aW, aH, cx, cy, useBin ? 2 : 1, srcW), M, sat });
+  const size = (w, h) => ({ w, h, noise: noiseFloor(noiseProfile, wb, Mcam, cw * ch / (w * h)) });
+  if (target && Math.max(srcW, srcH) > target) {
+    // resized: a row at a time, the image before the resize never exists (12 MP preview: 36 MB, and as much for a second pass)
+    const k = target / Math.max(srcW, srcH), dw = Math.max(1, Math.round(srcW * k)), dh = Math.max(1, Math.round(srcH * k));
+    const resizer = areaResizer(srcW, srcH, dw, dh), line = new Float32Array(srcW * 3);
+    for (let y = 0; y < srcH; y++) { row(y, 0, srcW, line, 0); resizer.push(line, y); }
+    return { ...size(dw, dh), rgb: resizer.out };
   }
+  if (inParts) return { ...size(srcW, srcH), rgb: null, rect: rectReader(row) };
+  const rgb = new Float32Array(srcW * srcH * 3);
+  for (let y = 0; y < srcH; y++) row(y, 0, srcW, rgb, y * srcW * 3);
+  return { ...size(srcW, srcH), rgb };
+}
 
-  if (target && Math.max(outW, outH) > target) {
-    const k = target / Math.max(outW, outH);
-    const dw = Math.max(1, Math.round(outW * k)), dh = Math.max(1, Math.round(outH * k));
-    rgb = areaResize(rgb, outW, outH, dw, dh);
-    outW = dw; outH = dh;
-  }
-  return { w: outW, h: outH, rgb, noise: noiseFloor(noiseProfile, wb, Mcam, cw * ch / (outW * outH)) };
+// The two readers of the crop, a row or a part of one: row(y, xa, xb, to, o) writes the pixels xa ... xb - 1 of row y (RGB) into
+// `to` from index `o`, the same bits whatever the part. `at`: the crop's first photosite in the CFA; `phase`: the colours of its
+// first 2x2 block. Functions of their own, not closures of the decoders: a reader outlives the decode (rectReader) and would keep the file's bytes.
+
+// 2x2 superpixels: R, B and the mean of the two G of each block.
+function binner({ cfa, PW, at, phase, gain, M: [m0, m1, m2, m3, m4, m5, m6, m7, m8], sat }) {
+  const off = [0, 1, PW, PW + 1], oR = off[phase.indexOf(0)], oB = off[phase.indexOf(2)], oG1 = off[phase.indexOf(1)], oG2 = off[phase.lastIndexOf(1)];
+  return (y, xa, xb, to, o) => {
+    const [gR, gG, gB] = gain(y, xa, xb);
+    for (let x = xa, i = at + 2 * (y * PW + xa); x < xb; x++, i += 2, o += 3) {
+      let r = cfa[i + oR] * gR[x], g = (cfa[i + oG1] + cfa[i + oG2]) * 0.5 * gG[x], b = cfa[i + oB] * gB[x];
+      if (r > sat.lo0 || g > sat.lo1 || b > sat.lo2) {
+        liftPixel(sat, r, g, b, satQ(sat, 2 * x, 2 * y) ? sat.q : null);
+        r = sat.v[0]; g = sat.v[1]; b = sat.v[2];
+      }
+      to[o] = m0 * r + m1 * g + m2 * b; to[o + 1] = m3 * r + m4 * g + m5 * b; to[o + 2] = m6 * r + m7 * g + m8 * b;
+    }
+  };
+}
+
+// Malvar-He-Cutler demosaic, fused with gain map and colour matrix.
+function demosaicer({ cfa, PW, at, phase, gain, M, sat }) {
+  return (y, xa, xb, to, o) => {
+    const [gR, gG, gB] = gain(y, xa, xb), line = 2 * (y & 1);
+    sat.y = y;
+    for (let x = xa; x < xa + 2; x++) {
+      const c = phase[line + (x & 1)];
+      // green sites: swap=1 when R is vertical; R/B sites: swap=1 at blue
+      const swap = c === 1 ? (phase[line + (x & 1 ^ 1)] === 0 ? 0 : 1) : (c === 2 ? 1 : 0);
+      (c === 1 ? mhcGreen : mhcRB)(cfa, PW, to, at + y * PW + x, o - 3 * xa, x, xb, swap, gR, gG, gB, M, sat);
+    }
+  };
+}
+
+/** rect(x, y, w, h): that part of the crop, RGB float, read from the CFA when asked for; in one buffer, good until the next call. */
+function rectReader(row) {
+  let buf = new Float32Array(0);
+  return (x, y, w, h) => {
+    if (buf.length < w * h * 3) buf = new Float32Array(w * h * 3);
+    for (let k = 0; k < h; k++) row(y + k, x, x + w, buf, k * w * 3);
+    return buf;
+  };
 }
 
 // The sensor's noise floor in the decoded image (lens-gpu.js colour-noise reduction, hypertone.js map): from the DNG's

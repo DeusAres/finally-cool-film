@@ -322,7 +322,7 @@ function unpack(P, raw, u8, model, mn) {
   return { data: out, rawW: W, bits: bps, errors };
 }
 
-export async function decodeNEF(arrayBuffer, { maxLongSide } = {}) {
+export async function decodeNEF(arrayBuffer, { maxLongSide, inParts } = {}) {
   const buf = ArrayBuffer.isView(arrayBuffer)
     ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
     : arrayBuffer;
@@ -378,6 +378,6 @@ export async function decodeNEF(arrayBuffer, { maxLongSide } = {}) {
     cameraToRec2020: col.M, gainMaps: 0, decodeErrors: errors, bits,
   };
   if (exif) Object.assign(meta, shotMeta(P, exif));
-  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide });
+  const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide, inParts });
   return { ...res, space: 'rec2020', exposure: 0, meta };
 }
