@@ -6,7 +6,7 @@
 // every bilinear tap is interpolated in linear light, as in the CPU path.
 // Output: linear Rec.2020 (p3) or linear sRGB floats, interleaved RGB, for the region.
 import { LENS_CONST, lensGeometry } from './lens.js';
-import { P3_TO_REC2020, LUMA, RGB_TO_XYZ, inv3, displayGainWGSL, DISPLAY_GAIN_LUT } from './color.js';
+import { P3_TO_REC2020, LUMA, RGB_TO_XYZ, inv3, mul, displayGainWGSL, DISPLAY_GAIN_LUT } from './color.js';
 import { hyperWGSL } from './hypertone.js';
 import { FRAME_UM, PREVIEW_KPX, NOISE_FLOOR_SIGMAS, wf, wv3 } from './util.js';
 import { LEAK_FLOATS, LEAK_STRUCT, LEAK_WGSL } from './leak.js';
@@ -119,8 +119,7 @@ const VIB_MARGIN = 0.9;   // the film transfer varies from photo to photo (expos
 const VIB_SCENE_CEIL = VIB_CEIL.map((c, i) => +(c * VIB_FILM[i] * VIB_MARGIN).toFixed(5));
 // Oklab (Ottosson): XYZ (D65) -> LMS, then cube root and LMS' -> Lab. Engine input RGB -> LMS from color.js's primaries.
 const XYZ_TO_LMS = [[0.8189330101, 0.3618667424, -0.1288597137], [0.0329845436, 0.9293118715, 0.0361456387], [0.0482003018, 0.2643662691, 0.6338517070]];
-const mul3 = (A, B) => A.map((r) => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
-const TO_LMS = { rec2020: mul3(XYZ_TO_LMS, RGB_TO_XYZ.rec2020), srgb: mul3(XYZ_TO_LMS, RGB_TO_XYZ.srgb) };
+const TO_LMS = { rec2020: mul(XYZ_TO_LMS, RGB_TO_XYZ.rec2020), srgb: mul(XYZ_TO_LMS, RGB_TO_XYZ.srgb) };
 const FROM_LMS = { rec2020: inv3(TO_LMS.rec2020), srgb: inv3(TO_LMS.srgb) };
 const rows3 = (m, v) => `vec3<f32>(dot(${wv3(m[0])}, ${v}), dot(${wv3(m[1])}, ${v}), dot(${wv3(m[2])}, ${v}))`;
 const VIB_WGSL = /* wgsl */`

@@ -25,7 +25,7 @@ Una foto entra come luce della scena, viene registrata da una pellicola, poi sca
 | **Pellicola** | 17 negative: sensibilità spettrale, curve, coloranti, maschera, diffusione e aloni, carattere | `web/lib/films.js`, `web/data/profiles/`, motore |
 | **Grana** | cristalli e nuvolette di ogni pellicola, nel negativo | `eval/grain/README.md`, motore `grain_hash` |
 | **Scanner** | Frontier SP-3000, Noritsu HS-1800 (ottica, AutoSetup, gradazione, colore, tasti del laboratorio) o Nessuno (inversione neutra) | `web/lib/look.js`, `invert.js`, motore `frontier.rs` |
-| **Uscita** | sRGB / Display P3, polvere e graffi, bordo e cornici, IG, JPEG (jpegli) con EXIF | `web/lib/output.js`, `dust.js`, `encoder.js` |
+| **Uscita** | sRGB, polvere e graffi, bordo e cornici, IG, JPEG (jpegli) con EXIF | `web/lib/output.js`, `dust.js`, `encoder.js` |
 
 - Preview ed export usano lo stesso codice: l'export è a tasselli, e grana, polvere e obiettivo dipendono dalla posizione sul fotogramma
   da 36 mm, non dai pixel.

@@ -48,11 +48,11 @@
   body.dropping #stage { outline: 2px dashed var(--accent); outline-offset: -8px; }
   #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   #view { display: none; flex: none; transform-origin: center center; will-change: transform; }
-  /* Dust layer: same size and transform as #view; an abs-pos flex child is centred like it. */
   /* Mat (Bordo, Trasforma): behind the view, the image with its frame and mat (symmetric margins: same centre). */
   #matLayer { position: absolute; display: none; transform-origin: center center; will-change: transform; pointer-events: none; }
   /* Film frame (Cornice): the same, sized to the image with its frame (symmetric margins: same centre). */
   #frameLayer { position: absolute; display: none; transform-origin: center center; will-change: transform; pointer-events: none; }
+  /* Dust layer: same size and transform as #view; an abs-pos flex child is centred like it. */
   #dustLayer { position: absolute; display: none; transform-origin: center center; will-change: transform; pointer-events: none; }
   /* The loupe's full-resolution tiles (lib/loupe.js): over the view, under the frame and the dust. */
   #loupeLayer { position: absolute; transform-origin: center center; will-change: transform; pointer-events: none; overflow: hidden; }
@@ -66,7 +66,6 @@
   #empty .fine { font-size: 13px; }
   .overlay { position: absolute; z-index: 2; }
   #tools { bottom: 10px; right: 12px; display: flex; gap: 6px; }
-  #tools[hidden] { display: none; }
   .chip { background: #000b; color: var(--fg); border: 1px solid #fff3; border-radius: 999px; padding: 7px 12px;
          font: 600 13px system-ui; cursor: pointer; }
   .chip[aria-checked=true] { background: var(--accent); color: #1a1208; border-color: var(--accent); }

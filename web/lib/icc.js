@@ -1,36 +1,20 @@
-// Display P3 / sRGB ICC profiles (v2, the most widely read version), built in code, and
-// their JPEG APP2 segment. When the photo is Display P3 (every iPhone photo) the
-// engine renders straight into P3, which keeps the saturated reds / oranges /
-// yellows sRGB would have to squeeze; the JPEG must then say it is P3. An sRGB
-// export says so too, rather than leaving the viewer to assume it.
+// The sRGB ICC profile (v2, the most widely read version), built in code, and its
+// JPEG APP2 segment: the export says it is sRGB rather than leaving the viewer to assume it.
 //
 // Contents: D50 PCS; media white D50 with a `chad` tag holding the D65→D50
 // Bradford matrix; the primaries (color.js) Bradford-adapted to D50, as ICC
-// requires; the sRGB transfer curve (shared by sRGB and P3) as a 1024-entry
+// requires; the sRGB transfer curve as a 1024-entry
 // `curv`, shared by the three channels.
 
-import { srgbToLinear, RGB_TO_XYZ, inv3 } from './color.js';
+import { srgbToLinear, RGB_TO_XYZ, mul } from './color.js';
+import { adaptBradford, D65, D50 } from './dng.js';
 
-const PROFILES = { srgb: 'sRGB', p3: 'Display P3' };
-const D65 = [0.95047, 1.0, 1.08883], D50 = [0.96422, 1.0, 0.82521];
-const BRADFORD = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
+let cache = null;
 
-const mul = (A, B) => A.map((r) => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
-const mulv = (A, v) => A.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
-
-/** D65 → D50 Bradford adaptation matrix. */
-function chad() {
-  const s = mulv(BRADFORD, D65), d = mulv(BRADFORD, D50);
-  const scale = [[d[0] / s[0], 0, 0], [0, d[1] / s[1], 0], [0, 0, d[2] / s[2]]];
-  return mul(inv3(BRADFORD), mul(scale, BRADFORD));
-}
-
-const cache = {};
-
-/** The ICC profile bytes of `space` ('srgb' | 'p3'). */
-function profile(space) {
-  if (cache[space]) return cache[space];
-  const C = chad(), M = mul(C, RGB_TO_XYZ[space]);      // colorants, D50-adapted
+/** The ICC profile's bytes. */
+function profile() {
+  if (cache) return cache;
+  const A = adaptBradford(D65, D50), C = [A.slice(0, 3), A.slice(3, 6), A.slice(6, 9)], M = mul(C, RGB_TO_XYZ.srgb);      // colorants, D50-adapted
   const col = (j) => [M[0][j], M[1][j], M[2][j]];
 
   const enc = (s) => Array.from(s, (ch) => ch.charCodeAt(0));
@@ -57,7 +41,7 @@ function profile(space) {
 
   const trc = pad4(curv());
   const tags = [
-    ['desc', pad4(desc(PROFILES[space]))],
+    ['desc', pad4(desc('sRGB'))],
     ['cprt', pad4(text('No copyright, use freely'))],
     ['wtpt', xyz(D50)],
     ['chad', sf32(C)],
@@ -81,12 +65,12 @@ function profile(space) {
     ...s15(D50[0]), ...s15(D50[1]), ...s15(D50[2]), 0, 0, 0, 0,
   ];
   while (header.length < 128) header.push(0);
-  return (cache[space] = new Uint8Array([...header, ...table, ...data]));
+  return (cache = new Uint8Array([...header, ...table, ...data]));
 }
 
-/** The profile of `space` ('srgb' | 'p3') as a JPEG APP2 ICC_PROFILE segment (FFE2 + length + payload). */
-export function iccSegment(space) {
-  const prof = profile(space);
+/** The profile as a JPEG APP2 ICC_PROFILE segment (FFE2 + length + payload). */
+export function iccSegment() {
+  const prof = profile();
   const len = 2 + 14 + prof.length;
   const seg = new Uint8Array(2 + len);
   seg.set([0xff, 0xe2, len >> 8, len & 255], 0);

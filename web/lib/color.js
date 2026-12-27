@@ -27,7 +27,8 @@ const PRIMARIES = {
   rec2020: [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]],
 };
 
-const mul = (A, B) => A.map((r) => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
+/** The product of two matrices (rows of columns). */
+export const mul = (A, B) => A.map((r) => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
 export function inv3(m) {
   const [a, b, c] = m[0], [d, e, f] = m[1], [g, h, i] = m[2];
   const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;

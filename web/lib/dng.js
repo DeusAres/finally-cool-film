@@ -265,7 +265,7 @@ const XYZ_TO_REC2020 = [1.7166512, -0.3556708, -0.2533663, -0.6666844, 1.6164812
 const REC2020_LUMA = inv3(XYZ_TO_REC2020).slice(3, 6);   // Y row of Rec.2020 -> XYZ: the luminance weights (noiseFloor)
 const BRADFORD = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296];
 export const D65 = [0.95047, 1, 1.08883];
-const D50 = [0.96422, 1, 0.82521];
+export const D50 = [0.96422, 1, 0.82521];
 
 // EXIF LightSource -> CCT (as in the DNG SDK)
 const ILLUM_TEMP = { 1: 5500, 2: 4150, 3: 2850, 4: 5500, 9: 5500, 10: 6500, 11: 7500, 12: 6430, 13: 5000,
