@@ -17,7 +17,21 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
   the raw decoder's, not the film's: `liftPixel` (dng.js) made every pixel with two clipped channels white. Fixed in 7.25 (WHITE_SHARE, WHITE_RATIO: the third channel, still measured, says when it cannot be white).
   Shown again alone to a fresh judge: "maybe", for grain "too fine and even, the same in the sky and in the lights" (Gold 200, Noritsu; one judge).
   All ten again on 7.25, a fresh judge: **5 film, 5 maybe, 0 digital**: these ten pass. The cloud is "film", grain "continuous".
-- **Grain "too fine and even": measured, no fault, not touched.** Seven colour stocks on the charts (`eval/grain/fit.py`, 7.25): fine / coarse ours over real 0.99 on both machines, strength -15 to +15 % by stock, by tone 0.85-1.03 with the lights at 0.89;
+- **Six judges, six questions, three sets of ten (user, 2026-12-27: "piu' giurati con prompt diversi ... set diversi")**: the 20 pictures above and ten more phone raws, mixed; each set seen by two judges.
+  | set | question | film / maybe / digital |
+  |---|---|---|
+  | A | the usual one | 3 / 5 / 2 |
+  | A | "be suspicious, hunt for the proof" | 2 / 6 / 2, the same two |
+  | B | probability of film, 0-100 | mean 39, from 22 to 78 |
+  | B | film or digital, no "maybe" | 3 / - / 7, none "sure" (6 "fairly", 1 "at random") |
+  | C | first glance, as on a phone | 4 / 5 / 1 |
+  | C | photo editor of a film-only magazine | 3 / 6 / 1, another one |
+
+  Suspicion changes little, taking "maybe" away changes a lot: most of our "maybe" lean to digital. Only two pictures fall with both their judges, both new and both dark: woman with cat by a window (Portra 160, Frontier), concert (Gold 200,
+  Noritsu). Named most: blacks smooth and without grain; fine detail too crisp on fur, leaves, stone. The concert's open shadows are the phone's night mode, already in the raw.
+- **Grain missing in the deepest blacks: true, too small to see.** On the charts, three stocks, ours / real by L* 1.5-4, 4-7, 7-11, 11-16: Frontier 0.30 / 0.82 / 0.74 / 0.83, Noritsu 0.39 / 0.70 / 0.95 / 1.10. (fit.py starts at L* 8 and does not see it.) More base fog
+  (`density_min` 0.03 -> 0.06 ... 0.25) hardly moves it (Frontier 0.30 -> 0.33 ... 0.41). The whole missing amount added to two dark photos cannot be told at normal size, barely at 100 %: left.
+- **Grain "too fine and even": measured, no fault from L* 8 up, not touched.** Seven colour stocks on the charts (`eval/grain/fit.py`, 7.25): fine / coarse ours over real 0.99 on both machines, strength -15 to +15 % by stock, by tone 0.85-1.03 with the lights at 0.89;
   it falls towards the lights as the real one does (Gold on the Noritsu, L* 35-50 to over 80: 3.4 -> 1.1, real 3.2 -> 1.3). In flat areas of whole photos at 1600 px the coarse share is 0.09 against 0.10 on the Frontier, 0.09 against 0.15 on the
   Noritsu: there the real photos may still hold structure of the scene and JPEG, which the charts do not.
 - **r16's bright faces: known, not ours to fix by the margin.** The raw puts them 2.5 stops over the frame's mean (2 % brightest). `highlight_margin` back to -0.08 takes its mean L* from 58 to 50 and p90 from 92 to 89, but touches only
