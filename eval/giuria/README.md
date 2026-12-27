@@ -77,6 +77,17 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
   - **Digital detail under the grain** (rocks, hair, signs): not found. The sharpest edges of each photo at 1800 px, 10-90 % width: real 2.05-2.40 px over six groups of scans, ours 1.96 on the Frontier, 2.70 on the
     Noritsu (five photos each); the light rim 0.02-0.09, ours 0.07 / 0.02. Left.
 
+## Fourth jury, split (2026-12-27, 7.21): which half gives us away
+The third deck's kind of photos in two decks, two fresh judges each. A: whole photos at 600 x 400 (no grain to be seen). B: grey crops at 100 % (grain and detail only).
+- **A, colour and light: 19 and 19 right of 20** (AUC 0.99 / 1.00), the one miss again A. Hourani's real street. **B, grain and detail: 16 and 5 of 20** (AUC 0.74 / 0.21): the judges contradict each other,
+  the second took ours for film more than the film. Two judges only, but the work is in the colour, not in the grain.
+- Named by both on A: one tint from the shadows to the lights; greens of one family; skin and greys lifeless, rocks lilac.
+  - **Lilac greys on camera raws**: the camera's white, not the film. 19 of 27 raws at hand have an as-shot white more magenta than daylight, up to 0.024 in y; `sceneLight` gave it to the film as the scene's
+    light. Held at the daylight locus (7.22): near-greys L* 45-65 a* +5.5 -> +3.1, +2.8 -> +0.9, +4.9 -> +2.3 on three D700 frames on the Frontier; +1.5 -> +0.3, +4.3 -> +3.0 on two on the Noritsu. Real scans: -2.6..+1.8.
+    Less magenta in the Noritsu's `balance_cmy` (0.055 -> 0.035) was tried again on photos and dropped: the charts had refused it already (second jury, above).
+  - **Greens of one family**: true, cause open. Hue spread of the foliage inside a photo (Lab, 15-85 %): real 27-39 deg, ours 11-19. In the lights (L* 55-85) our own raws developed flat have 25 and we print 12;
+    in the mids and shadows the raws have no more than we do. Chart greens keep their spread, so it is not the look's hue operations on clean patches.
+
 ## Material for the next decks (outside the repo; to be fetched again if the scratch is gone)
 Scans, archive.org: M. P. Argall's rolls (CC BY 4.0, scanner in the EXIF: 12 Frontier SP500 / SP-3000, 18 Noritsu; Gold, Ultramax, X-Tra, Superia; often plain compacts: dark corners, soft lenses), A. Hourani's
 (public domain, 12 Noritsu LS-1100, stock not stated). Camera raws, archive.org: Toskin, Leung (CC BY-SA 4.0), Wilfredor (CC0), 18 NEF, which the app opens. Subjects differ (people on ours, cars and houses on film).

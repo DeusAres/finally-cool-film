@@ -115,8 +115,12 @@ export function planckRgb(T, space) {   // Kim et al. 2002 cubic fit of the Plan
 // chroma 5.2 -> 8.9 and dark mids 12.4 -> 17.3 C* against 10.2 / 20.0 of real Frontier Gold 200 scans (eval/V4.md 5.3).
 // The camera's AWB estimate is the measurement of the light we have; a JPEG carries none (its input keeps the identity).
 const FILM_REF_XYZ = [0.9567908993343901, 1, 0.92136745658606822];   // D55 (engine spectral.rs D55_ILLUMINANT_XYZ_F64)
+// Never more magenta than daylight (7.22, the CIE daylight locus below): sun and sky are not, household tungsten (2700-3000 K) sits within 0.002 of
+// it, but the camera's estimate often is: 19 of 27 raws at hand, 15 of the 18 NEFs, by up to 0.024 in y, and the film took it for the scene's light
+// (lilac rocks). The green side stays: under leaves the light is green.
+const daylightY = (x) => -3 * x * x + 2.87 * x - 0.275;
 export function sceneLight(xy) {
-  const [x, y] = xy, A = adaptBradford(FILM_REF_XYZ, [x / y, 1, (1 - x - y) / y]);
+  const x = xy[0], y = Math.max(xy[1], daylightY(x)), A = adaptBradford(FILM_REF_XYZ, [x / y, 1, (1 - x - y) / y]);
   return mul(mul(XYZ_TO_RGB.rec2020, [A.slice(0, 3), A.slice(3, 6), A.slice(6, 9)]), RGB_TO_XYZ.rec2020);
 }
 /** The light Temperatura at `v` stands for, K (what its slider shows): the photo's own (`xy`, a raw's as-shot white; none, a JPEG: LIGHT_REF)
