@@ -4,6 +4,10 @@
 scovare i difetti che tradiscono la nostra app". Three fresh judges (film photographer, minilab operator, image examiner) see one deck each, without
 knowing of an app, how many are real or what the others said; they may only look, whole and enlarged.
 
+## The test in force (user, 2026-12-27)
+"Il giurato non dev'essere più in grado di dire che sia digitale con certezza": one fresh `giurato`, only our photos (nobody tells it), "film, maybe or digital?", one line each. "Film" and "maybe" pass. The decks below,
+ours among real scans, are the older test: most likely told by the picture as much as by the rendering (not proved).
+
 ## From a vote to a fix (user, 2026-12-27: the jury must help find where the error is, with someone in between who understands both)
 1. `giurato` (.claude/agents), first sitting: the vote, then for each fault where, which tone, which direction, what film would do. It can only read pictures.
 2. `interprete`: gets the reports and the key; is the fault ours, which stage makes it, was it closed already, which test proves it. It edits nothing.
