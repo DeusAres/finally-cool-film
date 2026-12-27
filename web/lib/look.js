@@ -176,7 +176,7 @@ export const SCANNER_OPTICS_UM = { frontier: 6.7, noritsu: 0, none: 0 };
 /** What the stocks' grain shares (engine GrainParams); each stock's own crystals and dye clouds: films.js `grain`. How it runs along
  * the tones, fitted on real scans (eval/grain/README.md): in colour a few fast crystals carry the shadows and the mids (a fifth of the
  * density, saturating early); silver has one population whose noise grows with the density (variance ~ D, Siedentopf). layer_coupling:
- * the lab's software takes most of the colour noise out, down to a* 0.5 and b* 0.7 of the L* grain on a real Noritsu. 0.62 since 7.19: on
+ * the lab's software takes most of the colour noise out, down to a* 0.5 and b* 0.7 of the L* grain on a real Noritsu. 0.7 since 7.19: on
  * ten photos 0.82 left a* and b* 0.3 in the mids, a grey grain that three blind judges saw as laid on top (eval/grain/README.md, "Colour noise"). */
-export const GRAIN = { fast_count_frac: 0.0068, fast_od_share: 0.22, fast_k: 4.3, layer_coupling: 0.62 };
+export const GRAIN = { fast_count_frac: 0.0068, fast_od_share: 0.22, fast_k: 4.3, layer_coupling: 0.7 };
 export const GRAIN_BW = { fast_od_share: 0, uniformity: [0, 0, 0] };

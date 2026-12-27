@@ -3,7 +3,7 @@
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
 - **v7.19**: **La grana ha il suo colore, come sulle scansioni vere.** (dalla seconda giuria cieca: "grana appoggiata sopra, quasi senza colore")
-  - Nella pellicola ogni strato ha i suoi grani, quindi la grana mescola puntini di tinta diversa. La nostra era quasi grigia: aveva circa metà del colore misurato sulle scansioni Noritsu vere.
+  - Nella pellicola ogni strato ha i suoi grani, quindi la grana mescola puntini di tinta diversa. La nostra era quasi grigia: aveva fra metà e due terzi del colore misurato sulle scansioni Noritsu vere.
   - La forza della grana non cambia. A foto intera si nota poco, ingrandendo sì. Il bianco e nero resta uguale.
 - **v7.18**: **Le foto poco esposte non virano più al magenta.** (trovato provando l'app con raw di reflex, per la giuria cieca)
   - Raw di reflex e mirrorless: con ISO alti e diaframma chiuso (per esempio f/7.1 nell'ombra di un bosco) la pellicola riceveva fino a 2 stop in meno del giusto e i colori si rompevano, soprattutto su Nessuno.

@@ -33,15 +33,16 @@ bands' sum, size = fine / coarse (4 = white noise: grain finer than the scan's p
 - Colour noise: on the Noritsu a* 0.5 and b* 0.7 of L*; on this Frontier 1.6 and 2.4 (independent layers). The app keeps the
   Noritsu's on both (`layer_coupling`): the user found coloured grain dirty three times, and Frontier scans of other labs
   (samples/kg200) show 0.6-0.7.
-  - 7.19, 0.82 -> 0.62. Flat patches of whole photos at 1800 px (shadows / mids / lights; ratios to L*, another method than the charts' above):
+  - 7.19, 0.82 -> 0.70. Flat patches of whole photos at 1800 px (shadows / mids / lights; ratios to L*, another method than the charts' above):
     | | a* | b* |
     |---|---|---|
     | real Noritsu, 23 CP frames | 0.37 / 0.40 / 0.61 | 0.42 / 0.58 / 0.95 |
     | real Noritsu, 12 of A. Hourani | 0.41 / 0.48 / 0.49 | 0.49 / 0.60 / 0.67 |
     | ours, 5 raws, 0.82 | 0.30 / 0.31 / 0.43 | 0.34 / 0.28 / 0.55 |
-    | ours, 5 raws, 0.62 | 0.37 / 0.53 / 0.71 | 0.43 / 0.50 / 0.91 |
+    | ours, 5 raws, 0.70 | 0.34 / 0.47 / 0.58 | 0.40 / 0.43 / 0.77 |
     | real Frontier, 20 kg200 | 0.32 / 0.30 / 0.25 | 0.35 / 0.33 / 0.28 |
-    | ours, 5 raws, 0.62 | 0.27 / 0.36 / 0.51 | 0.32 / 0.42 / 0.65 |
+    | ours, 5 raws, 0.70 | 0.22 / 0.30 / 0.44 | 0.29 / 0.40 / 0.56 |
 
-    The L* grain does not move. The CP and Argall Frontiers show far more (1.0-2.2): not followed, coloured grain that strong is what the user called dirty.
+    0.62 fits these photos about as well, but on the check's wedge (`--area grain`) it gave the Noritsu a* 0.73 for the charts' 0.5.
+    The L* grain hardly moves. The CP and Argall Frontiers show far more (1.0-2.2): not followed, coloured grain that strong is what the user called dirty.
 - Edges at 20 cycles / mm: 0.2-0.4 on the Frontier, 0.4-0.5 on the Noritsu; ours was 0.92 until 6.5 ("bordi troppo netti").

@@ -53,7 +53,7 @@ picture rather than making its edges. Of the camera, not ours: deep focus, HDR, 
 ## Second jury (2026-12-27, 7.18): ten DSLR raws among ten real scans, three fresh judges
 - They still tell them apart: 19, 20 and 19 right of 20; both misses are the same real scan (nearly grainless) taken for ours, none of ours passed for film. All three did better than chance by far: goal 6 is not met.
 - Named by all three, and what the real scans say:
-  - **Grain "laid on top", nearly without colour**: true. In the mids a* and b* were about half of a real Noritsu's; 7.19 (../grain/README.md, "Colour noise").
+  - **Grain "laid on top", nearly without colour**: true. In the mids a* was about two thirds and b* half of a real Noritsu's; 7.19 (../grain/README.md, "Colour noise").
   - **Lights and greys pink or lilac on the Noritsu**: not ours to change. On the chart frames the real machine's Gold greys are a* +3.8, ours +3.4 (six Kodaks: +1.4 / +0.9); taking the magenta
     out of `balance_cmy` (-0.025 / -0.035) raises the greys' error over six Kodaks and three EVs from 6.7 to 9.3. The lilac rocks are partly in the raws.
   - **Heavy shadows without colour**: open. Median a* / b* at L* 20-32 is +1.9 / +8.3 on ours, -3.3 / +10.2 on the real ones, but the scenes differ (foliage on theirs).
