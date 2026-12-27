@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.27**: **Le foto del telefono partono da una macchina a pellicola: formato 3:2 e obiettivo.** (dalla giuria cieca)
+  - Il telefono scatta in 4:3, con gli angoli già schiariti dal suo software. Il 35 mm è 3:2, e gli angoli li ha più scuri. Ora queste foto si aprono ritagliate al centro in 3:2, con Vignettatura 45 e Aberrazione 60 già accese.
+  - Il ritaglio non è definitivo: Ritaglia > Originale riporta tutta la foto. Vignettatura e Aberrazione si abbassano fino a 0 dai loro comandi; Azzera torna a come la foto si è aperta.
+  - Foto delle fotocamere, foto già tagliate (il ritaglio) e foto che avevi già modificato restano come sono. Il telefono si riconosce dai dati di scatto: una foto passata da una chat, che li perde, si apre intera.
+  - Girando una foto, il nome del formato di ritaglio gira con lei (restava 2:3 su una foto orizzontale).
 - **v7.26**: **Raw più leggeri per il telefono, Esposizione più pronta.** L'aspetto delle foto non cambia.
   - Esportare un raw da 12 MP usa circa metà della memoria (picco 292 -> 151 MB, misurato qui e non su iPhone): i colori si ricostruiscono a strisce, l'immagine intera non esiste più. Meno anche per l'anteprima (253 -> 208 MB) e per i raw nel rullino (14 -> 7 MB l'uno).
   - Il primo tocco su Esposizione non fa più lo scatto: le due misure dello scanner che lo causavano si fanno prima, a foto ferma.

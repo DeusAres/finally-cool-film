@@ -192,16 +192,32 @@ async function readTiff(file, rawHead = 8 << 20) {
   return null;
 }
 
+const CAMERA_MAKERS = /canon|nikon|olympus|om digital|panasonic|fuji|ricoh|pentax|leica|kodak|casio|sony|sigma|hasselblad/i;   // (Sony's phones go with its cameras)
+const PHONE_CROP = 2.5;   // 35 mm equivalent over real focal length: an iPhone's three cameras 3.5-6.3, Micro 4/3 2, APS-C 1.5
+/** Whether a photo comes from a phone: not a camera maker's, and a small sensor by its two focal lengths. No EXIF (a screenshot, a messenger's copy): no. */
+export function isPhone(file) {
+  if (!phones.has(file)) phones.set(file, readPhone(file).catch(() => false));
+  return phones.get(file);
+}
+const phones = new WeakMap();   // File -> its answer: a roll's photo is asked at every film
+async function readPhone(file) {
+  const { ifd0, exif } = tiffTags(await readTiff(file)), make = ifd0.find((x) => x.tag === 0x010F);
+  const f = tagValue(exif, 0x920A), f35 = tagValue(exif, 0xA405);
+  return !!make && !CAMERA_MAKERS.test(new TextDecoder('latin1').decode(make.data)) && f > 0 && f35 / f >= PHONE_CROP;
+}
+
+/** A number of the entries `list`, 0 when it is not there. */
+function tagValue(list, tag) {
+  const e = list.find((x) => x.tag === tag);
+  if (!e || !e.count) return 0;
+  const dv = new DataView(e.data.buffer, e.data.byteOffset);   // little-endian by now (readIfd)
+  return e.type === 5 ? dv.getUint32(0, true) / dv.getUint32(4, true) : e.type === 3 ? dv.getUint16(0, true) : e.type === 4 ? dv.getUint32(0, true) : 0;
+}
+
 /** How a JPEG or HEIC was shot, { iso, t, n } (raw.js keeps a raw's), or null when its EXIF does not say all three. */
 export async function readShot(file) {
   const { exif } = tiffTags(await readTiff(file).catch(() => null));
-  const val = (tag) => {
-    const e = exif.find((x) => x.tag === tag);
-    if (!e || !e.count) return 0;
-    const dv = new DataView(e.data.buffer, e.data.byteOffset);   // little-endian by now (readIfd)
-    return e.type === 5 ? dv.getUint32(0, true) / dv.getUint32(4, true) : e.type === 3 ? dv.getUint16(0, true) : e.type === 4 ? dv.getUint32(0, true) : 0;
-  };
-  const s = { iso: val(0x8827), t: val(0x829a), n: val(0x829d) };
+  const s = { iso: tagValue(exif, 0x8827), t: tagValue(exif, 0x829a), n: tagValue(exif, 0x829d) };
   return Object.values(s).every((v) => v > 0 && Number.isFinite(v)) ? s : null;
 }
 

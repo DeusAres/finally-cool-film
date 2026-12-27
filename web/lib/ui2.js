@@ -360,7 +360,7 @@ export function initUI2(api) {
   // the phone's strip: every slider and Trasforma's five, in the order a photo is worked on; the scanner itself is the picker's
   const TR_NAMES = { grid: 'Griglia', tilt: 'Raddrizza', crop: 'Ritaglia', border: 'Bordo', frame: 'Cornice' }, TR_ICON = { grid: 'grid', tilt: 'level', crop: 'crop', border: 'photo', frame: 'frame' };
   const trValue = { grid: () => $('gridOut').textContent, tilt: () => $('tiltOut').textContent, crop: () => $('cropOut').textContent, border: () => matName(), frame: () => FRAME_SHORT[FRAME_STYLES[+$('frame').value]] };
-  const trModified = { grid: () => $('gridOut').textContent !== 'Terzi', tilt: () => +$('tilt').value !== 0, crop: () => $('cropOut').textContent !== 'Libero', border: () => modified('borderPct') || $('matRatio').value !== '0', frame: () => +$('frame').value > 0 };
+  const trModified = { grid: () => $('gridOut').textContent !== 'Terzi', tilt: () => +$('tilt').value !== 0, crop: () => api.cropMoved(), border: () => modified('borderPct') || $('matRatio').value !== '0', frame: () => +$('frame').value > 0 };
   const inHand = () => [...toolsOf('base'), ...Object.keys(TR_NAMES), ...toolsOf('scanner').filter((id) => id !== 'scan'), ...toolsOf('effects')];
   const groupOf = (t) => (t in TR_NAMES ? 'transform' : GROUPS.find((g) => g.tools.includes(t)).id);
   const isMod = (t) => (t in TR_NAMES ? trModified[t]() : modified(t));

@@ -12,7 +12,8 @@ import { FORMAT, onThumbDoubleTap } from './lib/sliders.js';
 import { JPEG_QUALITY_DEFAULT, jpegDistance, PROGRESSIVE_PIXEL_LIMIT, startEncoder, openEncoder, download } from './lib/encoder.js';
 import { DISPLAY_GAIN_LUT } from './lib/color.js';
 import { log, logText, prevLogText, setBusy, takeCrashMarker } from './lib/debuglog.js';
-import { readShot, withMetadata } from './lib/exif.js';
+import { isPhone, readShot, withMetadata } from './lib/exif.js';
+import { LENS_IDS, cropBase, cropMoved, lensBase, withBase } from './lib/phonelens.js';
 import { isRaw, loadRaw, uploadRaw, previewThumb, withRotation } from './lib/raw.js';
 import { invertAnchors, invertUniform, invertCPU } from './lib/invert.js';
 import { iccSegment } from './lib/icc.js';
@@ -882,10 +883,10 @@ const controls = $('controls');
 const setPanel = initPanel(controls, $('grip'));
 
 // Bottom tab bar: one section of sliders at a time; tapping while collapsed expands the sheet.
-/** A slider's default, what Azzera gives it (UI 2): the photo's Auto exposure, the film's grain / halation, else 0. */
+/** A slider's default, what Azzera gives it (UI 2): the photo's Auto exposure, the film's grain / halation, a phone photo's lens (phonelens.js), else 0. */
 /** The exposure the shown one counts from: the photo's Auto; until it is measured, where the slider was left by the photo before (so it reads 0, not a number of nobody's). */
 const evBase = () => photo?.autoEv ?? (photo ? +$('ev').value : 0);
-function sliderBase(id) { return id === 'ev' ? evBase() : id in V4_FILM ? V4_FILM[id] : 0; }
+function sliderBase(id) { return id === 'ev' ? evBase() : id in V4_FILM ? V4_FILM[id] : LENS_IDS.includes(id) ? lensBase(id, photo?.phone) : 0; }
 // Magenta ↔ Verde / Giallo ↔ Blu are the scanner's colour keys (the inversion's, or the Frontier's cmy): in the Scanner tab
 // (index.html). Esposizione (and its Auto) is the camera's: how much light the film gets, at the top of Pellicola. Measured on a
 // dim indoor DNG (IDG_20261024_153100_228): at the phone's exposure Gold's green layer sits in its toe on orange light and Nessuno
@@ -956,6 +957,7 @@ async function loadPhoto(file, fresh = true) {
     if (!engineReady) { status(bootError, 'reload', BOOT_SAY); loadingPhoto = false; return; }   // boot failed: show its error again
   }
   status('Decodifica…');
+  const phone = await isPhone(file);
   await smallDecode?.catch(() => {});   // a thumbnail being read (smallOf)
   if (my !== loadSeq) return;
   // Nothing exportable until this photo has loaded and been auto-measured; stays disabled on error.
@@ -982,9 +984,9 @@ async function loadPhoto(file, fresh = true) {
       const preview = { data: view, w: raw.w, h: raw.h, p3: true, raw };
       preview.before = new ImageData(preview.data, preview.w, preview.h, { colorSpace: 'display-p3' });
       log(`raw ${raw.fullW}x${raw.fullH}, preview ${raw.w}x${raw.h}, orientation ${raw.orientation}, baseline ${raw.baseline} EV, ${Math.round(performance.now() - t)} ms (${ahead ? 'decoded ahead' : raw.decodedIn})`);
-      rotPending = 0; resetTransform();
-      photo = { file, size: null, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0 };
-      bindPreview(preview);
+      rotPending = 0;
+      photo = { file, size: null, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0, phone };
+      bindPreview(preview); startFrame(prev);
     } else {
       const bitmap = await decodeFull(file);
       // A render or export in flight still uses the current photo, engine and GPU frame.
@@ -997,9 +999,9 @@ async function loadPhoto(file, fresh = true) {
         preview.before = new ImageData(preview.data, preview.w, preview.h, preview.p3 ? { colorSpace: 'display-p3' } : undefined);
       } finally { bitmap.close(); }
       log(`decoded ${size.w}x${size.h}, preview ${preview.w}x${preview.h}, p3=${preview.p3}`);
-      rotPending = 0; resetTransform();
-      photo = { file, size, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0 };
-      bindPreview(preview);
+      rotPending = 0;
+      photo = { file, size, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0, phone };
+      bindPreview(preview); startFrame(prev);
     }
     if (gpu) log(`loaded${gpuMemory()}`);
     if (enginePanicked) dropEngine();   // (syncEngine builds another for a photo of another stock or colour space)
@@ -1160,8 +1162,13 @@ for (const [id, d] of [['tiltLess', -1], ['tiltMore', 1]]) $(id).onclick = () =>
    // the grid: cropUI.guide, all the time Trasforma is open
 $('tilt').addEventListener('input', () => { sliderInput('tilt'); if (photo) render(); });   // a dial drag: the reduced preview too
 $('tiltLabel').addEventListener('dblclick', () => tiltDial.set(0));
-/** Back to no tilt and the whole frame without a render (new photo: its own first render follows). */
-function resetTransform() { $('tilt').value = 0; tiltDial.sync(); cropUI.reset(); }
+/** Back to no tilt and the crop the photo starts from (phonelens.js) without a render (new photo: its own first render follows). */
+function resetTransform() { $('tilt').value = 0; tiltDial.sync(); cropUI.restore(photo ? cropBase(photo.phone, photo.preview.w, photo.preview.h) : cropBase()); }
+/** The controls as `photo`, just opened after `prev`, starts: upright, its crop, and its lens where the sliders still held the last one's. */
+function startFrame(prev) {
+  for (const id of LENS_IDS) if (+$(id).value === lensBase(id, prev?.phone)) $(id).value = lensBase(id, photo.phone);
+  resetTransform();
+}
 
 
 /** Auto for the exposure; `fresh`: a photo just opened with no settings of its own, the scanner's Auto too. */
@@ -1645,7 +1652,9 @@ const addFiles = (files) => { if (lib && DESK.matches) lib.add(files); else if (
 
 // ---------- a roll's photos (lib/rollview.js), one on screen at a time ----------
 // A photo of the roll: { file, state, hist, at, autoEv, meterEv, off, autoKeys, scanKeys }. `state`: an edit state (UI2_SNAPSHOT) in which v.ev null is
-// "this photo's Auto" (and `off` EV over it) and the operator's keys null "the ones the scanner's Auto finds", until the photo is opened.
+// "this photo's Auto" (and `off` EV over it) and the operator's keys null "the ones the scanner's Auto finds", the lens' sliders and the crop null "the photo's own" (phonelens.js), until the photo is opened.
+/** `st` with the lens and the crop of the photo on screen where it says "its own" (null). */
+const ownBase = (st) => withBase(st, photo.phone, photo.preview.w, photo.preview.h);
 const clampEv = (v) => String(Math.max(+$('ev').min, Math.min(+$('ev').max, Math.round(v * 10) / 10)));
 /** Open the roll's photo `it` with its settings and its undo; false when another was asked for meanwhile, or it does not open. */
 async function openItem(it) {
@@ -1656,7 +1665,7 @@ async function openItem(it) {
     if (!mine()) return false;
     const measure = state.v[AUTO_KEYS[0]] === null, v = { ...state.v, ev: state.v.ev ?? clampEv(photo.autoEv + (it.off || 0)) };
     if (measure) for (const id of AUTO_KEYS) v[id] = '0';
-    await ui2Restore({ ...state, v });
+    await ui2Restore(ownBase({ ...state, v }));
     if (it.scanKeys) photo.scanKeys = it.scanKeys;
     if (mine() && measure) await scanKeys();
     return mine();
@@ -1672,7 +1681,7 @@ async function openItem(it) {
 function pastOf(past, now) {
   const found = (st) => ({ ...st, v: Object.fromEntries(Object.entries(st.v).map(([id, x]) => [id, x ?? now.v[id]])) });
   const lost = (st) => AUTO_KEYS.some((id) => st.v[id] === null) && (st.scanner !== now.scanner || st.film !== now.film);
-  return past.slice(past.findLastIndex(lost) + 1).map(found);
+  return past.slice(past.findLastIndex(lost) + 1).map((st) => found(ownBase(st)));
 }
 /** What the photo on screen has now, to be opened again with (openItem). */
 const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto() });
@@ -1704,12 +1713,13 @@ async function smallOf(file) {
 const idle = () => engineReady && !(rendering || exporting || loadingPhoto || engineBusy || rotBusy || renderHold || landing || restoring || dirty || loupeBusy || sliding());
 /** The roll's photo `it` developed small with its settings (ImageData), its Auto measured on the way; null when something else wants the engine. */
 async function developThumb(it) {
-  const { file, state } = it, stock = filmOf(state.film).id, small = await smallOf(file);
+  const { file } = it, stock = filmOf(it.state.film).id, small = await smallOf(file), phone = await isPhone(file);
   if (!await fetchProfile(stock) || !idle()) return null;
   rendering = true;   // held as by a render: what the user asks for meanwhile follows (dirty)
   try {
-    const q = state.rot, t = q && turnRGBA(small.data, small.w, small.h, q);
+    const q = it.state.rot, t = q && turnRGBA(small.data, small.w, small.h, q);
     const preview = t ? { data: t.data, w: t.w, h: t.h, p3: small.p3, ...(small.raw ? { raw: withRotation(small.raw, q) } : {}) } : small;
+    const state = withBase(it.state, phone, preview.w, preview.h);
     const p = { file, preview, auto: NO_AUTO, autoCache: {}, inv: null, meterEv: it.meterEv, grainSeed: fileSeed(file), rot: q };
     const s = { u: uiOf((id) => (id === 'tilt' ? state.tilt : state.v[id])), crop: state.crop, film: stock, scanner: state.scanner, photo: p, auto: NO_AUTO, inv: null };
     if (it.autoEv === undefined) { const a = autoSetup(null, s); it.autoEv = a.ev; it.meterEv = p.meterEv = a.meterEv; }
@@ -1798,7 +1808,7 @@ $('resetAll').addEventListener('click', () => {
   for (const id of Object.keys(FORMAT)) if (id !== 'frame') $(id).value = 0;
   // the Cornice's buttons and what is remembered of it follow its event (ui2.js); it was off here and back at the next start
   if (+$('frame').value) { $('frame').value = 0; $('frame').dispatchEvent(new Event('input')); }
-  if (photo) $('ev').value = photo.autoEv;   // the exposure is the phone's, grain and halation the film's
+  if (photo) for (const id of ['ev', ...LENS_IDS]) $(id).value = sliderBase(id);   // the exposure and the lens are the photo's, grain and halation the film's
   for (const [id, v] of Object.entries(V4_FILM)) $(id).value = v;
   syncOutputs();
   resetTransform();
@@ -1863,11 +1873,11 @@ function quietDefaults() {
   for (const id of UI2_IDS()) if (!MAT_IDS.includes(id)) $(id).value = sliderBase(id);
   syncOutputs(); resetTransform();
 }
-/** The state a photo opens in after that, its exposure (and the scanner's Auto) still to measure (null: developThumb). */
+/** The state a photo opens in after that, its exposure (and the scanner's Auto) still to measure, its lens and its crop to be told from the file (null: developThumb). */
 function freshState() {
   const { dust: _, ...st } = UI2_SNAPSHOT(), auto = scanAutoOn();
-  return { ...st, tilt: '0', rot: 0, crop: { x: 0, y: 0, w: 1, h: 1 },
-    v: Object.fromEntries(Object.entries(st.v).map(([id, v]) => [id, MAT_IDS.includes(id) ? v : id === 'ev' || (auto && AUTO_KEYS.includes(id)) ? null : String(sliderBase(id))])) };
+  return { ...st, tilt: '0', rot: 0, crop: null,
+    v: Object.fromEntries(Object.entries(st.v).map(([id, v]) => [id, MAT_IDS.includes(id) ? v : id === 'ev' || LENS_IDS.includes(id) || (auto && AUTO_KEYS.includes(id)) ? null : String(sliderBase(id))])) };
 }
 if (UI2) {
   ui2 = initUI2({
@@ -1875,7 +1885,7 @@ if (UI2) {
     snapshot: UI2_SNAPSHOT, restore: ui2Restore,
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
-    cropGrid: (on) => cropUI.guide(on), fit: (how) => fitToScreen(how), peek, library: () => lib,
+    cropGrid: (on) => cropUI.guide(on), cropMoved: () => !!photo && cropMoved(cropUI.state(), photo.phone, photo.preview.w, photo.preview.h), fit: (how) => fitToScreen(how), peek, library: () => lib,
     format: (id, v) => FORMAT[id](v, shownOf()),
     landed, exportFull, exportRoll, exportKey, photoName, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
@@ -1902,7 +1912,7 @@ if (UI2) {
     ...between,
   });
   roll = initRoll({
-    ui: ui2, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, clampEv, log, ...between,
+    ui: ui2, baseOf: sliderBase, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, clampEv, log, ...between,
     live: () => (loadingPhoto ? null : photo),
   });
   resume = initResume($('helloResume'), {

@@ -67,6 +67,29 @@ const val = (id) => document.getElementById(id).value;
     const r = await p.evaluate(() => [document.getElementById('matLayer').getBoundingClientRect().bottom, document.querySelector('#u2').getBoundingClientRect().top].map(Math.round)); ok('a 9:16 sheet is seen whole above the panel', r[0] <= r[1] + 1, r.join());
     await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=scan]'); await p.click('.u2pkauto .u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
   };
+  /** `photo` cut to 4:3 with a phone's EXIF (its Make and two focal lengths: lib/exif.js isPhone). */
+  const phoneFile = async (p) => {
+    const cut = Buffer.from(await p.evaluate(async (b64) => {
+      const b = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob()), h = 480, w = 640, c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+      c.getContext('2d').drawImage(b, 0, 0, b.height * w / h, b.height, 0, 0, w, h); return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+    }, buffer.toString('base64')), 'base64');
+    const t = Buffer.alloc(82), tag = (at, id, type, n, v) => { t.writeUInt16LE(id, at); t.writeUInt16LE(type, at + 2); t.writeUInt32LE(n, at + 4); t.writeUInt32LE(v, at + 8); };
+    t.write('II*\0', 0, 'latin1'); t.writeUInt32LE(8, 4); t.writeUInt16LE(2, 8); tag(10, 0x010F, 2, 6, 68); tag(22, 0x8769, 4, 1, 38);
+    t.writeUInt16LE(2, 38); tag(40, 0x920A, 5, 1, 74); tag(52, 0xA405, 3, 1, 24); t.write('Apple\0', 68, 'latin1'); t.writeUInt32LE(676, 74); t.writeUInt32LE(100, 78);   // 6.76 mm, as 24
+    const head = Buffer.from([0xFF, 0xE1, 0, t.length + 8, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+    return { name: 'tel.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([cut.subarray(0, 2), head, t, cut.subarray(2)]) };
+  };
+  const phoneLens = async () => {   // a phone's photo starts in 3:2 with a lens (lib/phonelens.js), wherever it is opened from; the others whole and without; a change of the first's goes to the roll's others
+    const has = (p) => p.evaluate(() => { const v = document.getElementById('view'), r = v.width / v.height; return `${document.getElementById('ca').value},${document.getElementById('vignette').value},${Math.abs(r - 1.5) < 0.02 ? '3:2' : r.toFixed(2)},${document.getElementById('cropOut').textContent}`; });
+    const LENS = '0.6,0.45,3:2,3:2';
+    const d = await open(DESK), tel = await phoneFile(d.p); await d.p.setInputFiles('#pick', [file('a.jpg'), tel]); await d.p.waitForTimeout(800);
+    await d.p.click('#lbstrip [title="tel.jpg"]'); await d.quiet(); let s = await has(d.p); ok('Libreria: a phone photo in 3:2 with its lens', s === LENS, s);
+    await d.p.click('#lbstrip [title="a.jpg"]'); await d.p.waitForTimeout(500); await d.quiet(); s = await has(d.p); ok('Libreria: the next one without', /^0,0,.*,Libero$/.test(s), s); await d.p.context().close();
+    const u = await open(PHONE), { p } = u; await p.evaluate(() => { document.getElementById('pick').multiple = true; }); await p.setInputFiles('#pick', [file('a.jpg'), tel, { ...tel, name: 'tel2.jpg' }]); await u.quiet();
+    await p.waitForFunction(() => { const i = document.querySelector('.u2fr:nth-child(2) img'); return i?.naturalWidth && Math.abs(i.naturalWidth / i.naturalHeight - 1.5) < 0.02; }).then(() => ok('rullino: its thumbnail too', true), () => ok('rullino: its thumbnail too', false, 'not 3:2'));
+    await p.click('.u2fr:nth-child(2)'); await p.waitForTimeout(500); await u.quiet(); s = await has(p); ok('rullino: a phone photo after another', s === LENS, s);
+    await p.evaluate(() => { document.getElementById('vignette').value = 0; document.getElementById('resetAll').click(); }); await p.waitForTimeout(300); await u.quiet(); s = await has(p); ok('Azzera gives it back', s === LENS, s); await p.context().close();
+  };
   const slider = async () => {
     const u = await open(PHONE), { p } = u; await p.setInputFiles('#pick', file('a.jpg'));
     // the strip's own slider (it is what takes the undo step), as soon as the photo shows: Auto and its first render are still to come
@@ -210,7 +233,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await Promise.all([opening(), sheet(), seen()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await Promise.all([opening(), sheet(), seen(), phoneLens()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

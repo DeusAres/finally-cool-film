@@ -6,7 +6,7 @@
 // the crop as the output frame (lib/tilt.js). Raddrizza turns about the whole frame's centre and the crop is a window of the
 // turned frame, so a tilt over a cropped preview brings in what lies outside the crop. The grid is there all the time
 // Trasforma is open (user 2026-12-08, was only while Raddrizza's dial moved): over the crop box while editing, over the
-// cropped frame otherwise (guide), the guide chosen in Griglia (4.87; until then always the thirds + ninths). Azzera impostazioni and a new photo: the whole frame, Libero; a quarter turn turns
+// cropped frame otherwise (guide), the guide chosen in Griglia (4.87; until then always the thirds + ninths). Azzera impostazioni and a new photo: where it starts from (phonelens.js), its ⟲ the whole frame, Libero; a quarter turn turns
 // the box with the photo (app.js rotate). The crop is in fractions of the turned frame.
 import { FULL } from './tilt.js';
 import { gridSVG } from './grids.js';
@@ -106,7 +106,7 @@ export function initCropUI({ stage, rect, active, aspect, onEdit, onMove }) {
   /** A format's button: its shape (CROP_SHAPE_PX on the long side, in the current orientation; Libero a dashed square) and name. */
   function drawFormat(b, g, chosen) {
     const r = g === 'free' ? 1 : formatRatio(g) ?? 1, s = CROP_SHAPE_PX;
-    b.setAttribute('aria-checked', String(g === chosen));
+    b.setAttribute('aria-checked', String(String(g) === String(chosen))   /* by value: a kept state's format is a copy */);
     b.innerHTML = `<i style="width:${Math.round(r >= 1 ? s : s * r)}px;height:${Math.round(r >= 1 ? s / r : s)}px"></i>${formatName(g)}`;
   }
   /** The chips, the lock and the label show the format. */
@@ -143,13 +143,13 @@ export function initCropUI({ stage, rect, active, aspect, onEdit, onMove }) {
   showFormat();   // Libero (no onMove: app.js builds this before its histogram)
 
   return {
-    crop: () => crop, editing: () => editing, open: () => editing || guiding, setEditing, place, reset: whole,
+    crop: () => crop, editing: () => editing, open: () => editing || guiding, setEditing, place,
     /** The Griglia guide (grids.js id, mirror). */
     setGrid(id, turn) { grid = id; gridTurn = turn; place(); },
     /** Trasforma open (`on`): the grid over the shown frame also when the crop is not edited. */
     guide(on) { guiding = on; place(); },
-    /** Turn the box with the photo (a quarter turn, tilt.js turnCrop). */
-    turn: (f) => { crop = f(crop); },
+    /** Turn the box and its format's name with the photo (a quarter turn, tilt.js turnCrop). */
+    turn: (f) => { crop = f(crop); portrait = !portrait; showFormat(); },
     /** UI 2's undo / redo: the box, its format and orientation. */
     state: () => ({ crop: { ...crop }, cropFormat: format, cropPortrait: portrait }),
     restore(st) { crop = { ...st.crop }; portrait = st.cropPortrait; format = st.cropFormat; showFormat(); place(); onMove(); },

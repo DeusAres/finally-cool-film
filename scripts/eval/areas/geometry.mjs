@@ -3,6 +3,7 @@
 // node scripts/eval/areas/geometry.mjs   (exit 1 on a failure)
 import { FULL, cropPx, turnCrop, tiltScale, frameMap, frameImage } from '../../../web/lib/tilt.js';
 import { resizedCrop, fitCrop } from '../../../web/lib/cropui.js';
+import { cropBase, cropMoved, withBase } from '../../../web/lib/phonelens.js';
 import { matMargins } from '../../../web/lib/mat.js';
 import { autoDid, scanAuto } from '../../../web/lib/scanauto.js';
 import { readShot } from '../../../web/lib/exif.js';
@@ -56,6 +57,15 @@ for (const [W, H] of [[40, 30], [30, 40]]) {
     ok(at(0, 0) === s(0, 0) && at(p.w - 1, p.h - 1) === s(p.w - 1, p.h - 1), `frameImage pixels ${W}x${H} ${JSON.stringify(c)}`);
     for (const deg of [-10, 3]) { const t = frameImage(src, W, H, 4, deg, c); ok(t.data.length === t.w * t.h * 4, `frameImage tilt ${deg} ${W}x${H} ${JSON.stringify(c)}`); }
   }
+}
+// a phone photo's start (phonelens.js): the largest centred 3:2 of a 4:3 frame, the whole of any other; what is the photo's own is filled in, nothing else
+for (const [W, H] of FRAMES) for (const phone of [true, false]) {
+  const b = cropBase(phone, W, H), p = cropPx(W, H, b.crop), cut = phone && near(Math.max(W, H) / Math.min(W, H), 4 / 3, 0.02);
+  ok(inside(b.crop) && near(b.crop.x, (1 - b.crop.w) / 2) && near(b.crop.y, (1 - b.crop.h) / 2), `cropBase ${W}x${H} centred`);
+  ok(cut ? Math.max(b.crop.w, b.crop.h) === 1 && near(Math.max(p.w, p.h) / Math.min(p.w, p.h), 1.5, 0.003) : same(b.crop, FULL), `cropBase ${W}x${H} phone ${phone}: ${p.w}x${p.h}`);
+  ok(!cropMoved(b, phone, W, H) && cropMoved({ ...b, crop: CROPS[1] }, phone, W, H), `cropMoved ${W}x${H}`);
+  const w = withBase({ crop: null, v: { ca: null, vignette: '0.2', grain: '1' } }, phone, W, H);
+  ok(w.v.ca === (phone ? '0.6' : '0') && w.v.vignette === '0.2' && w.v.grain === '1' && same(w.crop, b.crop), `withBase ${W}x${H}`);
 }
 // crop box: a corner drag stays inside the frame, keeps the minimum side, keeps the ratio when locked, leaves the opposite corner
 for (const A of [0.75, 1, 4 / 3, 2.2]) {

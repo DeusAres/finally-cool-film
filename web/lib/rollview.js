@@ -6,6 +6,7 @@
 // one keeps it (spread); everything done on the opened photo is that photo's, until "Usa per tutte".
 import { filmOf, FILM_DEFAULT } from './films.js';
 import { AUTO_KEYS } from './scanauto.js';
+import { LENS_IDS } from './phonelens.js';
 import { FORMAT } from './sliders.js';
 import { thumbFromImage } from './library.js';
 import { LOOK_BAR } from './filmbands.js';
@@ -137,12 +138,13 @@ export function initRoll(api) {
   let made = 0;
   const newId = () => `${Date.now().toString(36)}-${++made}`;   // one of its own in the store too, over reloads
   const itemOf = (file) => ({ id: newId(), file, state: null });
-  /** Another photo's settings before anyone touches it: the look of `st` with its own exposure, whole and upright. */
+  /** Another photo's settings before anyone touches it: the look of `st` (of the photo in hand) with its own exposure, lens (where that one's is its own) and crop, upright. */
   function plain(st) {
     const v = { ...st.v, ev: null };
     if (api.autoOn()) for (const id of AUTO_KEYS) v[id] = null;
+    for (const id of LENS_IDS) if (+v[id] === api.baseOf(id)) v[id] = null;
     const { dust: _, ...rest } = st;
-    return { ...rest, v, tilt: '0', rot: 0, crop: { x: 0, y: 0, w: 1, h: 1 } };
+    return { ...rest, v, tilt: '0', rot: 0, crop: null };
   }
   const settle = (list, st) => { for (const it of list) if (!it.state) Object.assign(it, { state: plain(st), autoKeys: api.autoOn(), stale: true }); };
   /** New photos in place of what is here (offered back when there is something to lose). */
@@ -191,6 +193,7 @@ export function initRoll(api) {
 
   // ---------- one change, every photo ----------
   const same = (a, b) => String(a) === String(b);
+  const valueIn = (st, id) => (LENS_IDS.includes(id) ? st.v[id] ?? api.baseOf(id) : st.v[id]);   // a lens not told yet counts as the one in hand's own
   /** `it` still has `st`, which each() gave it over `was`: opened to be looked at is not a change (its first opening starts its undo, with its Auto in it). */
   const untouched = (it, st, was) => it.state === st || (was.hist ? it.hist?.[it.at] === st : it.hist?.length === 1 + (it.past?.length ?? 0) && it.at === it.hist.length - 1);
   /** Give `change(state, item)` (a new state, or the same for none) to every photo but the one in hand, each as a step of its own undo
@@ -218,7 +221,7 @@ export function initRoll(api) {
       const set = (x) => { next = { ...next, ...x }; };
       if (filmed && (all || filmIn(st) === filmIn(from))) next = withFilm(next, filmIn(to));
       if (scanned && (all || st.scanner === from.scanner)) set({ scanner: to.scanner });
-      const v = Object.fromEntries(keys.filter((id) => all || same(st.v[id], from.v[id])).map((id) => [id, to.v[id]]));
+      const v = Object.fromEntries(keys.filter((id) => all || same(valueIn(st, id), from.v[id])).map((id) => [id, to.v[id]]));
       if (Object.keys(v).length) set({ v: { ...next.v, ...v } });
       // the operator's keys: Auto's are looked for again for another film or scanner, and go with the switch
       const autos = (x) => Object.fromEntries(AUTO_KEYS.map((id) => [id, x])), none = AUTO_KEYS.every((id) => next.v[id] === null || +next.v[id] === 0);
