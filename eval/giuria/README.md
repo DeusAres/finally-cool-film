@@ -13,6 +13,8 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
 - **Found, 7.24: raws taken for JPEGs.** r24 fell at each of the first three votes, "smeared, as after noise reduction". The colour cleaning (lens-gpu.js `clean`) chose its wide JPEG rings by "no noise floor", which a NEF, an ORF and
   some DNGs do not have either: colour averaged over three times the reach. With the raw's own rings leaves and skin get their different hues back (a* / b* detail on the maples 2.71 / 5.78 -> 2.92 / 6.53) and r24 passes.
   No cleaning at all gives still more, with blue specks on the leaves: not taken.
+- **Open: r16 and r19** ("local contrast too hard, lights that end in white without density"). Both are a 400 on the Noritsu, but it is neither: on the Frontier r16 digital, r19 maybe; with Gold on the Noritsu r16 maybe, r19
+  digital (one judge). r16 has 8.8 % of its pixels over L* 93, real scans 0.4-4.5 (medians of four sources); r19 is within them. Look next at the lights of r16, before touching a constant.
 - **Tried, not taken: a lens veil.** A veil over the finished scan (6 % of the light spread) turned r16, r19, r24 from "digital" into film / maybe / maybe, but its blacks (L* 2nd percentile 12-13) are not the real scans' (3.5-7.9).
   In the scene, before the film, 8 % gives 12 as well and 3 % 7.4, and there r16 and r24 stayed digital; our shadows are already the more open (10th percentile 15 against 8-17).
 - **Measured, no fault**: edges (10-90 % width at 1600 px 2.9 px, real 2.4-2.7), grain strength, tone percentiles. Coloured grain: only Argall's scans have a* and b* near L*'s; kg200 and the LS-1100 are as grey as ours.
