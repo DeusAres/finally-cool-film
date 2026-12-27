@@ -224,12 +224,12 @@ def crop_mat(rgb):
 
 
 def lab_of(path, side):
-    """Lab of a render: the canvas PNG holds Display P3 code values; an exported JPEG is sRGB or P3 as its ICC profile says
-    (web/lib/icc.js names it 'Display P3'), its mat cropped and downscaled to the preview's size."""
+    """Lab of a render: the canvas PNG holds Display P3 code values; an exported JPEG is sRGB (web/lib/icc.js), its mat
+    cropped and downscaled to the preview's size."""
     im = Image.open(path)
-    p3 = path.endswith('.png') or b'Display P3' in (im.info.get('icc_profile') or b'')
+    p3 = path.endswith('.png')
     im = im.convert('RGB')
-    if not path.endswith('.png'):
+    if not p3:
         im = Image.fromarray(crop_mat(np.asarray(im)))
         im.thumbnail((side, side), Image.LANCZOS)
     if not p3:

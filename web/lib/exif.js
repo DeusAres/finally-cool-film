@@ -1,8 +1,7 @@
 // EXIF carry-over (adapted from the grain project's exporter) and the export's marker.
 // jpegli writes pixels only, so date, camera, lens and GPS would be lost. The
 // original's tags (JPEG, HEIC or raw) are rebuilt into a fresh APP1/Exif segment with
-// three patches: Orientation → 1 (pixels are already upright), ColorSpace → sRGB for an
-// sRGB export, "uncalibrated" for a Display P3 one (the ICC profile says which),
+// three patches: Orientation → 1 (pixels are already upright), ColorSpace → sRGB,
 // PixelX/YDimension → the exported size. Anything unexpected → no carried tags rather
 // than a broken file.
 // Marker (user's ask: find the exports in iPhone Photos search): the description goes in
@@ -101,7 +100,7 @@ function tiffTags(buf) {
 /** APP1/Exif segment: the original's tags (IFD0 subset + ExifIFD + GPS IFD; none for a PNG) + our description and Software,
  * and the original's star rating (`rating`, readRating's 1..5; Windows' tags carry no rejection, the XMP does). */
 function exifSegmentOf(tiff, desc, rating = 0) {
-  // ours: ImageDescription, Software, Orientation (patched to 1 again below), Rating + RatingPercent, ColorSpace and
+  // ours: ImageDescription, Software, Orientation (patched to 1 again below), Rating + RatingPercent, ColorSpace (1: sRGB) and
   // PixelX/YDimension (set by patchExif)
   const stars = rating > 0 ? [{ ...num(3, rating), tag: RATING_TAG }, { ...num(3, RATING_PERCENT[rating]), tag: RATING_PERCENT_TAG }] : [];
   const mark = () => ({
@@ -251,7 +250,7 @@ export function xmpSegment(desc, keywords, rating = 0) {
   return seg;
 }
 
-export function patchExif(seg, w, h, p3 = false) {
+export function patchExif(seg, w, h) {
   const dv = new DataView(seg.buffer, seg.byteOffset, seg.byteLength);
   const T = 10;                                            // TIFF header offset inside the segment
   const le = dv.getUint16(T) === 0x4949;
@@ -280,8 +279,7 @@ export function patchExif(seg, w, h, p3 = false) {
     else if (tag === 0x8769) exifIfd = u32(e + 8);
   });
   walk(exifIfd, (tag, e) => {
-    if (tag === 0xA001) set(e, p3 ? 0xFFFF : 1);
-    else if (tag === 0xA002) set(e, w);
+    if (tag === 0xA002) set(e, w);
     else if (tag === 0xA003) set(e, h);
   });
   return seg;
@@ -301,14 +299,14 @@ export function insertExif(jpeg, seg) {
 
 /** The exported JPEG (`result` from the encoder: jpeg bytes, width, height) with its metadata. The segments go right after SOI,
  * JFIF dropped: inserted ICC, XMP, Exif so the file reads Exif, XMP, ICC (Exif first for iOS Photos). The description carries
- * MARKER (what Photos search can find) and the film. `icc`: the output space's profile segment (icc.js). From app.js (4.45). */
-export async function withMetadata(result, file, film, space, icc, log) {
+ * MARKER (what Photos search can find) and the film. `icc`: the sRGB profile segment (icc.js). From app.js (4.45). */
+export async function withMetadata(result, file, film, icc, log) {
   const desc = `${MARKER}, ${film}`;
   const rating = await readRating(file).catch(() => 0);   // the original's stars (EXIF or XMP), into both again
   let bytes = insertExif(result.jpeg, icc);
   bytes = insertExif(bytes, xmpSegment(desc, [MARKER, 'Kodak Gold 200'], rating));
   const seg = await exportExif(file, desc, log, rating);
-  bytes = insertExif(bytes, patchExif(seg, result.width, result.height, space === 'p3'));
+  bytes = insertExif(bytes, patchExif(seg, result.width, result.height));
   log(`EXIF + marker (${seg.length} B)${rating ? `, rating ${rating}` : ''}`);
   return bytes;
 }

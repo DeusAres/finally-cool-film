@@ -26,19 +26,15 @@
 
 import { W, H, PAL, IDLE, FRAMES } from './rullino.js';
 import { num } from './util.js';
+import { LIN8 } from './color.js';
 import { enter, reduced } from './motion.js';
 
 const WHITE_CLIP_PCT = 3, BLACK_CLIP_PCT = 3, DARK_L = 40, LIGHT_L = 78;
 const CAST_ABS = 14, CAST_SHIFT = 6, SAT_UP = 1.3, SAT_DOWN = 0.7, CHROMA_MIN = 3, CHROMA_MAX = 30;
 const STEP = 4;   // every 4th pixel each way: a 1500 px preview gives ~140 k samples, ~5 ms
 
-// linear RGB -> XYZ (D65): Display P3 (the canvas, outSpace 'p3') and sRGB
-const M = {
-  'display-p3': [[0.4866, 0.2657, 0.1982], [0.2290, 0.6917, 0.0793], [0.0000, 0.0451, 1.0439]],
-  srgb: [[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]],
-};
-const dec = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);   // both spaces use the sRGB transfer
-const LUT = Float32Array.from({ length: 256 }, (_, i) => dec(i / 255));
+// linear sRGB (the renders) -> XYZ (D65)
+const M = [[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]];
 const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
 
 const median = (arr) => { const s = Float32Array.from(arr).sort(); return s.length ? s[s.length >> 1] : 0; };
@@ -49,7 +45,7 @@ const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.max(0, M
  * for fitAgainst) }. `grid` ({ width, height }): the frame whose every STEP-th pixel is read, at the same place in `img` (the
  * reference rendered smaller than the frame it is compared with gives the same samples, pixel for pixel). */
 export function analyse(img, grid = img) {
-  const m = M[img.colorSpace] || M.srgb, { data, width } = img, sx = img.width / grid.width, sy = img.height / grid.height;
+  const { data, width } = img, sx = img.width / grid.width, sy = img.height / grid.height;
   const n = Math.ceil(grid.width / STEP) * Math.ceil(grid.height / STEP);
   const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), C = new Float32Array(n);
   let white = 0, black = 0, k = 0;
@@ -58,9 +54,9 @@ export function analyse(img, grid = img) {
       const i = (Math.floor(y * sy) * width + Math.floor(x * sx)) * 4, r8 = data[i], g8 = data[i + 1], b8 = data[i + 2];
       if (r8 >= 250 && g8 >= 250 && b8 >= 250) white++;
       if (Math.max(r8, g8, b8) <= 6) black++;
-      const r = LUT[r8], g = LUT[g8], b = LUT[b8];
-      const X = (m[0][0] * r + m[0][1] * g + m[0][2] * b) / 0.95047, Y = m[1][0] * r + m[1][1] * g + m[1][2] * b;
-      const Z = (m[2][0] * r + m[2][1] * g + m[2][2] * b) / 1.08883;
+      const r = LIN8[r8], g = LIN8[g8], b = LIN8[b8];
+      const X = (M[0][0] * r + M[0][1] * g + M[0][2] * b) / 0.95047, Y = M[1][0] * r + M[1][1] * g + M[1][2] * b;
+      const Z = (M[2][0] * r + M[2][1] * g + M[2][2] * b) / 1.08883;
       const fy = f(Y);
       L[k] = 116 * fy - 16; A[k] = 500 * (f(X) - fy); B[k] = 200 * (fy - f(Z)); C[k] = Math.hypot(A[k], B[k]);
     }
@@ -79,7 +75,7 @@ export function analyse(img, grid = img) {
 }
 
 /** The frame `s` against `ref`, the same frame as its scanner gives it with every slider at its default (the same pixels: same
- * scanner, Interno, crop and turn), pixel by pixel over those at L* 15..95 in both: a* b* = k x the reference's + (tA, tB).
+ * scanner, crop and turn), pixel by pixel over those at L* 15..95 in both: a* b* = k x the reference's + (tA, tB).
  * k (least squares) takes the colours' scale out, (tA, tB) is the cast laid over them: the median of what k leaves (the median:
  * Vividezza lifts the dull colours more than the vivid ones, which a mean offset reads as a cast). A saturation scales, a light
  * of another colour shifts, so neither reads as the other; the frame's mean a* b* moves with both (Saturazione +-9 moved it up
@@ -206,7 +202,7 @@ const BRIEF = { white: 'Bianchi bruciati', black: 'Neri chiusi', dark: 'Un po’
  * name(id): the tool's short name, modified(id), renderDefault(key): Promise of the frame as the scanner shown gives it with
  * every slider at its default (ImageData; null when `key` is no longer what is shown) }.
  * Returns { update(img, look): analyse a newly rendered frame (debounced; look: { key: what its default render depends on,
- * the scanner, Interno and the frame; atDefault: its sliders were all at their default }), reset(): a new photo }. */
+ * the scanner and the frame; atDefault: its sliders were all at their default }), reset(): a new photo }. */
 export function initMascot(stage, host) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
   stage.insertAdjacentHTML('beforeend', `<div id="u2mascot" hidden><canvas width="${W}" height="${H}" aria-label="Consigli sulla foto" role="button"></canvas><div id="u2bubble" hidden></div></div>`);

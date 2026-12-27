@@ -712,7 +712,7 @@ export function drawFrame(out, style, seed, W, H, x0, y0, w, h, opts = FRAME_OPT
 
 /** The film frame over an RGB strip (rows y0.. of the export's canvas): its colour by its coverage (the whole border, the gate's
  * edge). From app.js (4.45). */
-export function frameIntoStrip(strip, style, seed, w, h, mx, my, y0, rows, opts = FRAME_OPTS) {
+export function frameIntoStrip(strip, style, seed, w, h, mx, y0, rows, opts = FRAME_OPTS) {
   if (style === 'none') return;
   const W = w + 2 * mx, f = new Uint8ClampedArray(W * rows * 4);
   drawFrame(f, style, seed, w, h, 0, y0, W, rows, opts);

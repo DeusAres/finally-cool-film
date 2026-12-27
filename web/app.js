@@ -24,7 +24,7 @@ import { igCanvas, fitInside } from './lib/igout.js';
 import { dustField, borderFields, drawDustFramed, dustIntoStrip, releaseDustStrip } from './lib/dust.js';
 import { AUTO_KEYS, AUTO_PX, scanAuto, tones } from './lib/scanauto.js';
 import { FRAME_STYLES, FRAME_OPTS, frameMargins, frameOptsKey, drawFrame, frameIntoStrip } from './lib/filmframe.js';
-import { OUTPUT_WGSL, packParams, toSpaceCPU } from './lib/output.js';
+import { OUTPUT_WGSL, packParams, toSrgbCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
 import { matMargins } from './lib/mat.js';
 import { tiltRuler } from './lib/ruler.js';
@@ -66,7 +66,7 @@ let engineP3 = false;       // and the photo's colour space
 // this one.
 const QUERY = new URLSearchParams(location.search);
 // UI 2 (lib/ui2.js): the default since 4.25 (user). ?ui1 or its menu (Interfaccia classica) switches to the classic UI and
-// remembers it (a home-screen app keeps its own storage: also File > Prova la nuova interfaccia, back), ?ui2 back. v4 only.
+// remembers it (a home-screen app keeps its own storage: also File > Nuova interfaccia, back), ?ui2 back.
 if (QUERY.has('ui2')) store.set('fcf_ui2', null);
 if (QUERY.has('ui1')) store.set('fcf_ui2', '0');
 const UI2 = store.get('fcf_ui2') !== '0';
@@ -137,13 +137,8 @@ function renderParams(s, { noGrain = false, region = null } = {}) {
   return {
     settings: { lut_resolution: region?.lowTable ? SCAN_TABLE_LOW : SCAN_TABLE },   // always sent: the engine merges updates
     camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000, lens_blur_um: LENS_BLUR_UM },
-    // P3 photos end up in Display P3 (same transfer curve as sRGB, so tones are
-    // identical): the engine's sRGB-only gamut compression was squeezing
-    // saturated reds / oranges / yellows by ~20% (measured). The engine renders
-    // them into Rec.2020 (film colours fit there) and the output pass converts
-    // to P3 with a soft gamut compression (output.js toP3); plain P3 output
-    // hard-clipped dark warm browns (B = 0, hue swung red).
-    // v2-calib: the engine now returns a positive, so its own gamut compression could be back on for sRGB.
+    // Rec.2020, where the film's colours fit, with the engine's own gamut compression off (it squeezed saturated reds / oranges /
+    // yellows by ~20%, measured): the output pass takes them into sRGB (output.js GAMUT).
     io: { output_color_space: 'ITU-R BT.2020', output_gamut_compress: NO_GAMUT, scan_film: true },
     // The engine's scanner unsharp mask works in pixels (0.7 px: crisper at
     // preview size than on a 12 MP export) and inflated pixel-level detail
@@ -232,11 +227,11 @@ const frameSlot = (slot, live = () => true) => ({
 const previewSlot = frameSlot(PREVIEW_SLOT);
 // The frame goes to the GPU a strip at a time: the wasm heap (which never
 // shrinks) only ever holds one strip, not the whole frame.
-function uploadFrame(data, w, h, slot = PREVIEW_SLOT) {
-  sf.alloc_frame(slot, w, h);
+function uploadFrame(data, w, h) {
+  sf.alloc_frame(PREVIEW_SLOT, w, h);
   for (let y = 0, n = stripRows(w); y < h; y += n) {
     const rows = Math.min(h, y + n) - y;
-    sf.set_frame_rows(slot, data.subarray(y * w * 4, (y + rows) * w * 4), y);
+    sf.set_frame_rows(PREVIEW_SLOT, data.subarray(y * w * 4, (y + rows) * w * 4), y);
   }
 }
 
@@ -280,11 +275,11 @@ async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(f
   const { u, crop: c } = s, lens = lensOf(u), expo = sceneGain(s), o = outFrame(frame.w, frame.h, c), at0 = DISPLAY_GAIN_LUT.length;
   if (gpu) {
     if (frame.slot === FULL_SLOT) sf.use_full_window(...g.uniform.subarray(WINDOW_AT, WINDOW_AT + 3)); else { bindPreview(s.photo.preview); sf.use_frame(); }
-    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(OUT_SPACE, invUniform(s)), target);
+    return engine.process_frame(g.wgsl, g.uniform, g.arr, w, h, OUTPUT_WGSL, packParams(invUniform(s)), target);
   }
   const map = frameMap(frame.w, frame.h, u.tilt, c);   // Raddrizza / Ritaglia (tilt.js); null when neither
   const rgb = lensActive(lens) || map
-    ? extractLens(frame.data, frame.w, frame.h, frame.p3, x0, y0, w, h, expo, lensGeometry(o.w, o.h, lens), true, map)
+    ? extractLens(frame.data, frame.w, frame.h, frame.p3, x0, y0, w, h, expo, lensGeometry(o.w, o.h, lens), map)
     : extractLinear(frame.data, frame.w, frame.p3, x0, y0, w, h, expo, true);
   applyMatrix(rgb, lightOf(s, frame.p3 ? 'rec2020' : 'srgb'));   // the scene's light (the GPU: the input pass's l0..l2)
   const ip = inputPass(s);
@@ -303,7 +298,7 @@ async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(f
   for (let p = 0, j = 0; p < w * h; p++, j += 3) {
     px[0] = out[j]; px[1] = out[j + 1]; px[2] = out[j + 2];
     if (inv) invertCPU(px, inv);   // v4: negative -> positive, as the GPU output pass
-    toSpaceCPU(px, OUT_SPACE, !!inv);   // Rec.2020 → output space, as the GPU output pass (compressed: the inversion's colours)
+    toSrgbCPU(px, !!inv);   // Rec.2020 → sRGB, as the GPU output pass (compressed: the inversion's colours)
     d32[p] = (q8(px[0]) | (q8(px[1]) << 8) | (q8(px[2]) << 16) | 0xff000000) >>> 0;
   }
 }
@@ -540,7 +535,7 @@ function digest(a) {
 const arrDigests = new WeakMap();
 const arrDigest = (a) => { let d = arrDigests.get(a); if (!d) arrDigests.set(a, (d = digest(a))); return d; };
 const renderKey = (s, region, g, r, cs) => [frameGen, s.film, r.w, r.h, cs, INPUT_SHADERS.indexOf(g.wgsl), digest(g.uniform), arrDigest(g.arr),
-  digest(packParams(OUT_SPACE, invUniform(s))), renderParamsJson(s, false, 0, region)].join('|');
+  digest(packParams(invUniform(s))), renderParamsJson(s, false, 0, region)].join('|');
 const cacheScope = ({ u, film, scanner, crop, photo }, cs) => JSON.stringify([frameGen, cs, sliderMoved, { ...u, [sliderMoved]: null }, film, scanner, crop, photo.rot]);
 
 let lowCtx = null;   // the reduced render's canvas, drawn scaled onto the view
@@ -970,7 +965,7 @@ async function loadPhoto(file, fresh = true) {
       loupe.sync(null); dropFullFrame();
     }
     if (await isRaw(file)) {
-      // DNG (raw.js): scene-linear Rec.2020, half-float frame; output in Display P3.
+      // DNG (raw.js): scene-linear Rec.2020, half-float frame.
       if (!gpu) throw new Error('I file RAW (DNG / ORF / NEF) richiedono WebGPU');
       // the 'before' view, half-float frame and thumbs come converted (raw.js previewOf); the view lives on as preview.data only
       const t = performance.now(), ahead = await takePrefetched(file);
@@ -1498,7 +1493,7 @@ async function exportFull(ig = false, deliver = download) {
 
     // a strip of canvas rows from ey0: the frame over it, the dust, then to the encoder (IG: into the whole canvas)
     const emit = (strip, ey0, rows) => {
-      frameIntoStrip(strip, style, fseed, w, h, mx, my, ey0, rows, fo);
+      frameIntoStrip(strip, style, fseed, w, h, mx, ey0, rows, fo);
       dustIntoStrip(strip, w, h, mx, my, ey0, rows, dust, dustD);
       if (ig) igFull.set(strip, ey0 * W * 3);
       else enc.post({ cmd: 'rows', rgb: strip.buffer }, [strip.buffer]);
@@ -1543,7 +1538,7 @@ async function exportFull(ig = false, deliver = download) {
     const result = await done;
     const stock = filmOf(s.film);
     const desc = `${stock.name}${neutralScan(s.scanner) ? '' : `, ${s.scanner === 'frontier' ? 'Frontier' : 'Noritsu'} scan`}`;
-    const bytes = await withMetadata(result, photo.file, desc, OUT_SPACE, iccSegment(OUT_SPACE), log);
+    const bytes = await withMetadata(result, photo.file, desc, iccSegment(), log);
     const blob = new Blob([bytes], { type: 'image/jpeg' });
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     log(`export done ${(blob.size / 1e6).toFixed(1)} MB in ${secs} s`);
@@ -1857,7 +1852,7 @@ if (UI2) {
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on), fit: (how) => fitToScreen(how), peek, library: () => lib,
     format: (id, v) => FORMAT[id](v, shownOf()),
-    landed, exportFull, exportRoll, exportKey, photoName, photoFile: () => photo?.file, addFiles,
+    landed, exportFull, exportRoll, exportKey, photoName, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   /** Between a cell and the editor (the Libreria's, the roll's). */

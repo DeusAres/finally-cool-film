@@ -322,12 +322,9 @@ function unpack(P, raw, u8, model, mn) {
   return { data: out, rawW: W, bits: bps, errors };
 }
 
-export async function decodeNEF(arrayBuffer, { maxLongSide } = {}) {
-  const buf = ArrayBuffer.isView(arrayBuffer)
-    ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
-    : arrayBuffer;
+export async function decodeNEF(buf, { maxLongSide } = {}) {
   const P = parseTIFF(buf), ifd0 = P.ifd0, u8 = new Uint8Array(buf);
-  const make = P.str(ifd0, 271), model = P.str(ifd0, 272).replace(/^NIKON\s+/i, '');
+  const model = P.str(ifd0, 272).replace(/^NIKON\s+/i, '');
   const adobe = adobeOf(model);
   if (!adobe?.[1]) throw new Error(`NEF: modello non supportato (${model})`);
   const raw = rawIFD(P);
@@ -369,14 +366,10 @@ export async function decodeNEF(arrayBuffer, { maxLongSide } = {}) {
     : ((m) => [m[0], 0, cropW || W - m[1], H - m[2]])(margins(model, W));
   cw -= cx & 1; ch -= cy & 1; cx += cx & 1; cy += cy & 1;
 
-  const { cfa, PW, PH, clip } = linearizeCFA(data, W, H, colorAt, black, white, wb);
+  const { cfa, PW, PH } = linearizeCFA(data, W, H, colorAt, black, white, wb);
   const col = cameraColour({ cm1: cm }, neutral);
   const [wx, wy] = col.whiteXY, whiteXY = [wx, Math.max(wy, daylightY(wx))];
-  const meta = {
-    make, model, orientation: P.one(ifd0, 274, 1), asShotNeutral: neutral, blackLevel: bl, whiteLevel: white, clipLevel: clip,
-    cfaPattern: cfaPat, rawW: W, rawH: H, crop: [cx, cy, cw, ch], cct: col.cct, whiteXY,
-    cameraToRec2020: col.M, gainMaps: 0, decodeErrors: errors, bits,
-  };
+  const meta = { orientation: P.one(ifd0, 274, 1), crop: [cx, cy, cw, ch], whiteXY };
   if (exif) Object.assign(meta, shotMeta(P, exif));
   const res = developCFA({ cfa, PW, PH, aW: W, aH: H, cx, cy, cw, ch, colorAt, wb, M: col.M, maps: [], maxLongSide });
   return { ...res, space: 'rec2020', exposure: 0, meta };

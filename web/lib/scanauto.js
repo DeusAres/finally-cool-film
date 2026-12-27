@@ -3,6 +3,8 @@
 // photo, a flat one or a backlit one alike. Here the photo is rendered small with a few keys and the least movement that brings it within
 // REAL's limits is taken; a photo already inside is left as the machine prints it.
 
+import { LIN8 } from './color.js';
+
 /** L* at QUANTILES of the frame in real scans: 20 Gold 200 frames of one lab's Frontier (samples/kg200), their 10th and 90th percentiles. The
  * lower quarter's low end is the lowest of the 20 (10): a photo with its dark side is not a fault. */
 export const QUANTILES = [0.05, 0.25, 0.5, 0.95, 0.99];
@@ -21,9 +23,8 @@ export const AUTO_PX = 240;   // long side of the trial renders: percentiles of 
 
 /** L* (0-100) at QUANTILES of an RGBA display image. */
 export function tones(data) {
-  const lin = tones.lin ??= Float32Array.from({ length: 256 }, (_, i) => { const x = i / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
   const n = data.length / 4, y = new Float32Array(n);
-  for (let i = 0, j = 0; i < n; i++, j += 4) y[i] = 0.2126 * lin[data[j]] + 0.7152 * lin[data[j + 1]] + 0.0722 * lin[data[j + 2]];
+  for (let i = 0, j = 0; i < n; i++, j += 4) y[i] = 0.2126 * LIN8[data[j]] + 0.7152 * LIN8[data[j + 1]] + 0.0722 * LIN8[data[j + 2]];
   y.sort();
   return QUANTILES.map((q) => { const v = y[Math.round(q * (n - 1))]; return v > 0.008856 ? 116 * Math.cbrt(v) - 16 : 903.3 * v; });
 }

@@ -3,7 +3,7 @@
 //
 //   decodeDNG(arrayBuffer, { maxLongSide }) ->
 //     { w, h, rgb: Float32Array (linear, interleaved RGB, Rec.2020 primaries, D65),
-//       space: 'rec2020', exposure: BaselineExposure, meta }
+//       space: 'rec2020', exposure: BaselineExposure, meta: { orientation, crop: [x, y, w, h], whiteXY, exposureTime, fNumber, iso } }
 //
 // Pipeline: TIFF/IFD parse -> lossless JPEG (LJ92) tiles -> linearize (black/white,
 // white balance from AsShotNeutral, highlight clip) -> Malvar-He-Cutler demosaic over
@@ -265,7 +265,7 @@ const XYZ_TO_REC2020 = [1.7166512, -0.3556708, -0.2533663, -0.6666844, 1.6164812
 const REC2020_LUMA = inv3(XYZ_TO_REC2020).slice(3, 6);   // Y row of Rec.2020 -> XYZ: the luminance weights (noiseFloor)
 const BRADFORD = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296];
 export const D65 = [0.95047, 1, 1.08883];
-const D50 = [0.96422, 1, 0.82521];
+export const D50 = [0.96422, 1, 0.82521];
 
 // EXIF LightSource -> CCT (as in the DNG SDK)
 const ILLUM_TEMP = { 1: 5500, 2: 4150, 3: 2850, 4: 5500, 9: 5500, 10: 6500, 11: 7500, 12: 6430, 13: 5000,
@@ -357,7 +357,7 @@ export function cameraColour({ cm1, cm2, cc1, cc2, ab, fm1, fm2, T1 = 6504, T2 =
     // camera WB'd RGB (clip=1) -> Rec.2020
     M = mul3(mul3(mul3(XYZ_TO_REC2020, adaptBradford([W[0] * k, 1, W[2] * k], D65)), camToXYZ), diag(neutral.map(n => n * k / maxN)));
   }
-  return { M, cct, whiteXY: [x, y] };
+  return { M, whiteXY: [x, y] };
 }
 
 /** Bradford chromatic adaptation matrix from white `from` to white `to` (XYZ), row-major 9 numbers. */
@@ -751,7 +751,7 @@ function clipLevel(raw, white) {
  * The padded CFA of a non-DNG raw (orf.js, nef.js): `raw` is the W x H mosaic (levels <= `white`, colour colorAt(y, x)),
  * linearized as decodeDNG's `put` does: (v - black[c]) * wb[c] / max(wb), sensor white = CFA_WHITE, signed. Clipped
  * photosites (>= the measured clip level, clipLevel) go to exactly the channel's sensor white, the level the highlight
- * recovery expects; the scale of everything below is unchanged (white = the format's maximum). Returns { cfa, PW, PH, clip }.
+ * recovery expects; the scale of everything below is unchanged (white = the format's maximum). Returns { cfa, PW, PH }.
  */
 export function linearizeCFA(raw, W, H, colorAt, black, white, wb) {
   const wbMax = Math.max(...wb), PW = W + 2 * PAD, PH = H + 2 * PAD, cfa = new Int16Array(PW * PH);
@@ -764,19 +764,15 @@ export function linearizeCFA(raw, W, H, colorAt, black, white, wb) {
       cfa[po + x] = v >= clip ? sat[c] : cfaValue(f);
     }
   }
-  return { cfa, PW, PH, clip };
+  return { cfa, PW, PH };
 }
 
-/** The shot's EXIF fields every decoder keeps in meta, from the Exif IFD `ex` of the TIFF `P`. */
+/** The shot's EXIF fields every decoder keeps in meta (raw.js rawObject), from the Exif IFD `ex` of the TIFF `P`. */
 export const shotMeta = (P, ex) => ({
   exposureTime: P.one(ex, 33434, undefined), fNumber: P.one(ex, 33437, undefined), iso: P.one(ex, 34855, undefined),
-  focalLength: P.one(ex, 37386, undefined), dateTimeOriginal: P.str(ex, 36867) || undefined,
 });
 
-export async function decodeDNG(arrayBuffer, { maxLongSide } = {}) {
-  const buf = ArrayBuffer.isView(arrayBuffer)
-    ? arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength)
-    : arrayBuffer;
+export async function decodeDNG(buf, { maxLongSide } = {}) {
   const P = parseTIFF(buf);
   const ifd0 = P.ifd0;
 
@@ -878,18 +874,12 @@ export async function decodeDNG(arrayBuffer, { maxLongSide } = {}) {
     put(tileBuf, segW, segH, x0, y0);
   }
 
-  const meta = {
-    make: P.str(ifd0, 271), model: P.str(ifd0, 272), uniqueModel: P.str(ifd0, 50708),
-    orientation: P.one(ifd0, 274, 1), baselineExposure: baseline, asShotNeutral: neutral,
-    blackLevel: blv, whiteLevel: white, cfaPattern: cfaPat, rawW: W, rawH: H, crop: [cx, cy, cw, ch],
-  };
+  const col = buildColour(P, ifd0, neutral);
+  const meta = { orientation: P.one(ifd0, 274, 1), crop: [cx, cy, cw, ch], whiteXY: col.whiteXY };
   const exifOff = P.one(ifd0, 34665, 0);
   if (exifOff) Object.assign(meta, shotMeta(P, P.readIFD(exifOff)));
 
-  const col = buildColour(P, ifd0, neutral);
-  meta.cct = col.cct; meta.whiteXY = col.whiteXY; meta.cameraToRec2020 = col.M;
   const maps = parseGainMaps(P.bytes(raw, 51022) || P.bytes(ifd0, 51022));
-  meta.gainMaps = maps.length;
   const noiseProfile = P.values(raw, 51041) || P.values(ifd0, 51041);
   const out = developCFA({ cfa, PW, PH, aW, aH, cx, cy, cw, ch, colorAt, wb, M: col.M, maps, maxLongSide, noiseProfile });
   return { ...out, space: 'rec2020', exposure: baseline, meta };

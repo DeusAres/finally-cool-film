@@ -4,7 +4,7 @@
 //     node eval/gold200/invert_scan.mjs IN.npy OUT.rgb [--linear]     -> prints {"w", "h"}
 import fs from 'node:fs';
 import { invertAnchors, invertUniform, invertCPU } from '../../web/lib/invert.js';
-import { toSpaceCPU } from '../../web/lib/output.js';
+import { toSrgbCPU } from '../../web/lib/output.js';
 import { linearToSrgb } from '../../web/lib/color.js';
 
 const [src, dst, flag] = process.argv.slice(2);
@@ -18,7 +18,7 @@ const u = invertUniform(invertAnchors(Float32Array.from(thumb)));
 const out = Buffer.alloc(w * h * 3), px = new Float32Array(3);
 for (let i = 0; i < w * h; i++) {
   px[0] = enc[3 * i]; px[1] = enc[3 * i + 1]; px[2] = enc[3 * i + 2];
-  invertCPU(px, u); toSpaceCPU(px, 'srgb');
+  invertCPU(px, u); toSrgbCPU(px);
   for (let c = 0; c < 3; c++) out[3 * i + c] = Math.round(255 * Math.min(1, Math.max(0, px[c])));
 }
 fs.writeFileSync(dst, out);

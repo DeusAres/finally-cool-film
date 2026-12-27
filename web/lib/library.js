@@ -670,7 +670,7 @@ export function initLibrary(api) {
     await setView('dev');
   }
 
-  return { add, rendered, overlaid, active: () => document.body.classList.contains('lbon'), count: () => entries.length, useForAll, hint: $('lbhint'),
+  return { add, rendered, overlaid, count: () => entries.length, useForAll, hint: $('lbhint'),
     /** Every photo, from Sviluppo's Esporta: the Libreria shows how far it is. */
     exportAll() { scope = 'all'; filter = 'all'; setView('lib').then(exportAll); } };
 }

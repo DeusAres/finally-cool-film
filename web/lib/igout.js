@@ -58,7 +58,7 @@ export function downscale(rgb, w, h, ow, oh) {
 const SHARP_SIGMA = 0.7, SHARP_AMOUNT = 0.6, SHARP_T0 = 1.5, SHARP_T1 = 4.0, SHARP_CAP = 14;
 
 /** In place on RGB8 w×h. */
-export function sharpenForScreen(rgb, w, h, amount = SHARP_AMOUNT) {
+export function sharpenForScreen(rgb, w, h) {
   const n = w * h, Y = new Float32Array(n);
   const [kr, kg, kb] = LUMA.srgb;   // Rec.709 weights, applied to the encoded values (luma, not luminance)
   for (let i = 0, j = 0; i < n; i++, j += 3) Y[i] = kr * rgb[j] + kg * rgb[j + 1] + kb * rgb[j + 2];
@@ -77,7 +77,7 @@ export function sharpenForScreen(rgb, w, h, amount = SHARP_AMOUNT) {
     const d = Y[i] - B[i], a = Math.abs(d);
     if (a <= SHARP_T0) continue;
     const u = Math.min(1, (a - SHARP_T0) / (SHARP_T1 - SHARP_T0)), gate = u * u * (3 - 2 * u);
-    const delta = Math.max(-SHARP_CAP, Math.min(SHARP_CAP, amount * d * gate));
+    const delta = Math.max(-SHARP_CAP, Math.min(SHARP_CAP, SHARP_AMOUNT * d * gate));
     for (let c = 0; c < 3; c++) { const v = rgb[j + c] + delta; rgb[j + c] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v); }
   }
 }

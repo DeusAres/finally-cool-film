@@ -100,17 +100,17 @@ function sample(data, W, H, c, x, y) {
 /**
  * Engine input for the region (x0, y0, w, h) of the W×H frame `data` (8-bit
  * RGBA), with the lens applied in frame coordinates and the result multiplied
- * by `scale`. With `inverse` the interpolated display-linear samples are turned into
- * scene light (color.js displayToScene); without it they are used as-is. Linear Rec.2020 when `p3`,
+ * by `scale`. The interpolated display-linear samples are turned into
+ * scene light (color.js displayToScene). Linear Rec.2020 when `p3`,
  * else linear sRGB — same contract as
  * common.js `extractLinear`, which this replaces when a lens is active.
  * `map` (tilt.js frameMap, Raddrizza / Ritaglia): every tap at output position (x, y) reads the W×H source at map(x, y); the lens
  * (`geo`) stays on the output frame.
  */
-export function extractLens(data, W, H, p3, x0, y0, w, h, scale, geo, inverse = false, map = null) {
-  if (map) return extractLensMapped(data, W, H, p3, x0, y0, w, h, scale, geo, inverse, map);
+export function extractLens(data, W, H, p3, x0, y0, w, h, scale, geo, map = null) {
   const { cx, cy, rMax, cov, dR, dB, blur, depth } = geo;
-  const M = P3_TO_REC2020;
+  const M = P3_TO_REC2020, T = new Float64Array(2);
+  const at = map ? (c, x, y) => { map(x, y, T); return sample(data, W, H, c, T[0], T[1]); } : (c, x, y) => sample(data, W, H, c, x, y);
   const rgb = new Float32Array(w * h * 3);
   const caOn = dR > 0;
   let j = 0;
@@ -125,62 +125,9 @@ export function extractLens(data, W, H, p3, x0, y0, w, h, scale, geo, inverse = 
         const ux = dx / r, uy = (dy / r) * ANISO_Y;
         const oR = dR * g, oB = dB * g, L = blur * g;
         if (L < 0.5) {
-          R = sample(data, W, H, 0, x + ux * oR, y + uy * oR);
-          G = LIN8[data[(y * W + x) * 4 + 1]];
-          B = sample(data, W, H, 2, x + ux * oB, y + uy * oB);
-        } else {
-          // Smear each channel along its own radial displacement (G too, at zero offset).
-          const taps = Math.min(CA_TAPS, Math.max(3, Math.ceil(L) + 1));
-          const step = L / (taps - 1), half = L / 2;
-          R = G = B = 0;
-          for (let t = 0; t < taps; t++) {
-            const o = t * step - half;
-            R += sample(data, W, H, 0, x + ux * (oR + o), y + uy * (oR + o));
-            G += sample(data, W, H, 1, x + ux * o, y + uy * o);
-            B += sample(data, W, H, 2, x + ux * (oB + o), y + uy * (oB + o));
-          }
-          R /= taps; G /= taps; B /= taps;
-        }
-      } else {
-        const i = (y * W + x) * 4;
-        R = LIN8[data[i]]; G = LIN8[data[i + 1]]; B = LIN8[data[i + 2]];
-      }
-      if (inverse) { const k = displayGain(Math.max(R, G, B)); R *= k; G *= k; B *= k; }
-      let k = scale;
-      if (depth > 0) k *= 1 - depth * g;   // the light the lens loses here
-      if (p3) {
-        rgb[j] = (M[0][0] * R + M[0][1] * G + M[0][2] * B) * k;
-        rgb[j + 1] = (M[1][0] * R + M[1][1] * G + M[1][2] * B) * k;
-        rgb[j + 2] = (M[2][0] * R + M[2][1] * G + M[2][2] * B) * k;
-      } else {
-        rgb[j] = R * k; rgb[j + 1] = G * k; rgb[j + 2] = B * k;
-      }
-    }
-  }
-  return rgb;
-}
-
-/** extractLens with the Raddrizza transform: the same code with every tap bilinear at its mapped source position. */
-function extractLensMapped(data, W, H, p3, x0, y0, w, h, scale, geo, inverse, map) {
-  const { cx, cy, rMax, cov, dR, dB, blur, depth } = geo;
-  const M = P3_TO_REC2020, T = new Float64Array(2);
-  const at = (c, x, y) => { map(x, y, T); return sample(data, W, H, c, T[0], T[1]); };
-  const rgb = new Float32Array(w * h * 3);
-  const caOn = dR > 0;
-  let j = 0;
-  for (let y = y0; y < y0 + h; y++) {
-    const dy = y - cy;
-    for (let x = x0; x < x0 + w; x++, j += 3) {
-      const dx = x - cx, r = Math.sqrt(dx * dx + dy * dy);
-      const fi = (r / rMax) * LUT_N, f0 = fi | 0;
-      const g = f0 >= LUT_N ? cov[LUT_N] : cov[f0] + (cov[f0 + 1] - cov[f0]) * (fi - f0);
-      let R, G, B;
-      if (caOn && r > 0.5) {
-        const ux = dx / r, uy = (dy / r) * ANISO_Y;
-        const oR = dR * g, oB = dB * g, L = blur * g;
-        if (L < 0.5) {
           R = at(0, x + ux * oR, y + uy * oR); G = at(1, x, y); B = at(2, x + ux * oB, y + uy * oB);
         } else {
+          // Smear each channel along its own radial displacement (G too, at zero offset).
           const taps = Math.min(CA_TAPS, Math.max(3, Math.ceil(L) + 1));
           const step = L / (taps - 1), half = L / 2;
           R = G = B = 0;
@@ -193,10 +140,9 @@ function extractLensMapped(data, W, H, p3, x0, y0, w, h, scale, geo, inverse, ma
           R /= taps; G /= taps; B /= taps;
         }
       } else {
-        map(x, y, T);
-        R = sample(data, W, H, 0, T[0], T[1]); G = sample(data, W, H, 1, T[0], T[1]); B = sample(data, W, H, 2, T[0], T[1]);
+        R = at(0, x, y); G = at(1, x, y); B = at(2, x, y);
       }
-      if (inverse) { const k = displayGain(Math.max(R, G, B)); R *= k; G *= k; B *= k; }
+      const lift = displayGain(Math.max(R, G, B)); R *= lift; G *= lift; B *= lift;
       let k = scale;
       if (depth > 0) k *= 1 - depth * g;   // the light the lens loses here
       if (p3) {
