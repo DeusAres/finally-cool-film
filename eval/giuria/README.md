@@ -55,6 +55,10 @@ Rounds, ten raws (r06 ... r24), one judge each, "digital" out of ten: 7.23 as a 
   - *Greys "petrol", "lilac"*: no single cause. The stock's tint (X-Tra on the Frontier a* -6 -> +1 from L* 30 to 80 on the charts, ours -6 -> 0), blue or pink already in the raw, shade light on t08. Open: mids with a* >= 5 on 9 of our 15 Noritsu photos, 4 of 30 real ones; the charts say the opposite.
   - *Grain "laid on top"*: by tone, clumping, spectrum and colour as the real one. Deepest blacks (L* 1.5-4) .05-.13 in the exports against .30-.60. The view the judges see has 15-18 % less grain than the export at 1600 px (t05), one cause being `CLOUD_MIN_PX`.
   - **What the votes do follow: the camera.** Full reports: 10 camera raws mean 59, 7 over 50; 20 phone raws mean 38, 3 over 50. Subjects differ too, and every phone photo is 4:3, every camera one 3:2.
+- **The first thing that moves the votes: the frame and the lens, not the film (2026-12-27).** Ten phone photos (t01 t02 t03 t04 t07 t08 t09 u01 u03 u09), "probability of film", rule set before: +10 on the mean and most photos up. As they were against 3:2 centre crop + Vignettatura .45 + Aberrazione .6
+  + `LENS_BLUR_UM` 4 -> 9: **35 -> 62, 9 of 10 up** (two judges a deck, second deck swapped). Then the parts, each photo in all four forms over four decks, one judge a deck: 3:2 alone 49 (10 of 10 up), lens alone in 4:3 50, 3:2 + blur 51, 3:2 + corners and aberration 58. So the blur is not needed (the charts ask for 4);
+  corners and aberration were not split. The parts were read by other judges than the 35 and the 62. The chimney (t07) does not move.
+  Corners darker than the middle of their own band (top and bottom 12 % of the height), mean L*: 62 real scans -10.4 +-1.9, our camera raws -7.1 +-6.6, our phone raws -2.1 +-2.1 (composition counts too). Phones correct the falloff in the file. Not in the app yet: cutting the user's photos to 3:2 is theirs to decide.
 - **Amount of grain: closed (2026-12-27).** L* std of the finest band in the smoothest tenth of each tone, 1500 px, L* 5-15 / 15-30 / 30-45 / 45-60 / 60-75 / 75-92:
   | | |
   |---|---|
