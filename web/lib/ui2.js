@@ -1291,7 +1291,7 @@ body.u2desk .u2pre { padding-top: 12px; }
 /* Cornice: the styles, and under them what the chosen one has: limato's width (value and dial) or the holes' colour and the
    frame's number. On the phone the strip's chip is its title: that row's height goes to the two rows of buttons */
 .u2tr .cornice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; row-gap: 6px; } .cornice :is(#frameChips, #frameOptsRow) { grid-column: 1 / -1; }
-.cornice #frameChips button { flex: 1 1 auto; padding: 0 5px; } .cornice:has(#filedRow[hidden]) #frameOut { display: none; } .cornice #frameOut { font-size: 13px; line-height: 1.2; }
+.cornice #frameChips button { flex: 1 1 auto; min-width: 44px; padding: 0 5px; } .cornice:has(#filedRow[hidden]) #frameOut { display: none; } .cornice #frameOut { font-size: 13px; line-height: 1.2; }
 :not(.u2list) > .u2tr .cornice :is(.tilthead, #filedRow) { order: 1; } :not(.u2list) > .u2tr .cornice .tilthead label { display: none; } :not(.u2list) > .u2tr .cornice #frameOut { width: 72px; }
 :not(.u2list) > .u2tr .cornice:has(#filedRow[hidden]) .tilthead { display: none; } .u2list .cornice :is(.tilthead, #filedRow) { grid-column: 1 / -1; }
 .frameopts:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
