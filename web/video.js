@@ -199,15 +199,17 @@ async function develop(film, scanner, signal) {
 }
 
 // ---------- the page ----------
-const enable = (on) => { $('pick').disabled = !on; $('pickLabel').classList.toggle('off', !on); $('film').disabled = $('scanner').disabled = !on; };
-let url = '', made = null;
-$('pick').onchange = async () => {
-  file = $('pick').files[0]; $('pick').value = '';
+const enable = (on) => { $('pick').disabled = !on; $('pickLabel').classList.toggle('off', !on); };
+let url = '', made = null, again = false;
+$('pick').onchange = () => { file = $('pick').files[0] ?? file; $('pick').value = ''; run(); };
+/** Another film or scanner: the same clip again with it, in place of the one being developed. */
+$('film').onchange = $('scanner').onchange = () => { if (busy) { again = true; stop.abort(new Error('cambiato')); } else run(); };
+async function run() {
   if (!file || busy) return;
   busy = true; enable(false); stop = new AbortController(); notes.length = 0;
   for (const id of ['out', 'save', 'report', 'copy']) $(id).hidden = true;
   $('out').removeAttribute('src'); URL.revokeObjectURL(url); made = null; $('stop').hidden = false; $('bar').value = 0;
-  say('Apro il video…');
+  say(`Apro il video: ${filmOf($('film').value).short}, scanner ${$('scanner').selectedOptions[0].text}…`);
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
     const r = await develop($('film').value, $('scanner').value, stop.signal);
@@ -219,8 +221,9 @@ $('pick').onchange = async () => {
     if (stop.signal.aborted) say('Fermato.');
     else { say('Non è riuscito. Mandami il testo qui sotto.'); $('report').textContent = [e?.stack || e, ...notes, navigator.userAgent].join('\n'); $('report').hidden = $('copy').hidden = false; }
   } finally { awake?.release(); busy = false; enable(true); $('stop').hidden = $('bar').hidden = $('view').hidden = true; }
-};
-$('stop').onclick = () => stop?.abort(new Error('fermato'));
+  if (again) { again = false; run(); }
+}
+$('stop').onclick = () => { again = false; stop?.abort(new Error('fermato')); };
 $('save').onclick = () => {
   if (navigator.canShare?.({ files: [made] })) navigator.share({ files: [made] }).catch((e) => { if (e?.name !== 'AbortError') say(`Condivisione non riuscita: ${e.message}`); });
   else Object.assign(document.createElement('a'), { href: url, download: made.name }).click();
