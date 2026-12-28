@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.0**: **I video entrano nell'app.** (richiesta: "uguale a quello che abbiamo sulla nostra app per le foto")
+  - Un video si apre come una foto e si sistema prima, con gli stessi comandi: pellicola, ritaglio, formato, rotazione, luce, colori, effetti. Al posto della foto ferma gira un pezzetto del video; si ferma mentre tocchi qualcosa e poi riparte.
+  - Tre comandi solo suoi. Formato (Super 8, 16 mm, 35 mm cinema, 35 mm foto) cambia grana, lente, forma del quadro e velocità; Usura fa ballare il quadro, tremare la luce e aggiunge polvere e graffi; Punto sceglie il momento che vedi.
+  - "Sviluppa il video" lo fa tutto, fino a 1080p e con il suo audio, e poi si salva. Si può fermare. La pagina va lasciata aperta.
+  - Due pellicole da cinema, Kodak Vision3 50D e 250D, anche per le foto. Frontier e Noritsu non le leggono: con loro lo scanner è Nessuno, e quello di prima torna con una pellicola da foto. Grana e nitidezza sono stime, prese dalle Portra 160 e 400.
+  - Per ora sui video non ci sono Polvere, cornici, bordo e Hyper Tone, "Tutte le foto" li salta, e non si riprendono dopo aver chiuso la pagina. La vecchia pagina di prova porta qui.
 - **v7.29**: **Cornice nuova, Limato grezzo.** (richiesta con una foto pubblicata da Kodak come esempio)
   - Come una mascherina limata a mano: nero più largo del Limato, quattro lati di spessore diverso, un'estremità dentellata con un gradino. Le misure vengono dall'esempio, un po' più pulite.
   - I confini sono sfocati come là: quello della foto è circa sei volte più morbido che nelle altre cornici, quello esterno è più o meno nitido lungo il giro.
