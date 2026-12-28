@@ -79,18 +79,29 @@ const MADE = 'video-sviluppato', LOCK = 'fcf_video';
 const folder = () => navigator.storage.getDirectory();
 const made = new Set();   // the names of this page's finished ones
 let held = false;         // this page has videos: another one that starts does not take them for left over
-/** An empty file for a video: { handle, keep(): it is finished, and takes the place of the last one; drop() }. */
-export async function newMade() {
-  if (!held) { held = true; navigator.locks?.request(LOCK, { mode: 'shared' }, () => new Promise(() => {})); }
-  const dir = await folder(), name = `${MADE}-${Date.now()}.mp4`, handle = await dir.getFileHandle(name, { create: true });
+const hold = () => { if (!held) { held = true; navigator.locks?.request(LOCK, { mode: 'shared' }, () => new Promise(() => {})); } };
+/** An empty file for the video that will be saved as `as`: { handle, keep(): it is finished, and takes the place of the last one; drop() }. */
+export async function newMade(as) {
+  hold();
+  const dir = await folder(), name = `${MADE}-${Date.now()}-${as}`, handle = await dir.getFileHandle(name, { create: true });
   return { handle, keep: async () => { await dropMade(); made.add(name); }, drop: () => dir.removeEntry(name).catch(() => {}) };
 }
 /** This page's finished videos go: saved, or another one is there. */
 export async function dropMade() { for (const name of made) { made.delete(name); await (await folder()).removeEntry(name).catch(() => {}); } }
-/** At the start: those of a page that was closed before it saved them (nobody else has any: the lock). */
-export const dropLeftMade = () => navigator.locks?.request(LOCK, { ifAvailable: true }, async (lock) => {
-  if (!lock) return;
-  const dir = await folder(), names = [];
-  for await (const name of dir.keys()) if (name.startsWith(MADE)) names.push(name);
-  for (const name of names) await dir.removeEntry(name).catch(() => {});
-}).catch(() => {});   // no private folder (a private window)
+/** At the start: the finished video of a page that was closed before it saved it, this page's from now on (a File under its own name; null: none, or another
+ * page's: the lock). One left half way has no bytes yet (a file is written when it is closed) and goes. */
+export async function leftMade() {
+  let left = null;
+  await navigator.locks?.request(LOCK, { ifAvailable: true }, async (lock) => {
+    if (!lock) return;
+    const dir = await folder(), names = [];
+    for await (const name of dir.keys()) if (name.startsWith(MADE)) names.push(name);
+    names.sort();   // by their time: the last one made is the one to give back
+    for (const name of names.reverse()) {
+      const f = left ? null : await (await dir.getFileHandle(name)).getFile();
+      if (f?.size) { left = new File([f], name.replace(/^video-sviluppato-\d+-?/, '') || 'video.mp4', { type: 'video/mp4' }); made.add(name); } else await dir.removeEntry(name).catch(() => {});
+    }
+  }).catch(() => {});   // no private folder (a private window)
+  if (left) hold();
+  return left;
+}

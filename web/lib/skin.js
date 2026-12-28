@@ -173,7 +173,7 @@ body.ui2 #empty { color: var(--muted); gap: 12px; } #empty h2 { font-size: 27px 
 #empty #helloFilm { flex: 0 1 252px; min-height: 182px; /* two bands, the chosen one and a cut one: the list goes on */ width: 100%; max-width: 452px; margin: 4px 0; } @media (min-width: 484px) { #empty #helloFilm { border-radius: var(--r); } }
 @media (max-height: 720px) { #empty > img { width: 64px; height: 64px; } } @media (max-height: 650px) { body.ui2 #empty { gap: 9px; } }
 body.ui2 #empty .btn { width: min(calc(100% - 32px), 420px); min-height: 52px; border-radius: var(--r); background: var(--pri); color: var(--onpri); font: 600 17px ${FONT}; padding: 0 20px; } body.ui2 #empty .btn.ghost { background: none; color: var(--fg); border: 1.5px solid var(--fg); }
-:is(#helloResume, #helloDone):not([hidden]) { width: min(calc(100% - 32px), 420px); } #helloResume img { border-radius: 4px; }
+:is(#helloResume, #helloDone, #helloMade):not([hidden]) { width: min(calc(100% - 32px), 420px); } #helloResume img { border-radius: 4px; }
 .btn { border-radius: var(--r); } .btn.ghost { border-color: var(--line); } body.ui2 #logPanel { background: var(--bg); } body.ui2 #logPanel pre { background: var(--key); } body.ui2 #logPanel .btn { background: var(--pri); color: var(--onpri); border-radius: var(--r); } body.ui2 #logPanel .btn.ghost { background: none; color: var(--fg); border: 1.5px solid var(--fg); }
 .tip { background: var(--film) !important; color: #F0F2F1 !important; border: 0 !important; border-radius: var(--r) !important; font-size: 14px !important; }
 /* every control on one screen (E4): name over value, four to a row */

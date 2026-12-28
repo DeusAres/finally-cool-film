@@ -13,7 +13,7 @@ const KEY_S = 2;             // a key frame every 2 s (a choice)
 
 const CLIPS = 2;               // kept open, each with up to 8 MB of its file read (mediabunny's own cache): the one on screen and one a thumbnail is made of
 const clips = new Map();       // File -> its clip (a promise), the last used at the end
-/** The clip of `file`: { times (µs), seconds, w, h (upright), src, rot, input }. */
+/** The clip of `file`: { times (µs), seconds, w, h (upright), src, rot, tracks, sound }. */
 export function openClip(file, log) {
   const c = clips.get(file) ?? readClip(file, log).catch((e) => { clips.delete(file); throw unreadable(e, log); });
   clips.delete(file); clips.set(file, c);
@@ -32,7 +32,9 @@ async function readClip(file, log) {
   for await (const p of new MB.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) if (p.timestamp >= 0) times.push(Math.round(p.timestamp * 1e6));
   times.sort((a, b) => a - b);
   const src = await openSdrSource({ MB, track, log: (t) => log(`video: ${t}`), plan: colorPlan('sdr', await track.getColorSpace()) }), rot = track.rotation / 90;
-  return { input, times, src, rot, seconds: (times.at(-1) - times[0]) / 1e6, w: rot & 1 ? src.height : src.width, h: rot & 1 ? src.width : src.height };
+  const tracks = await input.getAudioTracks();
+  // sound: 'yes', its AAC track (an iPhone's spatial one beside it is not for a browser), copied as it is; 'other': only of a kind that is not copied; 'none'
+  return { times, src, rot, tracks, sound: tracks.some((t) => t.codec === 'aac') ? 'yes' : tracks.length ? 'other' : 'none', seconds: (times.at(-1) - times[0]) / 1e6, w: rot & 1 ? src.height : src.width, h: rot & 1 ? src.width : src.height };
 }
 /** The source frames nearest to each tick of `fps`, from the share `at` of the clip: [{ ts, dur, at }] in µs, at most `most`. A slower clip keeps its own. */
 export function pickFrames({ times }, fps, at = 0, most = Infinity) {
@@ -63,7 +65,7 @@ export async function still(file, at, log) {
   const clip = await openClip(file, log);
   let bmp = null;
   await readFrames(clip, pickFrames(clip, 24, at, 1), Math.min(1, SHORT_SIDE / Math.min(clip.w, clip.h)), 0, null, async (c) => { bmp = await createImageBitmap(c); }).catch((e) => { throw unreadable(e, log); });
-  return Object.assign(bmp, { seconds: clip.seconds });
+  return Object.assign(bmp, { seconds: clip.seconds, sound: clip.sound });
 }
 
 // ---------- 8-bit RGB -> video ----------
@@ -102,14 +104,14 @@ function toFrame(px, w, h, lut, nv, timestamp, duration) {
 
 // ---------- the finished file ----------
 const IN_MEMORY = 150e6;   // bytes: a browser without a private folder (a private window) keeps the file in memory, up to half a minute of it (a choice: past it an iPhone's page is closed)
-/** An MP4 being written (w, h even), with the clip's own sound as it is (its AAC track; an iPhone's spatial one beside it is not for a browser). */
-export async function openWriter(clip, w, h, fps, log) {
+/** An MP4 being written (w, h even) to be saved as `name`, with the clip's own sound as it is (its AAC track). */
+export async function openWriter(clip, w, h, fps, name, log) {
   let made = null, target;
   const bitrate = Math.round(BITRATE * Math.max(0.4, w * h / (1920 * 1080)));
   const need = clip.seconds * bitrate / 8, disk = await navigator.storage?.estimate?.().catch(() => null), room = `servono circa ${Math.ceil(need / 1e8) / 10} GB liberi per questo video`;
   if (disk?.quota && disk.quota - disk.usage < need) throw new Error(`Non c’è spazio: ${room}`);
   try {
-    made = await newMade();
+    made = await newMade(name);
     target = new MB.StreamTarget(await made.handle.createWritable(), { chunked: true, chunkSize: 2 ** 22 });   // 4 MB at a time (a choice)
   } catch (e) {
     await made?.drop(); made = null;
@@ -127,7 +129,7 @@ export async function openWriter(clip, w, h, fps, log) {
     } });
   out.addVideoTrack(enc, { frameRate: fps });
   let sound = null;
-  for (const t of await clip.input.getAudioTracks()) if (!sound && t.codec === 'aac') sound = { config: await t.getDecoderConfig(), packets: new MB.EncodedPacketSink(t).packets(), to: new MB.EncodedAudioPacketSource('aac') };
+  for (const t of clip.tracks) if (!sound && t.codec === 'aac') sound = { config: await t.getDecoderConfig(), packets: new MB.EncodedPacketSink(t).packets(), to: new MB.EncodedAudioPacketSource('aac') };
   if (sound) out.addAudioTrack(sound.to); else log('video: no AAC sound');
   try { await out.start(); } catch (e) { await cancel(); throw e; }
   const nv = new Uint8Array(w * h * 1.5), lut = levelsOf709(), start = clip.times[0] / 1e6;

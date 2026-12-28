@@ -9,7 +9,7 @@ import { ACTION_MS } from './pill.js';
 
 const KEEP_MS = 1000;   // after the last render: past a run of − / + steps (ui2.js STEP_MS 600), so that it stays one undo step (a choice)
 
-/** `api`: { photo(); steady(): nothing is opening, landing or being put back; roll(): { cur, items } (rollview.js kept); open(roll); log }.
+/** `api`: { photo(); steady(): nothing is opening, landing or being put back; roll(): { cur, items } (rollview.js kept), movies: how many videos are not among them; open(roll); log }.
  * Returns { changed(): call it after each full render, each redraw of the frame and the dust, each change of the roll;
  * waiting(): null, or what opens the roll still offered on the welcome: another begun in its place gives it back for a while, and is not written over it before }. */
 export function initResume(box, api) {
@@ -26,20 +26,20 @@ export function initResume(box, api) {
     }
     busy = true;
     try {
-      const { cur, items } = api.roll();
+      const { cur, items, movies } = api.roll();
       // what is kept already, at once: the edits first, then the files still missing, from the photo in hand on
-      await write(cur, items);
+      await write(cur, items, movies);
       for (const it of [...items.slice(cur), ...items.slice(0, cur)]) {
         if (stored.has(it.id) || refused.has(it.id)) continue;
         try { await putFile(it.id, it.file); stored.add(it.id); } catch (e) { refused.add(it.id); api.log(`riprendi: ${it.file.name} not kept (${e?.message || e})`); continue; }
-        await write(cur, items);
+        await write(cur, items, movies);
       }
     } catch (e) { api.log(`riprendi: not kept (${e?.message || e})`); } finally { busy = false; }
   }
-  async function write(cur, items) {
+  async function write(cur, items, movies) {
     const here = items.filter((it) => stored.has(it.id));
     if (!here.length) return;
-    await putRoll({ cur: Math.max(0, here.indexOf(items[cur])), of: items.length, items: here.map(({ file, ...it }) => ({ ...it, name: file.name })) });
+    await putRoll({ cur: Math.max(0, here.indexOf(items[cur])), of: items.length, movies, items: here.map(({ file, ...it }) => ({ ...it, name: file.name })) });
     const ids = new Set(here.map((it) => it.id));
     for (const id of stored) if (!ids.has(id)) stored.delete(id);   // putRoll dropped their files
   }
@@ -53,7 +53,8 @@ export function initResume(box, api) {
     box.innerHTML = '<button class="u2go" id="u2resume"><img alt=""><span><b></b><i></i></span></button><button class="u2ib" id="u2forget" aria-label="Non riprendere">✕</button>';
     box.querySelector('b').textContent = n > 1 ? 'Riprendi il rullino' : 'Riprendi';
     if (src) box.querySelector('img').src = src; else box.querySelector('img').hidden = true;
-    box.querySelector('i').textContent = n > 1 || r.of > n ? `${n} foto${r.of > n ? ` su ${r.of}: per le altre non c’era spazio` : ''}` : it.name;
+    const lost = r.movies ? ` · ${r.movies > 1 ? 'i video vanno riaperti' : 'il video va riaperto'}` : '';   // a copy of each is hundreds of MB: not kept
+    box.querySelector('i').textContent = n > 1 || r.of > n ? `${n} foto${r.of > n ? ` su ${r.of}: per le altre non c’era spazio` : ''}${lost}` : it.name + lost;
     box.hidden = false; left = r;
     box.querySelector('#u2resume').onclick = take;
     box.querySelector('#u2forget').onclick = () => { left = null; done(); dropRoll(); };

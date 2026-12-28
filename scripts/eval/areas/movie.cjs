@@ -68,6 +68,16 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
   await reel(true); const video = await hash('view'); await p.setInputFiles('#pick', { ...clip, name: 'rotto.mov', buffer: clip.buffer.subarray(0, 9000) }); await says(/^Errore/, 10000).catch(() => {}); ok('a broken video says so', /non si apre/.test(await p.textContent('#status')), await p.textContent('#status')); ok('the one before is still there', await hash('view') === video && await p.evaluate(() => !document.getElementById('export').disabled));
   await p.setInputFiles('#pick', photo); await p.waitForFunction(() => !document.body.classList.contains('movie')); await settled(); await p.waitForTimeout(700); ok('a photo after a video: a plain photo', await hash('view') === plain && await reel(false, 100), `${await hash('view')} ${plain}`);
 
+  // the finished video nobody saved: still there after a photo is developed and saved, and after the page is closed
+  await develop(); await says(/^Esportata/); await p.waitForSelector('#u2share'); await p.evaluate(() => { navigator.share = ({ files }) => { window.shared = files[0]; return Promise.resolve(); }; });
+  await p.click('#u2share'); await p.waitForTimeout(600); ok('the photo is the one saved', /\.jpe?g$/.test(await p.evaluate(() => window.shared.name)));
+  await p.evaluate(() => { navigator.share = ({ files }) => { window.shared = files[0]; return Promise.reject(new DOMException('closed', 'AbortError')); }; });
+  await sheet(); f = await offered(); ok('a photo saved leaves the video before it to save', f.n === 18, JSON.stringify(f));
+  await p.reload(); await says(/^Pronto/); await p.waitForSelector('#helloMade:not([hidden])', { timeout: 5000 }).catch(() => {});
+  if (await p.isVisible('#u2made')) { await p.click('#u2made'); f = await p.evaluate(async () => ({ name: window.shared.name, size: (await window.shared.arrayBuffer()).byteLength })); } else f = { name: 'none' };
+  ok('and the page closed: it is offered again, whole', /^clip_.*\.mp4$/.test(f.name) && f.size > 1000, JSON.stringify(f));
+  await p.setInputFiles('#pick', photo); await settled(); await sheet(); ok('also beside a photo opened first', await p.isVisible('#u2share')); await closed();
+
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`movie: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

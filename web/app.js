@@ -36,7 +36,6 @@ import { initPeek } from './lib/peek.js';
 import { awake, developRoll } from './lib/roll.js';
 import { CINE_BASE, GAUGES, WEAR_FULL, drawMarks, isMovie, leakAt, momentStep, wearOf } from './lib/cine.js';
 import { initLibrary } from './lib/library.js';
-import { dropLeftMade } from './lib/catalog.js';
 import { initResume } from './lib/resume.js';
 import { initRoll } from './lib/rollview.js';
 import { gritOf } from './lib/grit.js';
@@ -1011,7 +1010,7 @@ async function loadPhoto(file, fresh = true) {
       } finally { bitmap.close(); }
       log(`decoded ${size.w}x${size.h}, preview ${preview.w}x${preview.h}, p3=${preview.p3}`);
       rotPending = 0;
-      photo = { file, size, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0, phone, seconds: bitmap.seconds, at: CINE_BASE.moment };
+      photo = { file, size, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0, phone, seconds: bitmap.seconds, sound: bitmap.sound, at: CINE_BASE.moment };
       bindPreview(preview); startFrame(prev);
     }
     if (gpu) log(`loaded${gpuMemory()}`);
@@ -1521,7 +1520,7 @@ async function exportMovie(deliver) {
     const key = exportKey(), u = ui(), crop = cropUI.crop();
     while (rendering) await sleep(20);
     prepareScanner(u.ev, u);
-    const s = movieShot(u, crop), { file, rot, phone: { fps } } = s.photo, t0 = performance.now();
+    const s = movieShot(u, crop), { file, rot, phone: { fps } } = s.photo, name = `${photoName()}_${filmOf(s.film).tag}.mp4`, t0 = performance.now();
     status('Esporto: leggo il video…');
     const { SHORT_SIDE, openClip, openWriter, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(file, log);
     signal.throwIfAborted();
@@ -1533,7 +1532,7 @@ async function exportMovie(deliver) {
       const pv = pixelsOf(c);
       if (!run) {
         run = runOf(s, pv.w, pv.h, list.length); px = new ImageData(run.w, run.h, { colorSpace: OUT_SPACE });
-        out = await openWriter(clip, run.w, run.h, fps, log);
+        out = await openWriter(clip, run.w, run.h, fps, name, log);
       }
       await developFrame(s, pv, run, n, px.data, leakAt(list[n].at / 1e6, clip.seconds, s.photo.grainSeed));
       await out.add(px.data, list[n].at);
@@ -1545,7 +1544,7 @@ async function exportMovie(deliver) {
     const secs = (performance.now() - t0) / 1000;
     log(`export video ${run.w}x${run.h} ${list.length} frames at ${fps} fps, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s (${Math.round(1000 * secs / list.length)} ms a frame)`);
     status(`Esportato: ${run.w}×${run.h}, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
-    deliver(new Blob([made], { type: 'video/mp4' }), `${photoName()}_${filmOf(s.film).tag}.mp4`, key);
+    deliver(new Blob([made], { type: 'video/mp4' }), name, key);
   } catch (e) {
     await out?.cancel();
     if (signal.aborted) status('Fermato');
@@ -2099,7 +2098,7 @@ if (UI2) {
     cropGrid: (on) => cropUI.guide(on), cropMoved: () => !!photo && cropMoved(cropUI.state(), photo.phone, photo.preview.w, photo.preview.h), fit: (how) => fitToScreen(how), peek, library: () => lib,
     scannerWith: (id) => scannerFor(id, scanChoice),
     format: (id, v) => FORMAT[id](v, shownOf()),
-    landed, exportFull, exportRoll, movie: () => onMovie(), clip: () => ({ seconds: photo.seconds, fps: photo.phone.fps }), stopMovie: () => movieStop?.abort(new Error('fermato')), exportKey, photoName, addFiles,
+    landed, exportFull, exportRoll, movie: () => onMovie(), clip: () => ({ seconds: photo.seconds, sound: photo.sound, fps: photo.phone.fps }), stopMovie: () => movieStop?.abort(new Error('fermato')), exportKey, photoName, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   /** Between a cell and the editor (the Libreria's, the roll's). */
@@ -2131,7 +2130,7 @@ if (UI2) {
     photo: () => photo, steady: () => !(rolling || loadingPhoto || renderHold || landing || restoring || exporting),
     open: (r) => roll.reopen(r), log,
     // not the videos: a copy of each is hundreds of MB
-    roll: () => { const { cur, items } = roll.kept(), kept = items.filter((it) => !isMovie(it.file)); return { cur: Math.max(0, kept.indexOf(items[cur])), items: kept }; },
+    roll: () => { const { cur, items } = roll.kept(), kept = items.filter((it) => !isMovie(it.file)); return { cur: Math.max(0, kept.indexOf(items[cur])), items: kept, movies: items.length - kept.length }; },
   });
   roll.onChange(() => resume.changed());
 }
@@ -2191,7 +2190,6 @@ if ('serviceWorker' in navigator && !BUILD_ID.startsWith('__')) {
   navigator.serviceWorker.register('sw.js').catch((e) => log('sw: ' + (e?.message || e)));
   navigator.storage?.persist?.().then((ok) => log(`storage persist: ${ok}`), () => {});
 }
-dropLeftMade();
 checkUpdate();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 addEventListener('pageshow', (e) => { if (e.persisted) checkUpdate(); });
