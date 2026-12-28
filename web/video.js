@@ -1,5 +1,5 @@
 // A trial, apart from the app (user, 2026-12-28: "una cosa veloce"): how fast a phone develops a video. The first SECONDS of a clip, decoded and brought to
-// SDR by finally-compress-video's own path (vendor/fcv), each frame through the engine with the app's starting look, HEVC out, no audio.
+// SDR by finally-compress-video's own path (vendor/fcv), each frame through the engine with the app's starting look, HEVC out, the clip's own sound beside it.
 // `params` and `measure` are app.js renderParams / autoSetup / v4Anchors with every slider at its start: app.js exports nothing. If video enters the app
 // they become one module and this file goes.
 import { sf, bootEngine, loadFilm, PAPER, BASE_PARAMS, deepMerge, inputParams, jpegThumb } from './lib/common.js';
@@ -10,7 +10,7 @@ import { LENS_BLUR_UM, NARROWBAND, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONT
 import { INPUT_WGSL, inputUniform } from './lib/lens-gpu.js';
 import { OUTPUT_WGSL, packParams } from './lib/output.js';
 import { invertAnchors, invertUniform } from './lib/invert.js';
-import { lensBase } from './lib/phonelens.js';
+import { GAUGES, LENS, WEAR, drawMarks, lensAt, softEdges, wearOf } from './lib/cine.js';
 import { gritOf } from './lib/grit.js';
 import { FULL } from './lib/tilt.js';
 import * as MB from './vendor/fcv/vendor/mediabunny-1.65.1.min.mjs';
@@ -18,13 +18,12 @@ import { openSdrSource, pickSdrCodec, CS709, VUI709 } from './vendor/fcv/app/lib
 import { colorPlan } from './vendor/fcv/app/lib/colorinfo.js';
 import { patchHvcC } from './vendor/fcv/app/lib/hevc-vui.js';
 
-const SECONDS = 10, FPS = 24, SHORT_SIDE = 1080;
+const SECONDS = 10, SHORT_SIDE = 1080;
 const BITRATE = 40e6;        // the grain is new in every frame and the encoder throws it away first. Left of it in a flat sky (x265 without B frames standing in for the
                              // phone's encoder, Gold 200): 36 mm 9 % at 24 Mbps, 32 % at 40; 16 mm 59 % and 69 %; Super 8 77 % and 84 %. Above, little more
 const KEY_S = 2;             // a key frame every 2 s (a choice)
 const SHOW_EVERY = 6;        // the page shows one frame in six: showing is not what is timed
-// The camera's film: the width of its picture in mm, from memory (not checked against the SMPTE standards).
-const GAUGES = [[5.79, 'Super 8'], [10.26, '16 mm'], [24.89, '35 mm cinema'], [36, '35 mm foto']], GAUGE_DEFAULT = 10.26;
+const GAUGE_DEFAULT = 10.26;
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const SCENE_GREY = 0.18, MEDIAN_EV = -1, GREY_PX = 8, GREY_RAMP_EV = Array.from({ length: 13 }, (_, i) => -4.5 + 0.75 * i);   // app.js v4Anchors
 const AUTO_EV = [-2, 2.5];   // app.js AUTO_EV_MIN / MAX
@@ -111,8 +110,13 @@ function toFrame(px, w, h, lut, nv, timestamp, duration) {
 }
 
 // ---------- the clip ----------
-/** The source frames nearest to each FPS tick of the first SECONDS: [{ ts, dur }] in µs. A slower clip keeps its own frames. */
-async function pickFrames(track) {
+/** The clip's sound as it is: its AAC track (an iPhone's spatial one beside it is not for a browser), or null. */
+async function soundOf(input) {
+  for (const t of await input.getAudioTracks()) if (t.codec === 'aac') return { track: t, config: await t.getDecoderConfig(), packets: new MB.EncodedPacketSink(t).packets() };
+  return null;
+}
+/** The source frames nearest to each tick of the film's speed of the first SECONDS: [{ ts, dur }] in µs. A slower clip keeps its own frames. */
+async function pickFrames(track, FPS) {
   const all = [];
   for await (const p of new MB.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) {
     if (p.timestamp >= 0) all.push(Math.round(p.timestamp * 1e6));
@@ -128,16 +132,22 @@ async function pickFrames(track) {
   return out;
 }
 
+/** The largest centred cut of that aspect (as the clip lies: upright or wide), in even px; null: the whole picture. */
+function shape([W, H], aspect) {
+  if (!aspect) return [W, H];
+  const a = W >= H ? aspect : 1 / aspect, even = (v) => 2 * Math.floor(v / 2);
+  return W / H > a ? [even(H * a), H] : [W, even(W / a)];
+}
 async function develop(look, signal) {
-  const { film, scanner, gauge } = look;
+  const { film, scanner } = look, gauge = GAUGES.find((g) => g.mm === look.gauge), FPS = gauge.fps;
   const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack();
   if (!track) throw new Error('In questo file non trovo un video');
   await loadFilm(film);
-  const frames = await pickFrames(track), rot = track.rotation / 90;
+  const frames = await pickFrames(track, FPS), rot = track.rotation / 90;
   const src = await openSdrSource({ MB, track, log: note, plan: colorPlan('sdr', await track.getColorSpace()) });
   const s = Math.min(1, SHORT_SIDE / Math.min(src.width, src.height)), even = (v) => 2 * Math.round(v * s / 2);
-  const cw = even(src.width), ch = even(src.height), [w, h] = rot & 1 ? [ch, cw] : [cw, ch];
+  const cw = even(src.width), ch = even(src.height), [w, h] = shape(rot & 1 ? [ch, cw] : [cw, ch], look.whole ? null : gauge.aspect);
   const codec = await pickSdrCodec(w, h, FPS);
 
   const eng = new sf.Engine(profileOf(film), PAPER, JSON.stringify(deepMerge(BASE_PARAMS, inputParams(true), stockParams(film), { io: { output_gamut_compress: { algorithm: 'off' } } })));
@@ -149,36 +159,53 @@ async function develop(look, signal) {
       if (codec.kind === 'hevc') try { c.description = patchHvcC(new Uint8Array(c.description), VUI709); } catch (e) { note(`VUI: ${e.message}`); }
     } });
   out.addVideoTrack(enc, { frameRate: FPS });
+  const sound = await soundOf(input), start = frames[0].ts / 1e6, voice = sound && new MB.EncodedAudioPacketSource('aac');
+  if (sound) out.addAudioTrack(voice); else note('nessun audio AAC nel video');
   await out.start();
+  let heard = await sound?.packets.next();
+  /** The sound up to `t` s of the clip, a few packets at a time beside the pictures. */
+  const hear = async (t) => {
+    for (; heard && !heard.done && heard.value.timestamp - start < t; heard = await sound.packets.next()) {
+      const at = heard.value.timestamp - start;
+      if (at >= 0) await voice.add(heard.value.clone({ timestamp: at }), { decoderConfig: sound.config });
+    }
+  };
 
   const read = new OffscreenCanvas(w, h).getContext('2d', { colorSpace: 'display-p3', willReadFrequently: true });
   const view = $('view'), vctx = view.getContext('2d'); view.width = w; view.height = h;
   const px = new Uint8ClampedArray(w * h * 4), bytes = new Uint8Array(px.buffer), nv = new Uint8Array(w * h * 1.5), lut = levelsOf709();
-  const lens = { ca: lensBase('ca', true) ** 2, vignette: lensBase('vignette', true), falloff: 0 };   // app.js lensOf
+  const lens = lensAt(gauge, look.lens);
   const T = { lettura: [], sviluppo: [], scrittura: [], totale: [] };
-  let set = null, uniform, pack, n = 0, last = now(), t0 = last;
+  const wear = wearOf(gauge, look.wear, Math.random() * 2 ** 32, w, h), zoom = 1 + 2 * wear.reach / Math.min(w, h);
+  let set = null, light, pack, n = 0, last = now(), t0 = last;
   sf.alloc_frame(0, w, h);
   try {
     for await (const vf of src.frames(frames, null, signal, { width: cw, height: ch })) {
       const a = now();
+      const worn = wear.next();
       try {
-        read.setTransform(...[[1, 0, 0, 1, 0, 0], [0, 1, -1, 0, w, 0], [-1, 0, 0, -1, w, h], [0, -1, 1, 0, 0, h]][rot & 3]);
-        read.drawImage(vf, 0, 0, cw, ch);
+        read.setTransform(zoom, 0, 0, zoom, w / 2 + worn.dx, h / 2 + worn.dy);   // the gate's play
+        read.rotate(rot * Math.PI / 2);
+        read.drawImage(vf, -cw / 2, -ch / 2, cw, ch);
+        softEdges(read, w, h, lens.edge);
       } finally { vf.close(); }
       const data = read.getImageData(0, 0, w, h, { colorSpace: 'display-p3' }).data;
       for (let y = 0, k = stripRows(w); y < h; y += k) sf.set_frame_rows(0, data.subarray(y * w * 4, Math.min(h, y + k) * w * 4), y);
       if (!set) {
         const frame = { data, w, h, p3: true };
         set = measure(eng, frame, look);
-        uniform = inputUniform(w, h, 'p3', 0, 0, w, h, 1, lens, 2 ** set.ev, 0, 0, IDENTITY, 0, 0, 0, FULL, [0, 0, 0, 0], { w, h }, null, gritOf(frame));
+        const grit = gritOf(frame);
+        light = (ev) => inputUniform(w, h, 'p3', 0, 0, w, h, 1, lens, 2 ** (set.ev + ev), 0, 0, IDENTITY, 0, 0, 0, FULL, [0, 0, 0, 0], { w, h }, null, grit);
         pack = packParams(set.inv);
         view.hidden = false; $('bar').hidden = false;
       }
       const b = now();
       eng.update(JSON.stringify(params(look, set.auto, (n * 0x9e3779b1) >>> 0, w, h)));   // every frame of film has its own grain
       sf.use_frame();
-      await eng.process_frame(INPUT_WGSL, uniform, DISPLAY_GAIN_LUT, w, h, OUTPUT_WGSL, pack, bytes);
+      await eng.process_frame(INPUT_WGSL, light(worn.ev), DISPLAY_GAIN_LUT, w, h, OUTPUT_WGSL, pack, bytes);
       const c = now();
+      drawMarks(px, w, h, worn.marks);
+      await hear((n + 1) / FPS);
       const sample = new MB.VideoSample(toFrame(px, w, h, lut, nv, frames[n].at, Math.round(1e6 / FPS)));
       await enc.add(sample); sample.close();
       if (n % SHOW_EVERY === 0) vctx.putImageData(new ImageData(px, w, h), 0, 0);
@@ -192,7 +219,7 @@ async function develop(look, signal) {
   } catch (e) { await out.cancel().catch(() => {}); throw e; } finally { eng.free(); sf.free_frame(0); input.dispose?.(); }
   const sec = (now() - t0) / 1000, k = Math.max(2, n >> 2), avg = (x) => x.reduce((p, q) => p + q, 0) / x.length, f = (v) => Math.round(v);
   const report = [
-    `${filmOf(film).short} · ${scanner} · ${GAUGES.find(([mm]) => mm === gauge)?.[1] ?? gauge} · ${w}×${h} · ${n} fotogrammi`,
+    `${filmOf(film).short} · ${scanner} · ${gauge.name} · ${w}×${h} · ${n} fotogrammi a ${FPS} fps`,
     `Un fotogramma: ${f(avg(T.totale.slice(1)))} ms in media`,
     `  lettura ${f(median(T.lettura))} · sviluppo ${f(median(T.sviluppo))} · scrittura ${f(median(T.scrittura))}`,
     `All'inizio ${f(avg(T.totale.slice(1, k + 1)))} ms, alla fine ${f(avg(T.totale.slice(-k)))} ms`,
@@ -205,19 +232,23 @@ async function develop(look, signal) {
 
 // ---------- the page ----------
 const enable = (on) => { $('pick').disabled = !on; $('pickLabel').classList.toggle('off', !on); };
+/** A movie stock never went through a photo lab's Frontier or Noritsu: it has none, and its row goes. */
+const isCine = () => CINE_FILMS.some((f) => f.id === $('film').value);
+const scannerOf = () => (isCine() ? 'none' : $('scanner').value);
+const rows = () => { $('scannerRow').hidden = isCine(); };
 let url = '', made = null, again = false;
 $('pick').onchange = () => { file = $('pick').files[0] ?? file; $('pick').value = ''; run(); };
 /** Another film, gauge or scanner: the same clip again with it, in place of the one being developed. */
-$('film').onchange = $('scanner').onchange = $('gauge').onchange = () => { if (busy) { again = true; stop.abort(new Error('cambiato')); } else run(); };
+$('film').onchange = $('scanner').onchange = $('gauge').onchange = $('wear').onchange = $('lens').onchange = $('cut').onchange = () => { rows(); if (busy) { again = true; stop.abort(new Error('cambiato')); } else run(); };
 async function run() {
   if (!file || busy) return;
   busy = true; enable(false); stop = new AbortController(); notes.length = 0;
   for (const id of ['out', 'save', 'report', 'copy']) $(id).hidden = true;
   $('out').removeAttribute('src'); URL.revokeObjectURL(url); made = null; $('stop').hidden = false; $('bar').value = 0;
-  say(`Apro il video: ${filmOf($('film').value).short}, ${$('gauge').selectedOptions[0].text}, scanner ${$('scanner').selectedOptions[0].text}…`);
+  say(`Apro il video: ${filmOf($('film').value).short}, ${$('gauge').selectedOptions[0].text}…`);
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
-    const r = await develop({ film: $('film').value, scanner: $('scanner').value, gauge: +$('gauge').value }, stop.signal);
+    const r = await develop({ film: $('film').value, scanner: scannerOf(), gauge: +$('gauge').value, wear: +$('wear').value, lens: +$('lens').value, whole: $('cut').value === 'whole' }, stop.signal);
     made = new File([r.blob], `${file.name.replace(/\.[^.]+$/, '')}_film.mp4`, { type: 'video/mp4' });
     url = URL.createObjectURL(made); $('out').src = url; $('report').textContent = r.report;
     for (const id of ['out', 'save', 'report', 'copy']) $(id).hidden = false;
@@ -239,10 +270,14 @@ for (const [label, films] of [['Da cinepresa', CINE_FILMS], ['Da fotografia', FI
   const g = document.createElement('optgroup'); g.label = label;
   g.append(...films.map((f) => new Option(f.name, f.id))); $('film').append(g);
 }
-for (const [mm, name] of GAUGES) $('gauge').add(new Option(name, mm));
+for (const g of GAUGES) $('gauge').add(new Option(`${g.name}, ${g.fps} fps`, g.mm));
+for (const [v, name] of WEAR) $('wear').add(new Option(name, v));
+for (const [v, name] of LENS) $('lens').add(new Option(name, v));
+$('wear').value = $('lens').value = '1';
 $('gauge').value = GAUGE_DEFAULT;
 $('film').value = store.get('fcf_film') || FILM_DEFAULT; if (!$('film').value) $('film').value = FILM_DEFAULT;
 $('scanner').value = store.get('fcf_scanner') || 'none'; if (!$('scanner').value) $('scanner').value = 'none';
+rows();
 (async () => {
   if (!('VideoDecoder' in window) || !('VideoEncoder' in window)) throw new Error('Questo browser non legge o scrive i video');
   if (!await bootEngine()) throw new Error('Qui manca WebGPU');

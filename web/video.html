@@ -27,16 +27,19 @@
 </head>
 <body>
 <h1>Prova video</h1>
-<p>Sviluppa i primi 10 secondi, a 1080p e 24 fotogrammi al secondo, senza audio. Il video resta sul telefono. Tieni la pagina aperta.</p>
+<p>Sviluppa i primi 10 secondi a 1080p, con il loro audio. Il video resta sul telefono. Tieni la pagina aperta.</p>
 <label class="row">Pellicola <select id="film"></select></label>
 <label class="row">Formato <select id="gauge"></select></label>
-<label class="row">Scanner <select id="scanner"><option value="none">Nessuno</option><option value="frontier">Frontier</option><option value="noritsu">Noritsu</option></select></label>
+<label class="row">Taglio <select id="cut"><option value="film">Della pellicola</option><option value="whole">Video intero</option></select></label>
+<label class="row">Lente <select id="lens"></select></label>
+<label class="row">Difetti della pellicola <select id="wear"></select></label>
+<label class="row" id="scannerRow">Scanner <select id="scanner"><option value="none">Nessuno</option><option value="frontier">Frontier</option><option value="noritsu">Noritsu</option></select></label>
 <label class="btn off" id="pickLabel">Scegli un video<input type="file" id="pick" accept="video/*" disabled></label>
 <button class="btn quiet" id="stop" hidden>Ferma</button>
 <div id="status" role="status">Caricamento…</div>
 <progress id="bar" max="1" value="0" hidden></progress>
 <canvas id="view" hidden></canvas>
-<video id="out" controls playsinline loop muted hidden></video>
+<video id="out" controls playsinline loop hidden></video>
 <button class="btn" id="save" hidden>Salva il video</button>
 <pre id="report" hidden></pre>
 <button class="btn quiet" id="copy" hidden>Copia i tempi</button>
