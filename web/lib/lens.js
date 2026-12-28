@@ -51,7 +51,7 @@ const VIG_KNEE = 0.55;      // where the mechanical cutoff starts, fraction of r
 const LUT_N = 2048;
 
 // Shared with the WebGPU implementation (lens-gpu.js).
-export const LENS_CONST = { CA_TAPS, ANISO_Y, VIG_T, VIG_KNEE };
+export const LENS_CONST = { CA_MAX, CA_BLUE_K, CA_TAPS, ANISO_Y, VIG_MAX, VIG_T, VIG_KNEE };
 export const lensActive = (l) => l.ca > 0 || l.vignette > 0;
 
 // Coverage curve: 0 on the axis, 1 at the farthest corner.

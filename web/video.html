@@ -22,27 +22,44 @@
   #status { margin: 14px 0; color: #eee; }
   canvas, video { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; margin-top: 12px; background: #000; }
   pre { white-space: pre-wrap; word-break: break-word; font: 13px/1.5 ui-monospace, Menlo, monospace; background: #1c1c1c; border-radius: 10px; padding: 12px; margin: 14px 0 0; }
+  #view { touch-action: none; }
+  #tape { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  #cutStep, #play { margin-top: 14px; }
+  input[type=range] { flex: 1; max-width: 60%; min-height: 44px; accent-color: #e8a33d; }
+  details { margin-top: 18px; color: #aaa; }
+  summary { min-height: 44px; line-height: 44px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <h1>Prova video</h1>
-<p>Sviluppa i primi 10 secondi a 1080p, con il loro audio. Il video resta sul telefono. Tieni la pagina aperta.</p>
-<label class="row">Pellicola <select id="film"></select></label>
-<label class="row">Formato <select id="gauge"></select></label>
-<label class="row">Taglio <select id="cut"><option value="film">Della pellicola</option><option value="whole">Video intero</option></select></label>
-<label class="row">Lente <select id="lens"></select></label>
-<label class="row">Difetti della pellicola <select id="wear"></select></label>
-<label class="row" id="scannerRow">Scanner <select id="scanner"><option value="none">Nessuno</option><option value="frontier">Frontier</option><option value="noritsu">Noritsu</option></select></label>
-<label class="btn off" id="pickLabel">Scegli un video<input type="file" id="pick" accept="video/*" disabled></label>
-<button class="btn quiet" id="stop" hidden>Ferma</button>
+<p>Il video intero su pellicola, con il suo audio. Resta sul telefono. Tieni la pagina aperta mentre lavora.</p>
+<canvas id="view" hidden></canvas>
+<video id="tape" playsinline loop preload="auto"></video>
+<video id="out" controls playsinline loop hidden></video>
 <div id="status" role="status">Caricamento…</div>
 <progress id="bar" max="1" value="0" hidden></progress>
-<canvas id="view" hidden></canvas>
-<video id="out" controls playsinline loop hidden></video>
+<button class="btn quiet" id="stop" hidden>Ferma</button>
+<div id="filmStep">
+<label class="row">Pellicola <select id="film"></select></label>
+<label class="row">Formato <select id="gauge"></select></label>
+<label class="row" id="scannerRow">Scanner <select id="scanner"><option value="none">Nessuno</option><option value="frontier">Frontier</option><option value="noritsu">Noritsu</option></select></label>
+<label class="row" id="momentRow" hidden>Punto del video <input type="range" id="moment" min="0" max="1" step="0.01" value="0.5"></label>
+</div>
+<button class="btn quiet" id="play" hidden>Riproduci</button>
+<div id="cutStep" hidden>
+<label class="row">Taglio <select id="cut"><option value="film">Della pellicola</option><option value="whole">Intero</option><option value="1">Quadrato 1:1</option><option value="0.8">Verticale 4:5</option><option value="0.5625">Verticale 9:16</option><option value="1.77778">Orizzontale 16:9</option></select></label>
+<label class="row">Zoom <input type="range" id="zoom" min="1" max="2" step="0.01" value="1"></label>
+<label class="row">Lente <select id="lens"></select></label>
+<label class="row">Luce che entra <select id="light"></select></label>
+<label class="row">Difetti della pellicola <select id="wear"></select></label>
+</div>
+<button class="btn" id="develop" hidden>Sviluppa il video intero</button>
+<button class="btn" id="make" hidden>Prepara il video</button>
 <button class="btn" id="save" hidden>Salva il video</button>
-<pre id="report" hidden></pre>
-<button class="btn quiet" id="copy" hidden>Copia i tempi</button>
+<label class="btn off" id="pickLabel">Scegli un video<input type="file" id="pick" accept="video/*" disabled></label>
+<button class="btn quiet" id="back" hidden>Cambia pellicola</button>
+<details id="more" hidden><summary>Tempi e dettagli</summary><pre id="report"></pre><button class="btn quiet" id="copy">Copia i tempi</button></details>
 <script type="module" src="video.js"></script>
 </body>
 </html>
