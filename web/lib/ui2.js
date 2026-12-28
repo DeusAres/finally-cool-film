@@ -18,7 +18,7 @@ import { FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } fr
 import { onThumbDoubleTap, WORDS, stepOf } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
 import { TOUCH_SLOP_PX } from './viewport.js';
-import { allDone, dropDone } from './catalog.js';
+import { allDone, dropDone, dropMade } from './catalog.js';
 import { zipWriter } from './zip.js';
 import { MOTION_CSS, enter, leave, swap, pullDown, glow, reflow, reduced } from './motion.js';
 import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
@@ -297,6 +297,8 @@ export function initUI2(api) {
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { down = false; }, { capture: true });
   const commitSoon = () => { clearTimeout(stepTimer); stepTimer = setTimeout(() => (down ? commitSoon() : flush()), STEP_MS); };
   function flush() { if (stepTimer) { clearTimeout(stepTimer); stepTimer = 0; commit(); } }
+  /** Slider `id` is let go: its undo step by `take` (commit, commitSoon). Punto's once its frame is there, with the exposure that one asks for (app.js edit). */
+  const settled = (id, take) => { $(id).dispatchEvent(new Event('change', { bubbles: true })); if (id !== 'moment') take(); };
   // Undo / redo: taps that come while a state is still being put back add up (`want`) into the next one. An edit still landing (a turn
   // waiting for a render) lands first and is the step undone. `era`: the photo's history; another photo's leaves this one's walk behind.
   let want = 0, walking = false, era = 0;
@@ -586,14 +588,14 @@ export function initUI2(api) {
       const chip = dock.querySelector(`.u2t[data-t="${id}"]`);
       if (chip) { chip.classList.toggle('mod', modified(id)); chip.querySelector('.v').textContent = modified(id) ? valueOf(id) : ''; }
     };
-    r.onchange = () => { el.dispatchEvent(new Event('change', { bubbles: true })); commit(); };
+    r.onchange = () => settled(id, commit);
     // (once: a double click on the thumb is also a thumb double tap)
-    const reset = () => { if (!modified(id)) return; flush(); if (id in PART) $(PART[id]).value = baseOf(PART[id]); put(base); r.oninput(); commit(); haptic(); };
+    const reset = () => { if (!modified(id)) return; flush(); if (id in PART) $(PART[id]).value = baseOf(PART[id]); put(base); r.oninput(); settled(id, commit); haptic(); };
     // one step of the slider's own: the precision a finger on the track does not have
     steps.forEach((b) => b.onclick = () => {
       const v = Math.min(max, Math.max(min, +(+el.value + b.dataset.step * step).toFixed(4)));
       if (v === +el.value) return;
-      put(v); r.oninput(); el.dispatchEvent(new Event('change', { bubbles: true })); haptic(); commitSoon();
+      put(v); r.oninput(); haptic(); settled(id, commitSoon);
     });
     const tip = tipText(id);
     bindTip(q('.u2name'), tip); q('.u2ask').onclick = () => showTip(q('.u2name'), tip); q('.u2ask').ondblclick = () => reset(); q('.u2ask').hidden = !tip;
@@ -1028,7 +1030,7 @@ export function initUI2(api) {
   function share(j) {
     j.shared = true; j.note = null;
     const over = () => { if (j.many) { dropDone(); $('helloDone').hidden = true; } if (job !== j) return; job = null; if (exportSheet()) close(); };
-    navigator.share({ files: j.files }).then(over, (e) => {
+    navigator.share({ files: j.files }).then(() => { if (j.movie && job === j) dropMade(); over(); }, (e) => {
       if (e?.name !== 'AbortError') { if (j.many) zipDown(j.files); else download(j.files[0], j.files[0].name); over(); return; }
       j.shared = false;   // closed without saving: still to save
       if (job === j && !open) tellReady(j);
@@ -1140,8 +1142,8 @@ export function initUI2(api) {
     step(id, d) {
       const el = $(id), v = Math.min(+el.max, Math.max(+el.min, +(+el.value + d * stepOf(el)).toFixed(4)));
       if (v === +el.value) return;
-      el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
-      haptic(); commitSoon(); draw(false);
+      el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
+      haptic(); settled(id, commitSoon); draw(false);
     },
     note: pill.note, flush, picking, choosing: () => !!forSheet?.sheet, keepStage, openPicker, openTool, pickMany,
     // Libreria (lib/library.js): each photo keeps its own undo history

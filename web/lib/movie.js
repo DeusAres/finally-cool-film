@@ -4,22 +4,30 @@ import * as MB from '../vendor/fcv/vendor/mediabunny-1.65.1.min.mjs';
 import { openSdrSource, pickSdrCodec, CS709, VUI709 } from '../vendor/fcv/app/lib/sdrpath.js';
 import { colorPlan } from '../vendor/fcv/app/lib/colorinfo.js';
 import { patchHvcC } from '../vendor/fcv/app/lib/hevc-vui.js';
+import { newMade } from './catalog.js';
 
 export const SHORT_SIDE = 1080;   // the finished video's, px
 const BITRATE = 40e6;        // of a whole 1920 x 1080 (a smaller cut: its share). The grain is new in every frame and the encoder throws it away first. Left of it in a
                              // flat sky (x265 without B frames standing in for the phone's encoder, Gold 200): 36 mm 9 % at 24 Mbps, 32 % at 40; 16 mm 59 % and 69 %; Super 8 77 % and 84 %
 const KEY_S = 2;             // a key frame every 2 s (a choice)
 
-const clips = new WeakMap();   // File -> its clip (a promise)
+const CLIPS = 2;               // kept open, each with up to 8 MB of its file read (mediabunny's own cache): the one on screen and one a thumbnail is made of
+const clips = new Map();       // File -> its clip (a promise), the last used at the end
 /** The clip of `file`: { times (µs), seconds, w, h (upright), src, rot, input }. */
 export function openClip(file, log) {
-  if (!clips.has(file)) { const c = readClip(file, log); clips.set(file, c); c.catch(() => clips.delete(file)); }
-  return clips.get(file);
+  const c = clips.get(file) ?? readClip(file, log).catch((e) => { clips.delete(file); throw unreadable(e, log); });
+  clips.delete(file); clips.set(file, c);
+  if (clips.size > CLIPS) clips.delete(clips.keys().next().value);
+  return c;
+}
+/** A file that does not open, in plain words; the libraries' own go to the log. */
+function unreadable(e, log) {
+  log(`video: ${e?.name}: ${e?.message || e}`);
+  return new Error('Questo video non si apre: è rovinato o di un tipo che non conosco');
 }
 async function readClip(file, log) {
-  if (!('VideoDecoder' in window) || !('VideoEncoder' in window)) throw new Error('Questo browser non sa leggere i video');
   const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS }), track = await input.getPrimaryVideoTrack();
-  if (!track) throw new Error('In questo file non c’è un video');
+  if (!track) throw new Error('no video track');
   const times = [];
   for await (const p of new MB.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) if (p.timestamp >= 0) times.push(Math.round(p.timestamp * 1e6));
   times.sort((a, b) => a - b);
@@ -51,10 +59,10 @@ export async function readFrames(clip, list, scale, turn, signal, each) {
 export const pixelsOf = (c) => ({ data: c.getContext('2d').getImageData(0, 0, c.width, c.height, { colorSpace: 'display-p3' }).data, w: c.width, h: c.height, p3: true });
 /** The frame at the share `at` of the clip, no larger than the finished video, as an opened photo is (createImageBitmap). */
 export async function still(file, at, log) {
+  if (!('VideoDecoder' in window) || !('VideoEncoder' in window)) throw new Error('Questo browser non sa leggere i video');
   const clip = await openClip(file, log);
   let bmp = null;
-  await readFrames(clip, pickFrames(clip, 24, at, 1), Math.min(1, SHORT_SIDE / Math.min(clip.w, clip.h)), 0, null, async (c) => { bmp = await createImageBitmap(c); });
-  if (!bmp) throw new Error('Questo video non si legge');
+  await readFrames(clip, pickFrames(clip, 24, at, 1), Math.min(1, SHORT_SIDE / Math.min(clip.w, clip.h)), 0, null, async (c) => { bmp = await createImageBitmap(c); }).catch((e) => { throw unreadable(e, log); });
   return Object.assign(bmp, { seconds: clip.seconds });
 }
 
@@ -93,20 +101,25 @@ function toFrame(px, w, h, lut, nv, timestamp, duration) {
 }
 
 // ---------- the finished file ----------
-const MADE = 'video-sviluppato.mp4';   // in the browser's own storage: minutes of video (300 MB each) are too much to hold in memory; the next one takes its place
-const folder = () => navigator.storage.getDirectory();
-export const forget = async () => { try { await (await folder()).removeEntry(MADE); } catch { /* not there */ } };
+const IN_MEMORY = 150e6;   // bytes: a browser without a private folder (a private window) keeps the file in memory, up to half a minute of it (a choice: past it an iPhone's page is closed)
 /** An MP4 being written (w, h even), with the clip's own sound as it is (its AAC track; an iPhone's spatial one beside it is not for a browser). */
 export async function openWriter(clip, w, h, fps, log) {
-  let handle = null, target;
-  const need = clip.seconds * BITRATE / 8, disk = await navigator.storage?.estimate?.().catch(() => null);
-  if (disk?.quota && disk.quota - disk.usage < need) throw new Error(`Non c’è spazio: servono circa ${Math.ceil(need / 1e8) / 10} GB liberi per questo video`);
+  let made = null, target;
+  const bitrate = Math.round(BITRATE * Math.max(0.4, w * h / (1920 * 1080)));
+  const need = clip.seconds * bitrate / 8, disk = await navigator.storage?.estimate?.().catch(() => null), room = `servono circa ${Math.ceil(need / 1e8) / 10} GB liberi per questo video`;
+  if (disk?.quota && disk.quota - disk.usage < need) throw new Error(`Non c’è spazio: ${room}`);
   try {
-    handle = await (await folder()).getFileHandle(MADE, { create: true });
-    target = new MB.StreamTarget(await handle.createWritable(), { chunked: true, chunkSize: 2 ** 22 });   // 4 MB at a time (a choice)
-  } catch (e) { handle = null; log(`video: no disk (${e?.message || e}), kept in memory`); target = new MB.BufferTarget(); }
+    made = await newMade();
+    target = new MB.StreamTarget(await made.handle.createWritable(), { chunked: true, chunkSize: 2 ** 22 });   // 4 MB at a time (a choice)
+  } catch (e) {
+    await made?.drop(); made = null;
+    log(`video: no disk (${e?.message || e}), kept in memory`);
+    if (need > IN_MEMORY) throw new Error(`Qui non c’è spazio (è una finestra privata?): ${room}`);
+    target = new MB.BufferTarget();
+  }
   const codec = await pickSdrCodec(w, h, fps), out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target });
-  const enc = new MB.VideoSampleSource({ codec: codec.kind, bitrate: Math.round(BITRATE * Math.max(0.4, w * h / (1920 * 1080))), keyFrameInterval: KEY_S, latencyMode: 'quality',
+  const cancel = async () => { await out.cancel().catch(() => {}); await made?.drop(); };
+  const enc = new MB.VideoSampleSource({ codec: codec.kind, bitrate, keyFrameInterval: KEY_S, latencyMode: 'quality',
     onEncodedPacket: (_, meta) => {   // Safari's encoder does not say the colour (finally-compress-video): BT.709 in the container and in the stream
       const c = meta?.decoderConfig; if (!c) return;
       c.colorSpace = CS709;
@@ -116,22 +129,26 @@ export async function openWriter(clip, w, h, fps, log) {
   let sound = null;
   for (const t of await clip.input.getAudioTracks()) if (!sound && t.codec === 'aac') sound = { config: await t.getDecoderConfig(), packets: new MB.EncodedPacketSink(t).packets(), to: new MB.EncodedAudioPacketSource('aac') };
   if (sound) out.addAudioTrack(sound.to); else log('video: no AAC sound');
-  await out.start();
+  try { await out.start(); } catch (e) { await cancel(); throw e; }
   const nv = new Uint8Array(w * h * 1.5), lut = levelsOf709(), start = clip.times[0] / 1e6;
   let heard = await sound?.packets.next();
+  /** The sound up to `till`, s. Over before the pictures, its track is closed: the file writer waits for a packet of every open one, and kept all the video still to come in memory. */
+  async function hear(till) {
+    for (; heard && !heard.done && heard.value.timestamp - start < till; heard = await sound.packets.next()) {
+      const t = heard.value.timestamp - start;
+      if (t >= 0) await sound.to.add(heard.value.clone({ timestamp: t }), { decoderConfig: sound.config });
+    }
+    if (heard?.done) { heard = null; sound.to.close(); }
+  }
   return {
     codec: codec.kind,
     /** A developed frame (RGBA) at `at` µs, and the sound up to its end, a few packets at a time beside the pictures. */
     async add(px, at) {
-      const till = at / 1e6 + 1 / fps;
-      for (; heard && !heard.done && heard.value.timestamp - start < till; heard = await sound.packets.next()) {
-        const t = heard.value.timestamp - start;
-        if (t >= 0) await sound.to.add(heard.value.clone({ timestamp: t }), { decoderConfig: sound.config });
-      }
+      await hear(at / 1e6 + 1 / fps);
       const sample = new MB.VideoSample(toFrame(px, w, h, lut, nv, at, Math.round(1e6 / fps)));
       try { await enc.add(sample); } finally { sample.close(); }
     },
-    async close() { await out.finalize(); return handle ? handle.getFile() : new Blob([target.buffer]); },
-    cancel: () => out.cancel().catch(() => {}),
+    async close() { await out.finalize(); await made?.keep(); return made ? made.handle.getFile() : new Blob([target.buffer]); },
+    cancel,
   };
 }

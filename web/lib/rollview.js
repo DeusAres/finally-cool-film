@@ -26,7 +26,7 @@ const filmIn = (st) => filmOf(st.film).id;
 const withFilm = (st, id) => { const { film: _, ...rest } = st; return id === FILM_DEFAULT ? rest : { ...rest, film: id }; };
 
 /** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), whileOpening(fn, held), autoOn(): the
- * scanner's Auto is on, grow(img, from, here), grown(), shrink(to): between a cell and
+ * scanner's Auto is on, exporting(): an export runs, grow(img, from, here), grown(), shrink(to): between a cell and
  * the opened photo (app.js), live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
  * An item: app.js openItem's, and { look: the thumbnail's Blob, src: its URL, of: what it was made with, wide, dead: the file does not open }. */
 export function initRoll(api) {
@@ -42,6 +42,8 @@ export function initRoll(api) {
   const seen = () => body.classList.contains('u2roll');
   const mark = (it) => { it.stale = true; };
   const shown = (it) => (it === live ? api.now() : it);
+  /** No photo opens during an export (a video's takes minutes): the one asked for was taken for one that does not open. */
+  const held = () => api.exporting() && !!ui.note('Aspetta: prima finisco l’esportazione', { action: 'Ok' });   // (with a button the export’s own lines do not take its place: pill.js)
 
   // ---------- drawing ----------
   const evOf = (it) => { const { state, autoEv, off = 0 } = shown(it); return state?.v.ev ?? (autoEv === undefined ? null : autoEv + off); };
@@ -50,7 +52,7 @@ export function initRoll(api) {
     it.cell = document.createElement('button');
     it.cell.className = 'u2fr'; it.cell.setAttribute('role', 'option');
     it.cell.innerHTML = '<span class="im"><img alt="" hidden></span><span class="no"><em></em><em class="ad"></em></span>';
-    it.cell.onclick = () => { const i = items.indexOf(it); if (i === cur) open(); else bring(i); };
+    it.cell.onclick = () => { const i = items.indexOf(it); if (i === cur) open(); else if (!held()) bring(i); };
     return it.cell;
   }
   function paintCell(it, i) {
@@ -128,7 +130,7 @@ export function initRoll(api) {
   }
   async function go(d) {
     const i = cur + d;
-    if (!items[i]) return;
+    if (!items[i] || held()) return;
     if (live) { await api.landed(); if (cur + d !== i) return; }   // it is stowed before the next one covers it
     ui.flush(); stow(); hold(items[i]);
     if (!await bring(i) && cur === i) api.grown();
@@ -141,6 +143,7 @@ export function initRoll(api) {
   /** Another photo's settings before anyone touches it: the look of `st` (of the photo in hand) with its own exposure, lens (where that one's is its own) and crop, upright. */
   function plain(st) {
     const v = { ...st.v, ev: null };
+    v.moment = String(api.baseOf('moment'));   // a video's own
     if (api.autoOn()) for (const id of AUTO_KEYS) v[id] = null;
     for (const id of LENS_IDS) if (+v[id] === api.baseOf(id)) v[id] = null;
     const { dust: _, ...rest } = st;
@@ -149,6 +152,7 @@ export function initRoll(api) {
   const settle = (list, st) => { for (const it of list) if (!it.state) Object.assign(it, { state: plain(st), autoKeys: api.autoOn(), stale: true }); };
   /** New photos in place of what is here (offered back when there is something to lose). */
   async function start(files) {
+    if (held()) return;
     const before = { items, cur, was: seen() }, edited = items.some((it) => (it === live ? api.now() : it).hist?.length > 1);
     if (live) { ui.flush(); stow(); }
     items = files.map(itemOf); cur = 0;
@@ -158,7 +162,7 @@ export function initRoll(api) {
       if (await bring(i)) {
         settle(mine, live.hist[0]); paint(); soon(); keep();
         const mind = edited || before.items.length > 1, said = files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto';
-        if (mind) ui.note(said, { action: 'Torna a prima', run: () => { const i = before.cur; back(); cur = -1; bring(i); } });
+        if (mind) ui.note(said, { action: 'Torna a prima', run: () => { if (held()) return; const i = before.cur; back(); cur = -1; bring(i); } });
         else if (api.waiting()) ui.note(said, { action: 'Torna a prima', run: api.waiting() });   // the roll the welcome offered (resume.js)
         return;
       }
@@ -178,7 +182,7 @@ export function initRoll(api) {
   }
   let gone = [], goneAt = 0;   // taken away one after the other, each while the last one's Annulla was there: it gives them all back
   async function drop() {
-    if (items.length < 2) return;
+    if (items.length < 2 || held()) return;
     if (performance.now() - goneAt > ACTION_MS) gone = [];
     const i = cur, it = items[i];
     if (it === live) { ui.flush(); stow(); }

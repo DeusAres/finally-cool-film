@@ -13,7 +13,7 @@ const GIVE_UP_MS = 4000; // chosen and closed: a render that does not come leave
  * depends on: another one, and they are all made again; `free()`: the engine is; `log`. */
 export function initPeek({ host, develop, key, free, log }) {
   const idOf = (x) => `${x.film}|${x.scanner}`, made = new Map(), spare = [];   // made: id -> its canvas; null: it could not be made. The canvases are used again: while the bands turn nothing is decoded or allocated (user, 2026-12-25: turned fast the page closed)
-  let of = '', list = () => [], want = null, screen = '', shown = '', on = false, busy = false, down = false, at = 0, timer = 0, dwell = 0;
+  let of = '', list = () => [], want = null, screen = '', shown = '', on = false, busy = false, starved = false, down = false, at = 0, timer = 0, dwell = 0;
 
   /** All of them are of another photo or look: their canvases are for the next ones. */
   function fresh() {
@@ -46,7 +46,8 @@ export function initPeek({ host, develop, key, free, log }) {
     const lacks = (x) => idOf(x) !== screen && !made.has(idOf(x)), all = list(), i = Math.max(0, all.findIndex((x) => want && idOf(x) === idOf(want)));
     const next = want && lacks(want) ? want : down ? null : all.map((x, j) => [Math.abs(j - i), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x).find(lacks);
     if (!next) return;
-    if (!free()) { later(LATER_MS); return; }
+    starved = !free();
+    if (starved) { later(LATER_MS); return; }
     busy = true;
     const k = of, t0 = performance.now(), c = canvas(); let got = false;
     try {
@@ -95,6 +96,8 @@ export function initPeek({ host, develop, key, free, log }) {
     /** They are gone; what is shown stays until it is the photo. */
     close() { on = false; down = false; clearTimeout(timer); clearTimeout(dwell); setTimeout(empty, MOTION.large); if (shown) setTimeout(() => { if (!on && shown) hide(); }, GIVE_UP_MS); },
     up: () => !!shown,
+    /** One is to be made and the engine is taken: whoever has it for something nobody asked for lets it go. */
+    waits: () => on && starved,
     /** app.js: the photo has been rendered whole as `x`. */
     rendered(x) { screen = idOf(x); if (shown && (!on || !want || idOf(want) === screen)) hide(MOTION.standard); },
     /** Another photo is coming: nothing of the last one stays over it. */

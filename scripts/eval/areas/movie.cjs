@@ -1,0 +1,75 @@
+// Area check: a video among the photos (app.js "video", lib/movie.js, lib/cine.js): it opens, its preview runs and rests while the crop is edited, Punto is one
+// undo step and the last one asked for wins, the file has every frame, its size, its speed and its sound, Ferma works from the first instant and costs
+// nothing that was finished, and a photo after it is a plain photo. Not the look.
+//   node scripts/eval/areas/movie.cjs <baseUrl> <photo>
+// movie_clip.mov, 1 s of ffmpeg's own pattern and tone: ffmpeg -f lavfi -i testsrc2=size=256x144:rate=30:duration=1 -f lavfi -i sine=frequency=500:duration=1
+//   -c:v libx264 -g 15 -crf 28 -pix_fmt yuv420p -c:a aac -b:a 48k movie_clip.mov
+const { chromium } = (() => { for (const m of ['playwright', '/opt/node-tools/node_modules/playwright', '/opt/node22/lib/node_modules/playwright']) { try { return require(m); } catch (e) { /* next */ } } throw new Error('playwright not found'); })();
+const [baseUrl, photo] = process.argv.slice(2), fs = require('fs'), path = require('path');
+const clip = { name: 'clip.mov', mimeType: 'video/quicktime', buffer: fs.readFileSync(path.join(__dirname, 'movie_clip.mov')) };
+let bad = 0, done = 0;
+const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(`  ${name}: ${seen}`); } };
+
+(async () => {
+  const t0 = Date.now(), browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader'] }), errs = [];
+  const c = await browser.newContext({ viewport: { width: 393, height: 659 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' }), p = await c.newPage();
+  p.on('pageerror', (e) => errs.push(e.message));
+  await p.addInitScript(() => { localStorage.setItem('fcf_hint', '1'); navigator.canShare = () => true; navigator.share = ({ files }) => { window.shared = files[0]; return Promise.reject(new DOMException('closed', 'AbortError')); }; });
+  await p.goto(`${baseUrl}?preview=256`);
+  const says = (rx, ms = 40000) => p.waitForFunction((s) => new RegExp(s).test(document.getElementById('status').textContent), rx.source, { timeout: ms });
+  const settled = async () => { await says(/^\d+×\d+ · /); await p.waitForTimeout(300); await says(/^\d+×\d+ · /); };
+  const hash = (id) => p.evaluate((id) => { const c = document.getElementById(id); if (!c.width) return 0; const a = new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer); let h = 0; for (const v of a) h = Math.imul(h ^ v, 0x01000193); return h; }, id);
+  const at = (id) => p.evaluate((id) => document.getElementById(id).value, id);
+  const reel = (on, ms = 20000) => p.waitForFunction((on) => (document.getElementById('reel').style.display === 'block') === on, on, { timeout: ms }).then(() => true, () => false);
+  const move = (id, ...vs) => p.evaluate(([id, vs]) => { const e = document.getElementById(id); for (const v of vs) { e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); } }, [id, vs]);
+  const files = () => p.evaluate(async () => { const o = []; for await (const [n, h] of (await navigator.storage.getDirectory()).entries()) o.push((await h.getFile()).size); return o; });
+  /** The file offered, read by the app's own library: its frames, size, length and sound. */
+  const offered = async () => {
+    await p.click('#u2share');
+    return p.evaluate(async () => {
+      const MB = await import('./vendor/fcv/vendor/mediabunny-1.65.1.min.mjs'), f = window.shared;
+      try {
+        const i = new MB.Input({ source: new MB.BlobSource(f), formats: MB.ALL_FORMATS }), v = await i.getPrimaryVideoTrack(), a = await i.getPrimaryAudioTrack(), ts = [];
+        for await (const k of new MB.EncodedPacketSink(v).packets()) ts.push(k.timestamp);
+        return { name: f.name, n: ts.length, size: `${v.displayWidth}x${v.displayHeight}`, step: Math.round(1000 * (ts.at(-1) - ts[0]) / (ts.length - 1)), end: await v.computeDuration(), first: ts[0], sound: a ? await a.computeDuration() : 0 };
+      } catch (e) { return { name: String(e) }; }
+    });
+  };
+  const sheet = async () => { if (!await p.$('#u2full')) { await p.click('#u2export'); await p.waitForTimeout(300); } }, develop = async () => { await sheet(); await p.click('#u2full'); };
+  const closed = async () => { await p.click('.u2x'); await p.waitForTimeout(300); };
+
+  await says(/^Pronto/); await p.setInputFiles('#pick', photo); await settled(); const plain = await hash('view');
+
+  await p.setInputFiles('#pick', clip); ok('a video opens and its preview runs', await reel(true)); ok('with its own controls', await p.evaluate(() => document.body.classList.contains('movie') && !document.getElementById('gauge').closest('.row').hidden));
+  const seen = new Set(); for (let i = 0; i < 12; i++) { seen.add(await hash('reel')); await p.waitForTimeout(60); } ok('the frames change', seen.size > 3, seen.size);
+
+  // Punto by the tool's own dial: one step to undo, with the exposure it brought
+  const first = await hash('view'), ev = await at('ev');
+  await p.click('.u2t[data-t=gauge]'); await p.waitForTimeout(400); await p.evaluate(() => { const r = document.querySelector('.u2tool[data-id=moment] .u2range') ?? document.getElementById('moment'); if (r.id === 'moment') return; r.value = 0.1; r.oninput(); r.onchange(); });
+  if (await at('moment') === '0.5') { await p.click('.u2t[data-t=moment]'); await p.waitForTimeout(400); await p.evaluate(() => { const r = document.querySelector('.u2tool[data-id=moment] .u2range'); r.value = 0.1; r.oninput(); r.onchange(); }); }
+  await p.waitForTimeout(800); await settled(); ok('Punto shows another moment', await hash('view') !== first && await at('moment') === '0.1', await at('moment'));
+  const early = await hash('view'); await p.click('#u2undo'); await p.waitForTimeout(800); await settled();
+  ok('one Annulla gives back the moment, its frame and its exposure', await hash('view') === first && await at('moment') === '0.5' && await at('ev') === ev, [await at('moment'), await at('ev'), ev].join());
+  await move('moment', 0.95, 0.1); await p.waitForTimeout(1200); await settled(); ok('two moments in a row: the last one', await hash('view') === early);
+
+  // the crop: one still frame
+  await reel(true); await p.click('.u2t[data-t=crop]'); await p.waitForTimeout(1500); ok('it rests while the crop is edited', await reel(false, 100)); await p.click('.u2t[data-t=moment]'); ok('and runs again after', await reel(true));
+
+  // Ferma with the same tap, nothing left on the disk; then the whole file
+  await sheet(); await p.evaluate(() => { document.getElementById('u2full').click(); document.getElementById('u2stop').click(); }); await says(/^Fermato/, 15000).catch(() => {}); ok('stopped before it began', /^Fermato/.test(await p.textContent('#status')), await p.textContent('#status')); ok('no file left', !(await files()).length, await files());
+  await develop(); await p.waitForSelector('#u2share', { timeout: 40000 }).catch(() => {}); let f = await offered();
+  ok('16 mm: 24 frames in a second', f.n === 24 && f.step === 42 && f.first === 0 && Math.abs(f.end - 1) < 0.02, JSON.stringify(f)); ok('its sound beside it', Math.abs(f.sound - 1) < 0.05, f.sound); ok('its size: the crop, less the gate’s play', /^1[89]\dx14\d$/.test(f.size), f.size);
+  // the next one stopped half way leaves the first whole; finished, it takes its place
+  await closed(); await move('gauge', 0); await p.waitForTimeout(400); await settled(); await develop(); await says(/fotogramma [5-9]\//); await p.click('#u2stop'); await says(/^Fermato/, 10000); await closed(); await sheet(); const again = await offered(); ok('another one stopped: the finished one is still whole', again.n === 24, JSON.stringify(again));
+  await develop(); await p.waitForFunction(() => /^Esportata/.test(document.getElementById('status').textContent) && document.getElementById('u2share'), null, { timeout: 40000 }).catch(() => {}); f = await offered(); ok('Super 8: 18 frames in a second', f.n === 18 && f.step === 56 && Math.abs(f.sound - 1) < 0.05, JSON.stringify(f)); ok('one file on the disk', (await files()).length === 1, await files());
+  await closed();
+
+  // what does not open leaves the video in hand; a photo after it has nothing of it
+  await reel(true); const video = await hash('view'); await p.setInputFiles('#pick', { ...clip, name: 'rotto.mov', buffer: clip.buffer.subarray(0, 9000) }); await says(/^Errore/, 10000).catch(() => {}); ok('a broken video says so', /non si apre/.test(await p.textContent('#status')), await p.textContent('#status')); ok('the one before is still there', await hash('view') === video && await p.evaluate(() => !document.getElementById('export').disabled));
+  await p.setInputFiles('#pick', photo); await p.waitForFunction(() => !document.body.classList.contains('movie')); await settled(); await p.waitForTimeout(700); ok('a photo after a video: a plain photo', await hash('view') === plain && await reel(false, 100), `${await hash('view')} ${plain}`);
+
+  await browser.close();
+  ok('page errors', !errs.length, errs.join(' | '));
+  console.log(`movie: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.log('movie: ERR ' + (e?.stack || e)); process.exit(2); });

@@ -36,6 +36,7 @@ import { initPeek } from './lib/peek.js';
 import { awake, developRoll } from './lib/roll.js';
 import { CINE_BASE, GAUGES, WEAR_FULL, drawMarks, isMovie, leakAt, wearOf } from './lib/cine.js';
 import { initLibrary } from './lib/library.js';
+import { dropLeftMade } from './lib/catalog.js';
 import { initResume } from './lib/resume.js';
 import { initRoll } from './lib/rollview.js';
 import { gritOf } from './lib/grit.js';
@@ -1085,7 +1086,7 @@ function sizeView() {
 function showPreview({ turned = 0, later = false } = {}) {
   const first = view.style.display !== 'block';
   if (!first) { pic.keep(); viewport.rest(); }
-  peek.drop(); frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
+  peek.drop(); reel.stop(); frames.clear(); frameGen++;   // a new photo or a turn: the frames of the old one can never be asked for again
   loupe.sync(null); dropFullFrame();   // and its full-resolution frame and tiles
   view.style.display = 'block'; $('tools').hidden = false;
   const away = () => { $('empty').style.display = 'none'; };
@@ -1176,6 +1177,7 @@ $('tiltLabel').addEventListener('dblclick', () => tiltDial.set(0));
 function resetTransform() { $('tilt').value = 0; tiltDial.sync(); cropUI.restore(photo ? cropBase(photo.phone, photo.preview.w, photo.preview.h) : cropBase()); }
 /** The controls as `photo`, just opened after `prev`, starts: upright, its crop, and its lens where the sliders still held the last one's. */
 function startFrame(prev) {
+  if (onMovie()) photo.phone = GAUGES[+$('gauge').value];   // moved while it was decoding
   for (const id of LENS_IDS) if (+$(id).value === lensBase(id, prev?.phone)) $(id).value = lensBase(id, photo.phone);
   $('moment').value = CINE_BASE.moment; movieRows();
   resetTransform();
@@ -1394,17 +1396,24 @@ function gaugeMoved() {
   if (!cropMoved(cropUI.state(), was, w, h)) cropUI.restore(cropBase(now, w, h));
   syncOutputs();
 }
+let seekSeq = 0;   // the last moment asked for: a slower read of an earlier one does not land over it
 /** The frame at Punto in place of the one on screen, its own Auto where the exposure was Auto's. `show`: rendered here (else by who asks). */
 async function seekMovie(show = true) {
-  const p = photo, at = +$('moment').value;
+  const p = photo, at = +$('moment').value, my = ++seekSeq;
   if (!onMovie() || at === p.at) return;
-  const bmp = await decodeFull(p.file, at);
+  while (exporting) await sleep(20);   // not a second decoder beside the export's
+  if (photo !== p || my !== seekSeq) return;
+  let bmp;
+  try { bmp = await decodeFull(p.file, at); } catch (e) {
+    if (photo === p && my === seekSeq) { $('moment').value = p.at; syncOutputs(); ui2?.redraw(); }   // the frame on screen stays, and its place
+    throw e;
+  }
   while (rendering || exporting) await sleep(20);
-  if (photo !== p) { bmp.close(); return; }
+  if (photo !== p || my !== seekSeq) { bmp.close(); return; }
   const preview = decodeRGBA(bmp, PREVIEW_LONG_SIDE, p.rot); bmp.close();
   preview.before = new ImageData(preview.data, preview.w, preview.h, preview.p3 ? { colorSpace: 'display-p3' } : undefined);
   const auto = Math.abs(+$('ev').value - p.autoEv) < 0.05;
-  Object.assign(p, { at, preview, inv: null, autoCache: {}, hyper: null, hyperBase: null });
+  Object.assign(p, { at, preview, inv: null, autoCache: {}, knots: null, hyper: null, hyperBase: null });
   bindPreview(preview); frames.clear(); frameGen++;
   const a = autoSetup(); p.autoEv = a.ev; p.meterEv = a.meterEv;
   if (show && auto) $('ev').value = a.ev;
@@ -1412,9 +1421,11 @@ async function seekMovie(show = true) {
   if (show) await render();
 }
 const seeds = (p, n) => (p.grainSeed + Math.imul(n + 1, 0x9e3779b1)) >>> 0;   // every frame of film has its own grain
+/** The shot of the running film: the photo as it is now, since another Formato or Punto chosen during an export changes the one on screen, and Usura, which only it reads. */
+const movieShot = (u, crop) => ({ ...shot(u, crop), photo: { ...photo }, wear: +$('wear').value * WEAR_FULL });
 /** How the shot `s`'s film goes through the camera, its frames read at W x H: { w, h (even: the video's), frames: n of them, each with its place and its wear }. */
 function runOf(s, W, H, n) {
-  const o = outFrame(W, H, s.crop), g = s.photo.phone, wear = +$('wear').value * WEAR_FULL, k = Math.max(o.w, o.h) / (g.mm * 1000), even = (v) => 2 * Math.floor(v / 2);
+  const o = outFrame(W, H, s.crop), g = s.photo.phone, { wear } = s, k = Math.max(o.w, o.h) / (g.mm * 1000), even = (v) => 2 * Math.floor(v / 2);
   const { reach } = wearOf(g, wear, 0, 1, 1, k), w = even(o.w - 2 * reach), h = even(o.h - 2 * reach), gate = wearOf(g, wear, s.photo.grainSeed, w, h, k);   // room for the gate's play inside the crop
   return { w, h, frames: Array.from({ length: n }, () => { const f = gate.next(); return { ...f, crop: { x: (o.ox + reach + f.dx) / W, y: (o.oy + reach + f.dy) / H, w: w / W, h: h / H } }; }) };
 }
@@ -1432,26 +1443,30 @@ async function developFrame(s, pv, run, n, px, leak) {
 // round. Any render stops it (the still frame answers a finger at once) and it starts again REEL_REST_MS after the last; one frame alone while the crop is edited.
 const REEL_N = 12, REEL_PX = 640, REEL_REST_MS = 450;   // choices: half a second of film, the bands' preview size (PEEK_PX), between two steps of a slider
 const reel = (() => {
-  let timer = 0, turn = 0, src = null, shots = [], my = 0, reading = null;
+  let timer = 0, turn = 0, src = null, shots = [], my = 0, reading = null;   // src: the clip's own small frames, { p, key, frames }
   const c = reelLayer.getContext('2d', { colorSpace: OUT_SPACE });
   const may = () => gpu && onMovie() && photo.after && !cropUI.editing() && !showingBefore && document.visibilityState === 'visible';
-  const hide = () => { clearInterval(turn); turn = 0; reelLayer.style.display = 'none'; shots = []; };
+  const seen = () => !document.body.matches('.u2roll, .lblib');   // not behind the roll's sheet or the Libreria
+  const hide = () => { clearInterval(turn); turn = 0; reelLayer.style.display = 'none'; shots = []; reelLayer.width = reelLayer.height = 0; };   // its memory too (iOS)
+  const put = (img) => { if (reelLayer.width !== img.width || reelLayer.height !== img.height) { reelLayer.width = img.width; reelLayer.height = img.height; } c.putImageData(img, 0, 0); reelLayer.style.display = 'block'; };
   async function start() {
     timer = 0;
     if (!may()) return;
-    if (!idle()) { soon(); return; }
+    if (!idle() || !seen()) { soon(); return; }
     const run = ++my, p = photo, live = () => run === my && photo === p && may(), fps = p.phone.fps, key = `${p.at}|${p.rot}|${fps}`;
     try {
       if (src?.p !== p || src.key !== key) {
-        src = null; reading?.abort(new Error('altra anteprima'));
-        const { openClip, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(p.file, log), got = [], ac = reading = new AbortController();
-        await readFrames(clip, pickFrames(clip, fps, p.at, REEL_N), Math.min(1, REEL_PX / Math.max(clip.w, clip.h)), p.rot, ac.signal, async (x) => { if (!live()) throw ac.signal.reason ?? new Error('altra anteprima'); got.push(pixelsOf(x)); });
+        src = null;
+        const { openClip, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(p.file, log), got = [];
+        if (!live()) return;
+        const ac = reading = new AbortController();
+        await readFrames(clip, pickFrames(clip, fps, p.at, REEL_N), Math.min(1, REEL_PX / Math.max(clip.w, clip.h)), p.rot, ac.signal, async (x) => { got.push(pixelsOf(x)); });
         src = { p, key, frames: got };
       }
       if (!live() || !src.frames.length) return;
-      const s = shot(), { w, h } = src.frames[0], film = runOf(s, w, h, src.frames.length), next = [];
+      const s = movieShot(), { w, h } = src.frames[0], film = runOf(s, w, h, src.frames.length), next = [];
       for (const [n, pv] of src.frames.entries()) {
-        while (live() && !idle()) await sleep(20);
+        while (live() && (!idle() || peek.waits())) await sleep(20);
         if (!live()) return;
         const img = new ImageData(film.w, film.h, { colorSpace: OUT_SPACE });
         rendering = true;   // held as by a render, as developThumb
@@ -1459,43 +1474,50 @@ const reel = (() => {
         next.push(img);
       }
       if (!live()) return;
-      hide(); shots = next; reelLayer.width = film.w; reelLayer.height = film.h;
+      hide(); shots = next;
       let i = 0;
-      const step = () => c.putImageData(shots[i++ % shots.length], 0, 0);
-      step(); reelLayer.style.display = 'block'; turn = setInterval(step, 1000 / fps);
-    } catch (e) { if (live()) log(`reel: ${e?.message || e}`); }
+      const step = () => { if (seen()) put(shots[i++ % shots.length]); };
+      step(); turn = setInterval(step, 1000 / fps);
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError) enginePanicked = true;   // as render
+      if (live()) log(`reel: ${e?.message || e}`);
+    }
   }
-  function soon() { clearTimeout(timer); if (onMovie()) timer = setTimeout(start, REEL_REST_MS); }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(); else { my++; hide(); } });
-  return { soon, stop() { my++; clearTimeout(timer); hide(); }, show(img) { hide(); if (reelLayer.width !== img.width || reelLayer.height !== img.height) { reelLayer.width = img.width; reelLayer.height = img.height; } c.putImageData(img, 0, 0); reelLayer.style.display = 'block'; } };
+  function soon() { clearTimeout(timer); if (src?.p !== photo) src = null; if (onMovie()) timer = setTimeout(start, REEL_REST_MS); }
+  function stop() { my++; clearTimeout(timer); reading?.abort(new Error('altra anteprima')); hide(); }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(); else stop(); });
+  return { soon, stop, /** An export begins: its frames' memory back. */ drop() { stop(); src = null; }, /** One of the export's frames. */ show(img) { if (may()) put(img); } };
 })();
 $('gauge').addEventListener('input', gaugeMoved, true);
 $('wear').addEventListener('input', () => { reel.stop(); reel.soon(); });
-$('moment').addEventListener('change', () => edit(() => seekMovie()).catch((e) => { log('seek error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e), '', 'Quel punto del video non si apre'); }));
+$('moment').addEventListener('change', () => edit(() => withScanAuto(() => seekMovie())).catch((e) => { log('seek error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e), '', 'Quel punto del video non si apre'); }));
 
 /** Every frame of the video with the shot on screen, its sound beside it. `deliver`: exportFull's. */
 let movieStop = null;
 const SHOW_EVERY = 8;   // one developed frame in eight is shown as it goes (a choice)
 async function exportMovie(deliver) {
   if (!photo || exporting || loadingPhoto) return;
+  const { signal } = movieStop = new AbortController();   // Ferma is there from the tap on
   await landed();
   if (!photo || exporting || loadingPhoto) return;
   exporting = true; lockExport(true); setBusy('export video', true);
-  reel.stop();
-  const { signal } = movieStop = new AbortController();
-  let out = null;
+  reel.drop(); frames.clear();   // minutes of work: nothing kept beside it
+  let out = null, left = false;
+  const leaves = () => { left ||= document.visibilityState === 'hidden'; };
+  document.addEventListener('visibilitychange', leaves);
   try {
     const key = exportKey(), u = ui(), crop = cropUI.crop();
     while (rendering) await sleep(20);
     prepareScanner(u.ev, u);
-    const s = shot(u, crop), fps = photo.phone.fps, t0 = performance.now();
+    const s = movieShot(u, crop), { file, rot, phone: { fps } } = s.photo, t0 = performance.now();
     status('Esporto: leggo il video…');
-    const { SHORT_SIDE, openClip, openWriter, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(photo.file, log);
+    const { SHORT_SIDE, openClip, openWriter, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(file, log);
+    signal.throwIfAborted();
     if (gpu) sf.drop_films();
-    const list = pickFrames(clip, fps), turned = photo.rot & 1, cw = (turned ? clip.h : clip.w) * crop.w, ch = (turned ? clip.w : clip.h) * crop.h;
+    const list = pickFrames(clip, fps), turned = rot & 1, cw = (turned ? clip.h : clip.w) * crop.w, ch = (turned ? clip.w : clip.h) * crop.h;
     const scale = Math.min(1, SHORT_SIDE / Math.min(cw, ch));
     let run = null, px = null, from = 0;
-    await awake(() => readFrames(clip, list, scale, photo.rot, signal, async (c, n) => {
+    await awake(() => readFrames(clip, list, scale, rot, signal, async (c, n) => {
       const pv = pixelsOf(c);
       if (!run) {
         run = runOf(s, pv.w, pv.h, list.length); px = new ImageData(run.w, run.h, { colorSpace: OUT_SPACE });
@@ -1507,16 +1529,18 @@ async function exportMovie(deliver) {
       if (!n) from = performance.now();   // the first one also compiles the shaders
       else status(`Esporto video ${run.w}×${run.h}: fotogramma ${n + 1}/${list.length}, mancano ${Math.ceil((performance.now() - from) / n * (list.length - n - 1) / 1000)} s`);
     }));
-    const file = await out.close(); out = null;
+    const made = await out.close(); out = null;
     const secs = (performance.now() - t0) / 1000;
-    log(`export video ${run.w}x${run.h} ${list.length} frames at ${fps} fps, ${(file.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s (${Math.round(1000 * secs / list.length)} ms a frame)`);
-    status(`Esportata: ${run.w}×${run.h}, ${(file.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
-    deliver(new File([file], `${photoName()}_${filmOf(s.film).tag}.mp4`, { type: 'video/mp4' }), `${photoName()}_${filmOf(s.film).tag}.mp4`, key);
+    log(`export video ${run.w}x${run.h} ${list.length} frames at ${fps} fps, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s (${Math.round(1000 * secs / list.length)} ms a frame)`);
+    status(`Esportata: ${run.w}×${run.h}, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
+    deliver(new Blob([made], { type: 'video/mp4' }), `${photoName()}_${filmOf(s.film).tag}.mp4`, key);
   } catch (e) {
     await out?.cancel();
     if (signal.aborted) status('Fermato');
-    else { log('export error: ' + (e?.stack || e)); status('Export fallito: ' + (e?.message || e) + ' (tocca qui per il log)', '', e?.name === 'Error' && /spazio/.test(e.message) ? e.message : 'Video non riuscito, riprova (tocca qui per il log)'); }
+    else { log('export error: ' + (e?.stack || e)); status('Export fallito: ' + (e?.message || e) + ' (tocca qui per il log)', '', e?.name === 'Error' && /spazio/.test(e.message) ? e.message : e?.name === 'QuotaExceededError' ? 'Lo spazio su questo dispositivo è finito: il video non è stato salvato'
+      : left ? 'Il video si è fermato quando hai lasciato questa pagina: tienila aperta e riprova' : 'Video non riuscito, riprova (tocca qui per il log)'); }
   } finally {
+    document.removeEventListener('visibilitychange', leaves); reel.stop();
     movieStop = null; setBusy(null); exporting = false; lockExport(false);
     if (engine) syncEngine(shot());
     if (dirty) render(); else reel.soon();   // (a render's own line would hide the one just said)
@@ -1806,7 +1830,7 @@ for (const id of Object.keys(FORMAT)) {
     if (id === 'frame' && viewport.isFitted()) fitToScreen({ smooth: true });   // the frame changes the fitted size
   };
   $(id).addEventListener('input', () => { if (!OVERLAY_ONLY.has(id)) sliderInput(id); update(); });
-  const zero = () => { $(id).value = 0; update(); };
+  const zero = () => { $(id).value = 0; update(); if (id === 'moment') $(id).dispatchEvent(new Event('change')); };
   $(id).previousElementSibling.addEventListener('dblclick', zero);
   onThumbDoubleTap($(id), zero);
 }
@@ -1863,16 +1887,16 @@ const SMALL_PX = HYPER_THUMB_PX, SMALL_BYTES = 32e6;   // (a choice: four raws, 
 const bytesOf = (x) => (ArrayBuffer.isView(x) ? x.byteLength : x && typeof x === 'object' ? Object.values(x).reduce((n, y) => n + bytesOf(y), 0) : 0);
 const smalls = new Map();   // File -> its preview, the last used at the end
 let smallDecode = null;     // the one being read: a photo asked for waits for it (loadPhoto), never two decodes in memory at once
-async function smallOf(file) {
+async function smallOf(file, at) {   // `at`: a video's Punto
   let pv = smalls.get(file);
-  if (!pv) {
+  if (!pv || pv.at !== at) {
     smallDecode = (async () => {
       if (await isRaw(file)) {
         const { view, ...raw } = await loadRaw(file, SMALL_PX, 0, { thumbs: [THUMB_PX], means: [HYPER_THUMB_PX] });
         return { data: view, w: raw.w, h: raw.h, p3: true, raw };
       }
-      const bitmap = await decodeFull(file);
-      try { return decodeRGBA(bitmap, SMALL_PX); } finally { bitmap.close(); }
+      const bitmap = await decodeFull(file, at);
+      try { return { ...decodeRGBA(bitmap, SMALL_PX), at }; } finally { bitmap.close(); }
     })();
     try { pv = await smallDecode; } finally { smallDecode = null; }
   }
@@ -1884,7 +1908,7 @@ async function smallOf(file) {
 const idle = () => engineReady && !(rendering || exporting || loadingPhoto || engineBusy || rotBusy || renderHold || landing || restoring || dirty || loupeBusy || sliding());
 /** The roll's photo `it` developed small with its settings (ImageData), its Auto measured on the way; null when something else wants the engine. */
 async function developThumb(it) {
-  const { file } = it, stock = filmOf(it.state.film).id, small = await smallOf(file), phone = await kindOf(file, +(it.state.v.gauge ?? CINE_BASE.gauge));
+  const { file } = it, stock = filmOf(it.state.film).id, small = await smallOf(file, isMovie(file) ? +(it.state.v.moment ?? CINE_BASE.moment) : undefined), phone = await kindOf(file, +(it.state.v.gauge ?? CINE_BASE.gauge));
   if (!await fetchProfile(stock) || !idle()) return null;
   rendering = true;   // held as by a render: what the user asks for meanwhile follows (dirty)
   try {
@@ -2025,7 +2049,7 @@ async function restoreState(st) {
     // the frame's controls: their dials, swatches and remembered values follow their input events (ui2.js)
     if ($(id).value !== String(v)) { $(id).value = v; $(id).dispatchEvent(new Event('input')); }
   }
-  if (onMovie()) { photo.phone = GAUGES[+$('gauge').value]; await seekMovie(false); if (photo !== p) return; }
+  if (onMovie()) { photo.phone = GAUGES[+$('gauge').value]; await seekMovie(false).catch((e) => log('seek error: ' + (e?.stack || e))); if (photo !== p) return; }   // that moment cannot be read: the rest of the state is put back
   syncOutputs();
   $('tilt').value = st.tilt; tiltDial.sync();
   cropUI.restore(st);
@@ -2086,7 +2110,7 @@ if (UI2) {
     ...between,
   });
   roll = initRoll({
-    ui: ui2, baseOf: sliderBase, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, clampEv, log, ...between,
+    ui: ui2, baseOf: sliderBase, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, exporting: () => exporting, clampEv, log, ...between,
     live: () => (loadingPhoto ? null : photo),
   });
   resume = initResume($('helloResume'), {
@@ -2153,6 +2177,7 @@ if ('serviceWorker' in navigator && !BUILD_ID.startsWith('__')) {
   navigator.serviceWorker.register('sw.js').catch((e) => log('sw: ' + (e?.message || e)));
   navigator.storage?.persist?.().then((ok) => log(`storage persist: ${ok}`), () => {});
 }
+dropLeftMade();
 checkUpdate();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 addEventListener('pageshow', (e) => { if (e.persisted) checkUpdate(); });

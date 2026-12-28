@@ -84,6 +84,8 @@ AREAS = {
              'nothing asked for is lost on a slow network or a slow render: a stock, a preset, a slider, an unsaved file, the last photo or roll on a phone (~90 s)'),
     'memory': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(common|raw|lens-gpu)\.js|scripts/eval/areas/memory\.cjs)$'),
                'opens, turns, sliders, exports destroy no big GPU buffer, and hold only the known ones (~50 s)'),
+    'movie': (re.compile(r'^(web/app\.js|web/lib/(cine|movie|phonelens|catalog|peek)\.js|web/vendor/fcv/.*|scripts/eval/areas/movie(\.cjs|_clip\.mov))$'),
+              'a video: opened, its preview running and resting, Punto undone, the file with every frame and its sound, Ferma, a photo after it (~1 min)'),
 }
 
 
@@ -114,7 +116,7 @@ def run_area(name, port, update):
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'geometry.mjs')]
     elif name == 'grain':
         cmd = [py, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'grain.py')] + (['--update'] if update else [])
-    elif name in ('switch', 'ui', 'motion', 'export', 'kept', 'memory'):
+    elif name in ('switch', 'ui', 'motion', 'export', 'kept', 'memory', 'movie'):
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', name + '.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()]
     else:
         cmd = [node, os.path.join(ROOT, 'scripts', 'eval', 'areas', 'sliders.cjs'), f'http://127.0.0.1:{port}/index.html', sliders_photo()] + (['--update'] if update else [])

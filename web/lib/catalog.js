@@ -72,3 +72,25 @@ export async function keepDone(file, first) {
 }
 export const allDone = () => roll('done', 'readonly', (s) => s.getAll()).catch(() => []);
 export const dropDone = () => roll('done', 'readwrite', (s) => s.clear()).catch(() => {});
+
+// A finished video (movie.js), until it is saved: minutes of it (300 MB each) are too much for the page's memory, so it is written straight to a file of
+// the browser's private folder. Each has its own name: the one before may still be waiting for its Salva while the next is made.
+const MADE = 'video-sviluppato', LOCK = 'fcf_video';
+const folder = () => navigator.storage.getDirectory();
+const made = new Set();   // the names of this page's finished ones
+let held = false;         // this page has videos: another one that starts does not take them for left over
+/** An empty file for a video: { handle, keep(): it is finished, and takes the place of the last one; drop() }. */
+export async function newMade() {
+  if (!held) { held = true; navigator.locks?.request(LOCK, { mode: 'shared' }, () => new Promise(() => {})); }
+  const dir = await folder(), name = `${MADE}-${Date.now()}.mp4`, handle = await dir.getFileHandle(name, { create: true });
+  return { handle, keep: async () => { await dropMade(); made.add(name); }, drop: () => dir.removeEntry(name).catch(() => {}) };
+}
+/** This page's finished videos go: saved, or another one is there. */
+export async function dropMade() { for (const name of made) { made.delete(name); await (await folder()).removeEntry(name).catch(() => {}); } }
+/** At the start: those of a page that was closed before it saved them (nobody else has any: the lock). */
+export const dropLeftMade = () => navigator.locks?.request(LOCK, { ifAvailable: true }, async (lock) => {
+  if (!lock) return;
+  const dir = await folder(), names = [];
+  for await (const name of dir.keys()) if (name.startsWith(MADE)) names.push(name);
+  for (const name of names) await dir.removeEntry(name).catch(() => {});
+}).catch(() => {});   // no private folder (a private window)
