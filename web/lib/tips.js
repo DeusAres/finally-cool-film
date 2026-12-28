@@ -39,7 +39,7 @@ const TIPS = {
   falloff: 'Come scuriscono gli angoli (con la Vignettatura accesa): 0 morbido e graduale, 100 più netto.',
   leak: 'La luce entrata nella macchina prima dello sviluppo: rossa dove è poca, arancio e gialla dove è tanta. Il tasto cambia forma: Banda, Vampata, Bordo, Fori, Angolo, ogni volta diverse.',
   dust: 'Polvere e piccoli segni, come su un negativo vero: pochi granelli all’inizio, poi anche pelucchi e graffi. Mescola li mette altrove.',
-  frame: 'Il bordo della pellicola attorno alla foto: nero sottile, carrier limato o la striscia intera coi fori. La Polvere ci finisce sopra; il Bordo colorato va fuori.',
+  frame: 'Il bordo della pellicola attorno alla foto: nero sottile, limato a mano (il grezzo è più largo e sfocato, con un filo di luce) o la striscia intera coi fori. La Polvere ci finisce sopra; il Bordo colorato va fuori.',
   // File / Trasforma
   quality: 'La qualità del JPEG quando esporti. Più alta = file più grande.',
   borderPct: 'Il bordo attorno alla foto, in percentuale del suo lato lungo. È anche nella foto salvata.',

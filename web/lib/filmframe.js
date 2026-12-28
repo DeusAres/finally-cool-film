@@ -13,6 +13,8 @@
 //   - limato: the darkroom "filed carrier": a black band whose outer edge is the carrier's opening filed by hand, each side a long wedge, after a
 //     real one (FILED_SIDES; 0.75 % on average by default, Spessore 0.2-1.5 %). No white of its own: beyond the filed edge the frame is
 //     transparent, the app's mat shows (user, 2026-11-08: "senza bordo bianco");
+//   - grezzo (7.29): a wider opening filed by hand, one end toothed with a notch, everything a little out of focus, the light creeping in
+//     at its edge (ROUGH_SIDES); beyond it transparent, as limato;
 //   - intera: the whole 35 mm strip: rails with sprocket holes and latent-image edge numbers, the app's mat around (6.24:
 //     it had the carrier's own off-white, a second, dirtier white inside the mat's). The
 //     strip is cut in the gaps, just past the picture, as a frame cut from its roll (7.9, user: "un bel ritaglio sensato"; from 5.6 it ran on
@@ -32,8 +34,8 @@
 import { FRAME_UM, rng } from './util.js';
 import { leakDose, leakUniform, leaksOf } from './leak.js';
 
-export const FRAME_STYLES = ['none', 'nero', 'limato', 'intera', 'perforata'];
-export const FRAME_NAMES = { none: 'Nessuna', nero: 'Bordo nero', limato: 'Carrier limato', intera: 'Pellicola intera', perforata: 'Perforata' };
+export const FRAME_STYLES = ['none', 'nero', 'limato', 'intera', 'perforata', 'grezzo'];   // saved by their place: a new one goes last
+export const FRAME_NAMES = { none: 'Nessuna', nero: 'Bordo nero', limato: 'Carrier limato', grezzo: 'Limato grezzo', intera: 'Pellicola intera', perforata: 'Perforata' };
 
 const FRAME_MM = FRAME_UM / 1000;      // the picture's long side, mm of film
 // The brief gave the gate's sizes in px at 12 MP: a 3:2 frame 4243 px long, so 1 px there is PX12 mm.
@@ -87,6 +89,26 @@ const FILED_SHAKE = 0.014;             // mm: the hand's shake all along the edg
 const FILED_LEAST = 0.2;               // the narrowest (0.24 there): the black never breaks
 const FILED_MOST = 2.1;                // the widest the black gets, over the mean: the canvas's margin
 const FILED_RAMP = 2.5 * PX12;         // mm: the carrier sits above the film, a little out of focus. Visual
+
+// grezzo: a frame Kodak published on Instagram (user's reference, 2026-12-28: "una simile poco più curata, con stessi effetti di sfocatura. Un poco di
+// luce che entra pochissima in modo diverso e tilt leggerissimo randomico"), measured on its screenshot at 42 px a mm. mm of black, the film's ends
+// [toothed, plain] and its long sides [by the holes, thin]: there 0.40, 0.93, 0.62, 0.17; the third wider, so that the holes just show, the last
+// so that the tilt never breaks it.
+const ROUGH_ENDS = [0.45, 0.93], ROUGH_SIDES = [0.72, 0.27];
+const ROUGH_TILT = [0.1, 0.3];         // degrees, either way: the opening against the picture. Visual ("leggerissimo")
+const ROUGH_TOOTH = [0.045, 0.02];     // mm: the toothed end's bites, ~1 and ~0.3 mm long (0.026 rms there; here ~2/3 of it, "poco più curata")
+const ROUGH_WAVE = [0.02, 0.006];      // mm: the other sides', over ~5 and ~0.4 mm (0.005-0.01 rms there)
+const ROUGH_NOTCH = { high: [0.18, 0.3], long: [4.5, 6.5], at: [0.35, 0.6], step: 0.08, cut: [[0.3, 0.45], [0.5, 0.9]] };   // mm, mm, share of the end: the raised piece (0.33 high, 6 long, at 0.49 there), a lower
+                                       // step beside it, how gradual its two ends are (mm: a steeper one is out of the soft edge's reach and looks cut)
+const ROUGH_GATE = 0.12;               // mm: the picture's soft edge (10-90 % over 0.07 mm there, six times the other styles')
+const ROUGH_RAMP = [0.1, 0.24];        // mm: the opening's, sharper and softer along it (0.07 to 0.22 mm there)
+const ROUGH_ROUND = 0.35;              // mm, its corners' radius (~0.3 there)
+const ROUGH_REACH = 1.45;              // mm: the canvas's margin: the widest black, its notch, tilt and soft edge
+// The light: warm (LEAK's first steps) in two or three places of the opening's edge, dying in the black, and from one of them a breath of it over the
+// picture. All visual: "pochissima", every frame its own.
+const SEEP = { places: [2, 3], step: [2.4, 4.2], long: [2.5, 7], reach: [0.12, 0.35] };   // how many; steps of LEAK; mm along; mm in
+const VEIL = { peak: [0.1, 0.22], long: [4, 9], reach: [1.2, 3.2] }, VEIL_REACH = 7;   // coverage, mm along, mm in; nothing further in
+const ROUGH_HOLE = { glow: [26, 66, 50], strength: 0.75, reach: 0.09 };   // the holes' light in the black beside them: green there. Colour, share, mm
 
 // intera: 135 film (ISO 1007), mm.
 const RAIL = 5.5;                      // film edge to picture: (35 - 24) / 2
@@ -183,6 +205,7 @@ function layout(style, W, H, width = style === 'nero' ? NERO_DEFAULT : FILED_DEF
   const reach = Math.ceil(FILED_MOST * width * L + rampPx(FILED_RAMP, u) / 2);   // limato: the band's furthest, its soft edge whole
   const m = style === 'nero' ? [width * L, width * L]
     : style === 'limato' ? [reach, reach]
+    : style === 'grezzo' ? [ROUGH_REACH * u, ROUGH_REACH * u]
     : style === 'intera' ? [(GAP + CARRIER_MM) * u, (RAIL + CARRIER_MM) * u] : [0, 0];
   const ML = Math.round(m[0]), MS = Math.round(m[1]);
   return { portrait: H > W, L, S, u, ML, MS, FW: L + 2 * ML, FH: S + 2 * MS, band: width * L };
@@ -223,7 +246,7 @@ function rectDist(Q, x, y) {
  * The camera gate: the picture's window, its sides moved 1-3 px (at 12 MP) inwards along a slow wave and a slight tilt.
  * `safe`: film-space box where the picture is certainly whole (nothing to draw).
  */
-function gate(R, g) {
+function gate(R, g, soft = GATE_RAMP) {
   const { u, ML, MS, L, S, FW, FH } = g, lenL = L / u, lenS = S / u;
   const eat = (along, origin, len) => {
     const sd = (R() * 4294967296) >>> 0, tilt = (R() - 0.5) * GATE_TILT;
@@ -231,13 +254,13 @@ function gate(R, g) {
       // waves of ~9, 2.5 and 0.5 mm: a machined edge, straight to the eye, not to a ruler
       const n = 0.6 * noise1(sd, s / 9) + 0.3 * noise1(sd + 1, s / 2.5) + 0.1 * noise1(sd + 2, s / 0.5);
       const e = (GATE_EAT[0] + GATE_EAT[1]) / 2 + (GATE_EAT[1] - GATE_EAT[0]) / 2 * n + tilt * ((s - origin) / len - 0.5);
-      return Math.max(GATE_EAT[0] / 2, e);
+      return Math.max(GATE_EAT[0] / 2, e) + (soft - GATE_RAMP) / 2;   // a softer edge lies as far in as it is wide: whole within the picture
     });
   };
   const oL = ML / u, oS = MS / u;
   const l = eat(FH, oS, lenS), r = eat(FH, oS, lenS), t = eat(FW, oL, lenL), b = eat(FW, oL, lenL);
-  const rad = GATE_RADIUS * u, ramp = rampPx(GATE_RAMP, u);
-  const inset = (GATE_EAT[1] + GATE_TILT) * u + rad + ramp + 2;
+  const rad = GATE_RADIUS * u, ramp = rampPx(soft, u);
+  const inset = (GATE_EAT[1] + GATE_TILT + soft) * u + rad + ramp + 2;
   return { rect: roughRect(ML, MS, ML + L, MS + S, l, r, t, b, [rad, rad, rad, rad]), ramp,
     safe: [ML + inset, MS + inset, ML + L - inset, MS + S - inset] };
 }
@@ -274,6 +297,49 @@ function filedOpening(R, g) {
     return a;
   };
   return { rect: roughRect(ML, MS, ML + L, MS + S, side(FH, 0), side(FH, 1), side(FW, 2), side(FW, 3), [0, 0, 0, 0]), ramp: rampPx(FILED_RAMP, u) };
+}
+
+/**
+ * The rough opening (grezzo): each side's own black (which end is toothed, which side lies by the holes: the seed's), the whole turned a hair, and
+ * its light on ~0.1 mm grids (P.step): `seep` in the black (steps of LEAK), `veil` over the picture (coverage).
+ */
+function roughOpening(R, g) {
+  const { u, ML, MS, L, S, FW, FH } = g, lenL = L / u, lenS = S / u, endFlip = R() < 0.5, sideFlip = R() < 0.5;
+  const turn = Math.tan(between(R, ROUGH_TILT) * PI / 180) * (R() < 0.5 ? -1 : 1);
+  const side = (along, black, lean, toothed) => {
+    const len = along / u, sd = (R() * 4294967296) >>> 0, a = new Float32Array(along), N = ROUGH_NOTCH;
+    const high = between(R, N.high), long = between(R, N.long), from = len * between(R, N.at) - long / 2, cut = N.cut.map((c) => between(R, c)), low = between(R, [1, 2.2]);
+    for (let i = 0; i < along; i++) {
+      const s = (i + 0.5) / u;
+      let w = black + lean * (s - len / 2);
+      if (toothed) {
+        w += ROUGH_TOOTH[0] * noise1(sd, s / 0.55) + ROUGH_TOOTH[1] * noise1(sd + 1, s / 0.16)
+          + high * smooth((s - from) / cut[0]) * smooth((from + long - s) / cut[1]) + N.step * smooth((s - from + low) / 0.2) * smooth((from + long + low - s) / 0.2);
+      } else w += ROUGH_WAVE[0] * noise1(sd, s / 2.5) + ROUGH_WAVE[1] * noise1(sd + 1, s / 0.2);
+      a[i] = -w * u;
+    }
+    return a;
+  };
+  const [near, far] = endFlip ? [1, 0] : [0, 1], [up, down] = sideFlip ? [1, 0] : [0, 1];   // one turn for the four: opposite sides lean opposite ways
+  const l = side(FH, ROUGH_ENDS[near], turn, near === 0), r = side(FH, ROUGH_ENDS[far], -turn, far === 0), t = side(FW, ROUGH_SIDES[up], -turn, false), b = side(FW, ROUGH_SIDES[down], turn, false);
+  const rad = ROUGH_ROUND * u, rect = roughRect(ML, MS, ML + L, MS + S, l, r, t, b, [rad, rad, rad, rad]);
+  // the light's places on the four edges: [edge, mm along, half length, reach, strength]; the first one's goes on over the picture
+  const lit = Array.from({ length: SEEP.places[0] + ((R() * (SEEP.places[1] - SEEP.places[0] + 1)) | 0) }, () => { const e = (R() * 4) | 0; return { e, at: (e < 2 ? lenS : lenL) * R(), long: between(R, SEEP.long), reach: between(R, SEEP.reach), step: between(R, SEEP.step) }; });
+  const veil = { peak: between(R, VEIL.peak), long: between(R, VEIL.long), reach: between(R, VEIL.reach) };
+  const step = Math.max(1, Math.round(0.1 * u)), nx = Math.ceil(FW / step) + 2, ny = Math.ceil(FH / step) + 2, sd = (R() * 4294967296) >>> 0;
+  const F = { step, nx, seep: new Float32Array(nx * ny), veil: new Float32Array(nx * ny), ramp: new Float32Array(nx * ny) };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = Math.min(FW - 1, i * step), y = Math.min(FH - 1, j * step), xm = (x - ML) / u, ym = (y - MS) / u, k = j * nx + i, bend = 1 + 0.35 * noise2(sd, xm / 2.2, ym / 2.2);
+    F.ramp[k] = rampPx(ROUGH_RAMP[0] + (ROUGH_RAMP[1] - ROUGH_RAMP[0]) * (0.5 + 0.5 * noise2(sd + 1, xm / 9, ym / 9)), u);
+    const v = Math.max(0, [xm, lenL - xm, ym, lenS - ym][lit[0].e]), w = ((lit[0].e < 2 ? ym : xm) - lit[0].at) / veil.long;   // mm in from the picture's edge the light passes, and along it
+    if (v < VEIL_REACH) F.veil[k] = veil.peak * Math.exp(-w * w - (v / (veil.reach * bend)) ** 1.5) * (1 - smooth(v / VEIL_REACH));
+    if (Math.min(xm, lenL - xm, ym, lenS - ym) > 0.2) continue;   // no black there
+    const past = [x - (ML + l[y | 0]), ML + L - r[y | 0] - x, y - (MS + t[x | 0]), MS + S - b[x | 0] - y];   // px in from each edge of the opening
+    let seep = 0;
+    for (const p of lit) { const q = ((p.e < 2 ? ym : xm) - p.at) / p.long; seep = Math.max(seep, p.step * Math.exp(-q * q - Math.max(0, past[p.e] / u) / (p.reach * bend))); }
+    F.seep[k] = seep;
+  }
+  return { rect, ramp: 0, soft: F, holes: punch(R, u, [-RAIL + PERF_EDGE, S / u + RAIL - PERF_EDGE], lenL, GAP) };
 }
 
 // ---------- colours ----------
@@ -657,6 +723,24 @@ function shadeLimato(F, x, y, cx, cy, out, o) {
   put(out, o, F.c, black * (1 - pictureCover(F, x, y)));
 }
 
+function shadeGrezzo(F, x, y, cx, cy, out, o) {
+  const { rect, soft, holes } = F.filed, c = F.c, black = inside(rectDist(rect, x, y), slowAt(soft, soft.ramp, x, y));
+  if (black <= 0) { c[0] = c[1] = c[2] = 0; put(out, o, c, 0); return; }
+  rebateInto(F.P, c, x, y, cx, cy);
+  const ym = (y - F.MS) / F.u, i = ym < 0 ? 0 : 1, xm = (x - F.ML) / F.u, h = (ym < 0 || y > F.MS + F.S) && holeAt(holes, i, xm);
+  if (h) {
+    const near = ROUGH_HOLE.strength * Math.exp(-Math.max(0, holeDist(h, xm, ym)) / ROUGH_HOLE.reach);
+    for (let k = 0; k < 3; k++) c[k] += ((F.P.mono ? ROUGH_HOLE.glow[1] : ROUGH_HOLE.glow[k]) - c[k]) * near;
+  }
+  lightInto(F.P, c, slowAt(soft, soft.seep, x, y), cx, cy);
+  const pic = pictureCover(F, x, y);
+  if (pic > 0) {   // on the picture: the breath of light, the black over it where the gate's edge is
+    const v = pic * slowAt(soft, soft.veil, x, y) * (1 + FOG_GRAIN * grainAt(F.P, cx, cy)), a = v + (1 - pic), [, warm] = F.P.fog;
+    if (a > 0) for (let k = 0; k < 3; k++) c[k] = (c[k] * (1 - pic) + warm[k] * v) / a;
+    put(out, o, c, a * black);
+  } else put(out, o, c, black);
+}
+
 function shadeIntera(F, x, y, cx, cy, out, o) {
   const c = F.c, P = F.P, xm = (x - F.ML) / F.u, ym = (y - F.MS) / F.u, f = filmCover(F, x, y, xm, ym);
   if (f <= 0) { c[0] = c[1] = c[2] = 0; put(out, o, c, 0); return; }   // past the film: the mat's
@@ -674,18 +758,19 @@ function shadeIntera(F, x, y, cx, cy, out, o) {
   put(out, o, c, f * (1 - pictureCover(F, x, y)));
 }
 
-const SHADE = { nero: shadeNero, limato: shadeLimato, intera: shadeIntera, perforata: shadePerforata };
+const SHADE = { nero: shadeNero, limato: shadeLimato, grezzo: shadeGrezzo, intera: shadeIntera, perforata: shadePerforata };
 
 /** Everything a style draws from (style, seed, W, H, the options). The same fields for every style, so every scene has one shape. */
 function buildScene(style, seed, W, H, { width, hole, mono, no, name, leak }) {
-  const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g);
-  const opening = style === 'limato' ? filedOpening(R, g) : null;
+  const g = layout(style, W, H, width), R = rng(seed), G = gate(R, g, style === 'grezzo' ? ROUGH_GATE : undefined);
+  const opening = style === 'limato' ? filedOpening(R, g) : style === 'grezzo' ? roughOpening(R, g) : null;
   // the leak where a film px (x, y) falls on the picture's own coordinates (a canvas px less the margins; portrait: drawFrame)
   const u = leak && style !== 'perforata' && leakUniform(leaksOf(seed, leak.draw), leak.amount, W, H, leak.rot, false), { portrait, ML, MS, FH } = g;   // perforata: the film's whole width is picture
   const P = palette(R() * 4294967296, g, mono, u && ((x, y) => (portrait ? leakDose(u, FH - y - MS, x - ML) : leakDose(u, x - ML, y - MS))));
   const T = style === 'intera' ? strip(R, g, { no, name }) : style === 'perforata' ? sprockets(R, g, { no, name }) : null;
   // perforata: the picture is untouched between the rails' fog and the ends' black
-  const safe = style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, FOG_REACH * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - FOG_REACH * g.u - 1] : G.safe;
+  const veil = VEIL_REACH * g.u + 1;   // grezzo: its light reaches further in than the gate's edge
+  const safe = style === 'grezzo' ? [g.ML + veil, g.MS + veil, g.ML + g.L - veil, g.MS + g.S - veil] : style === 'perforata' ? [OUTER * g.u + T.edgeRamp + 1, FOG_REACH * g.u + 1, g.L - OUTER * g.u - T.edgeRamp - 1, g.S - FOG_REACH * g.u - 1] : G.safe;
   return { ...g, gate: G, safe, filed: opening, strip: T, P, hole, c: new Float64Array(4), h: new Float64Array(3), rim: new Float64Array(1) };
 }
 

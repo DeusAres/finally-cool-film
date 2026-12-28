@@ -211,6 +211,17 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
   }
 }
 
+// grezzo (filmframe.js): the black never breaks around the picture, the middle is the picture's alone, each photo's its own
+for (const [w, h] of [[720, 480], [480, 720], [600, 600]]) {
+  const { mx, my } = frameMargins('grezzo', w, h), W = w + 2 * mx, H = h + 2 * my, seen = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    const a = new Uint8ClampedArray(W * H * 4); drawFrame(a, 'grezzo', seed, w, h, 0, 0, W, H, FRAME_OPTS); const al = (x, y) => a[((y + my) * W + x + mx) * 4 + 3];
+    let thin = 0; for (let x = 12; x < w - 12; x++) thin += (al(x, -2) < 200) + (al(x, h + 1) < 200); for (let y = 12; y < h - 12; y++) thin += (al(-2, y) < 200) + (al(w + 1, y) < 200);
+    seen.add(a.reduce((s, v) => (s * 31 + v) | 0, 7)); let out = 0; for (let x = 0; x < W; x++) out += a[x * 4 + 3] + a[((H - 1) * W + x) * 4 + 3];
+    ok(!thin && !out && !al(w >> 1, h >> 1), `grezzo ${w}x${h} seed ${seed}: ${thin} px of broken black, ${out} cut by the canvas`);
+  }
+  ok(seen.size === 12, `grezzo ${w}x${h}: each photo its own`);
+}
 ok(foreignRaw('DSC1.ARW') === 'Sony (ARW)' && foreignRaw('a.cr3') === 'Canon (CR3)' && ['a.dng', 'a.nef', 'a.orf', 'a.jpg', 'IDG_1', ''].every((n) => !foreignRaw(n)), 'foreignRaw: the makers the app cannot open, no other file');
 
 console.log(`geometry: ${checks - fails}/${checks} ok`);

@@ -139,7 +139,7 @@ const HOLE_SWATCHES = ['#030304', ...SWATCHES.slice(0, 3)];
 
 // the Cornice's one-word names, on its buttons (one line: the Spessore dial fits under them in the tool's height) and in the strip
 // (the full ones were cut there); filmframe.js FRAME_NAMES are the full ones, for a screen reader
-const FRAME_SHORT = { none: 'Nessuna', nero: 'Nero', limato: 'Limato', intera: 'Intera', perforata: 'Perforata' };
+const FRAME_SHORT = { none: 'Nessuna', nero: 'Nero', limato: 'Limato', grezzo: 'Grezzo', intera: 'Intera', perforata: 'Perforata' };
 
 /** A phone on its side: the panel is a column beside the photo, as on the desktop, with the phone's own tools in it (one at a time).
  * Under the photo it covered four fifths of it. Short windows only: DESK starts at 500 px of height. */
@@ -771,7 +771,7 @@ export function initUI2(api) {
     ra.addEventListener('input', () => { store.set('fcf_matRatio', ra.value); syncB(); });
     const fc = $('frameChips');
     fc.className = 'u2seg';
-    fc.innerHTML = FRAME_STYLES.map((st, i) => `<button role="radio" data-f="${i}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
+    fc.innerHTML = Object.keys(FRAME_SHORT).map((st) => `<button role="radio" data-f="${FRAME_STYLES.indexOf(st)}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
     // the holes' colour (intera, perforata) and the frame's number: one row under the styles
     const hc = $('holeColor'), no = $('frameNo'), foRow = $('frameOptsRow');
     hc.value = store.get('fcf_holeColor') || HOLE_SWATCHES[0];

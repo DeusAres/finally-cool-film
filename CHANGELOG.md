@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v7.29**: **Cornice nuova, Limato grezzo.** (richiesta con una foto pubblicata da Kodak come esempio)
+  - Come una mascherina limata a mano: nero più largo del Limato, quattro lati di spessore diverso, un'estremità dentellata con un gradino. Le misure vengono dall'esempio, un po' più pulite.
+  - I confini sono sfocati come là: quello della foto è circa sei volte più morbido che nelle altre cornici, quello esterno è più o meno nitido lungo il giro.
+  - Una rotazione leggerissima dell'apertura (da 0,1 a 0,3 gradi) e un filo di luce calda che entra dal bordo, un velo anche sulla foto: diversi per ogni foto, sempre gli stessi per la stessa.
+  - Dal lato più largo si intravede la luce dei fori. Con la luce infiltrata accesa, attraversa anche questo bordo.
 - **v7.28**: **La luce infiltrata attraversa tutta la pellicola, e due piccoli difetti dell'app.**
   - Con Pellicola intera, Bordo nero e Carrier limato la luce infiltrata si fermava di netto dove finisce la foto. Ora continua sul bordo, sopra scritte e codici, con lo stesso colore; i fori restano neri, perché lì la pellicola non c'è. In bianco e nero la luce è bianca. Nella Perforata c'era già: la foto arriva fino al taglio.
   - Il colore sul bordo è misurato sul nero dell'app a ogni dose di luce, su quattro pellicole a colori e sulla Tri-X.
