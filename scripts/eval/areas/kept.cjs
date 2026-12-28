@@ -70,7 +70,10 @@ const val = (id) => document.getElementById(id).value;
   const cine = async () => {   // a movie stock is read with no scanner, and the one chosen is there again with a photo film: by hand, by Annulla / Ripeti, from a preset, after a reload
     const u = await open(PHONE, (c) => c.addInitScript(() => { if (!localStorage.fcf_presets) localStorage.setItem('fcf_presets', JSON.stringify([{ name: 'C', ver: 2, v: {}, film: 'kodak_vision3_250d', scanner: 'noritsu' }])); })), { p } = u;
     const now = () => p.evaluate(() => `${document.getElementById('stock').value.replace('kodak_', '')} ${document.querySelector('[data-scanner][aria-checked=true]').dataset.scanner}`), told = () => p.evaluate(() => { const e = document.getElementById('u2pill'); return e.hidden ? '' : e.querySelector('span').textContent; });
-    const settle = async () => { await p.waitForTimeout(300); await u.quiet(); }, is = async (name, want) => { await settle(); const s = await now(); ok(name, s === want, s); };
+    const settle = async () => { await p.waitForTimeout(300); await u.quiet(); }, is = async (name, want) => {   // waited for: a stock's profile on its way leaves the page looking at rest (quiet), and the pages beside this one slow it down
+      for (const t = Date.now(); Date.now() - t < 10000 && await now() !== want;) await p.waitForTimeout(100);
+      await settle(); const s = await now(); ok(name, s === want, s);
+    };
     await p.setInputFiles('#pick', file('a.jpg')); await settle(); await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=scan]'); await p.waitForTimeout(500); await p.click('.u2pkscans [data-scan=scanFrontier]'); await is('a scanner chosen', 'gold_200 frontier');
     await u.stock('kodak_vision3_50d'); await is('a movie stock: no scanner', 'vision3_50d none');
     await p.click('.u2pkscans [data-scan=scanNoritsu]'); await p.waitForTimeout(100); const said = await told(); ok('a tap on a lab scanner says why not', /cinema/.test(said), said); await is('and changes nothing', 'vision3_50d none');
