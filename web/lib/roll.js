@@ -5,7 +5,7 @@ import { keepDone } from './catalog.js';
 import { uniqueName } from './util.js';
 
 /** The screen on while `work` runs: a phone that locks itself stops the page. Where the browser cannot (or will not), it runs all the same. */
-async function awake(work) {
+export async function awake(work) {
   let lock = null, over = false;
   const ask = async () => {   // the browser lets it go whenever the page is hidden
     if (document.visibilityState !== 'visible') return;

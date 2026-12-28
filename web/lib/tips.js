@@ -5,6 +5,10 @@
 import { MOTION, enter } from './motion.js';
 
 const TIPS = {
+  // Cinepresa (un video)
+  gauge: 'La pellicola della cinepresa. Più è piccola, più si vedono grana, bordi scuri e imperfezioni: Super 8 per i primi piani, 16 mm anche per i panorami. Cambia anche la forma del fotogramma e la velocità: 18 al secondo il Super 8, 24 gli altri.',
+  wear: 'Quello che la pellicola ha passato: il quadro che balla un poco, la luce che trema, polvere, peli e graffi. A 0 è appena sviluppata.',
+  moment: 'Quale momento del video vedi qui e su cui si misura l’esposizione. Il video si sviluppa sempre tutto.',
   // Scanner
   scanNone: 'La pellicola così com’è: colori e luci come li ha registrati il negativo.',
   scanFrontier: 'Come una scansione fatta da un laboratorio con un Frontier: più contrasto, colori un po’ più sobri.',

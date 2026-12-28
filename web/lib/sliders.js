@@ -4,12 +4,13 @@ import { lightKelvin } from './color.js';
 import { FRAME_STYLES, FRAME_NAMES } from './filmframe.js';
 import { HYPER_NAMES, GRAD_NAMES, toneName, V4_FILM } from './look.js';
 import { num, signed } from './util.js';
+import { GAUGES } from './cine.js';
 
 const pct = (v) => `${Math.round(v * 100)}`;
 const mult = (v) => (v === 0 ? '0' : `${num(v, 1)}×`);
 const mult2 = (v) => (v === 0 ? '0' : `${num(v, 2)}×`);
 const signPct = (v) => signed(Math.round(v * 100));
-/** Every slider's value as its output shows it (and the set of the app's sliders: its keys). `photo`: { light: its own (raw.js), autoEv }. */
+/** Every slider's value as its output shows it (and the set of the app's sliders: its keys). `photo`: { light: its own (raw.js), autoEv, seconds: a video's length }. */
 export const FORMAT = {
   ev: (v, photo) => { const d = +(v - (photo?.autoEv ?? 0)).toFixed(1); return d ? signed(d, 1) : '0'; },
   mshift: (v) => signed(v), yshift: (v) => signed(v), vibrance: (v) => `${v}`, temp: (v, photo) => `${lightKelvin(v, photo?.light)} K`,
@@ -18,12 +19,13 @@ export const FORMAT = {
   falloff: pct, leak: pct, leakDraw: (v) => `${v}`,
   texture: signPct, clarity: signPct, sharp: signPct, dust: pct, frame: (v) => FRAME_NAMES[FRAME_STYLES[v]], htHi: (v) => HYPER_NAMES[v], htLo: (v) => HYPER_NAMES[v], hypersharp: pct,
   labD: (v) => signed(v), labGrad: (v) => GRAD_NAMES[v + 3], labHi: toneName, labLo: toneName,
+  gauge: (v) => GAUGES[v].name, wear: pct, moment: (v, photo) => { const s = Math.round(v * (photo?.seconds ?? 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
   labSat: (v) => signed(v), labBright: (v) => signed(v), nbBright: (v) => signed(v),
 };
 /** One step of slider `el`: its own, but for Grana, 0.05 of the film's. */
 export const stepOf = (el) => (el.id === 'grain' ? +(0.05 * V4_FILM.grain).toFixed(4) : +el.step || (el.max - el.min) / 100);
 /** Each step has a word. */
-export const WORDS = new Set(['htHi', 'htLo', 'labGrad', 'labHi', 'labLo']);
+export const WORDS = new Set(['gauge', 'htHi', 'htLo', 'labGrad', 'labHi', 'labLo']);
 
 // Double tap on a slider's thumb (or its label): back to 0 / off, whatever its default (like Azzera impostazioni for one slider).
 // A tap is a short press that barely moves; the two taps must both land on the thumb, so a double tap on the track never resets.

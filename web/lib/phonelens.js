@@ -10,13 +10,13 @@ export const LENS_IDS = Object.keys(PHONE_LENS);
 const FILM_FORMAT = [2, 3];                        // 24 x 36 mm, as Ritaglia's formats write it
 const PHONE_ASPECT = 4 / 3, ASPECT_TOL = 0.02;     // the whole phone sensor: a photo already cut (16:9, square) keeps its owner's cut
 
-/** Slider `id`'s start on a photo (`phone`: exif.js isPhone). */
-export const lensBase = (id, phone) => (phone ? PHONE_LENS[id] : 0);
-/** Ritaglia's start (cropui.js state) on a W x H photo: the largest 3:2 at its centre on a phone's, else the whole frame. */
+/** Slider `id`'s start on a photo (`phone`: exif.js isPhone; a video's is its film's gauge, cine.js GAUGES, with a lens and a frame of its own). */
+export const lensBase = (id, phone) => (phone?.lens ?? (phone ? PHONE_LENS : {}))[id] ?? 0;
+/** Ritaglia's start (cropui.js state) on a W x H photo: the largest 3:2 at its centre on a phone's, the gauge's on a video, else the whole frame. */
 export function cropBase(phone, W, H) {
-  const A = W / H, [s, l] = FILM_FORMAT;
-  if (!phone || Math.abs(Math.max(A, 1 / A) - PHONE_ASPECT) > ASPECT_TOL) return { crop: { ...FULL }, cropFormat: 'free', cropPortrait: A < 1 };
-  return { crop: fitCrop(FULL, A < 1 ? s / l : l / s, A), cropFormat: FILM_FORMAT, cropPortrait: A < 1 };
+  const A = W / H, own = phone?.aspect, [s, l] = own ?? FILM_FORMAT;
+  if (!phone || (!own && Math.abs(Math.max(A, 1 / A) - PHONE_ASPECT) > ASPECT_TOL)) return { crop: { ...FULL }, cropFormat: 'free', cropPortrait: A < 1 };
+  return { crop: fitCrop(FULL, A < 1 ? s / l : l / s, A), cropFormat: own ?? FILM_FORMAT, cropPortrait: A < 1 };
 }
 /** The crop state `st` is not the one a W x H photo starts from (a turn there and back moves the box by rounding only). */
 export function cropMoved(st, phone, W, H) {

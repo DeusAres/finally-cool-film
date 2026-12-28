@@ -29,6 +29,8 @@ const $ = (id) => document.getElementById(id);
 
 // Groups and their tools (input ids, in order). A tool whose row is in a hidden block (the scanner's own rows) is left out.
 const GROUPS = [
+  // a video's own (body.movie; app.js movieRows shows their rows): the moment on screen, the camera's film, what it went through
+  { id: 'cine', name: 'Cinepresa', icon: 'movie', tools: ['gauge', 'wear', 'moment'] },
   // Base: the camera and the film (stage boundaries, CLAUDE.md); the scanner's keys (density, colour) are the Scanner's.
   // The film everything else here acts on (stock, 5.0) has a place of its own: the picker (filmbands.js).
   { id: 'base', name: 'Base', icon: 'base', tools: ['ev', 'temp', 'vibrance', 'grain', 'halation'] },
@@ -55,7 +57,7 @@ export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(s.scanner ? { 
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Short names for the strip (the full label, from the row, is the big slider's title).
 const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
-const SHORT = { stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temperat.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
+const SHORT = { gauge: 'Formato', wear: 'Usura', moment: 'Punto', stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temperat.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
   ca: 'Aberraz.', vignette: 'Vignett.', leak: 'Light leak', dust: 'Polvere' };
@@ -354,14 +356,15 @@ export function initUI2(api) {
   const baseOf = (id) => (id === 'borderPct' ? +$(id).defaultValue : api.baseOf(id));
   const modified = (id) => id !== 'scan' && (Math.abs(+$(id).value - baseOf(id)) > 1e-9 || (id in PART && modified(PART[id])));
   const edgeAt = () => Math.round(+$('falloff').value * (EDGES.length - 1));
-  let group = 'base', sel = { base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
+  let group = 'base', sel = { cine: 'gauge', base: 'ev', scanner: 'scan', transform: 'tilt', effects: 'texture' };
 
   function toolsOf(g) { return GROUPS.find((x) => x.id === g).tools.filter(visible); }
   // the phone's strip: every slider and Trasforma's five, in the order a photo is worked on; the scanner itself is the picker's
   const TR_NAMES = { grid: 'Griglia', tilt: 'Raddrizza', crop: 'Ritaglia', border: 'Bordo', frame: 'Cornice' }, TR_ICON = { grid: 'grid', tilt: 'level', crop: 'crop', border: 'photo', frame: 'frame' };
   const trValue = { grid: () => $('gridOut').textContent, tilt: () => $('tiltOut').textContent, crop: () => $('cropOut').textContent, border: () => matName(), frame: () => FRAME_SHORT[FRAME_STYLES[+$('frame').value]] };
   const trModified = { grid: () => $('gridOut').textContent !== 'Terzi', tilt: () => +$('tilt').value !== 0, crop: () => api.cropMoved(), border: () => modified('borderPct') || $('matRatio').value !== '0', frame: () => +$('frame').value > 0 };
-  const inHand = () => [...toolsOf('base'), ...Object.keys(TR_NAMES), ...toolsOf('scanner').filter((id) => id !== 'scan'), ...toolsOf('effects')];
+  const trTools = () => Object.keys(TR_NAMES).filter((t) => !api.movie() || !['border', 'frame'].includes(t));
+  const inHand = () => [...toolsOf('cine'), ...toolsOf('base'), ...trTools(), ...toolsOf('scanner').filter((id) => id !== 'scan'), ...toolsOf('effects')];
   const groupOf = (t) => (t in TR_NAMES ? 'transform' : GROUPS.find((g) => g.tools.includes(t)).id);
   const isMod = (t) => (t in TR_NAMES ? trModified[t]() : modified(t));
   const says = (t) => (t in TR_NAMES ? trValue[t]() : valueOf(t));
@@ -618,6 +621,7 @@ export function initUI2(api) {
 
   // draw the tool in hand (phone) or the group (desktop); `dir` -1 / +1: the choice moved that way, 0: a cross-fade
   function draw(anim = true, dir = 0) {
+    if (group === 'cine' && !toolsOf('cine').length) group = 'base';   // a photo after a video
     if (!DESK.matches && !inHand().includes(sel[group])) { if (group === 'transform') parkAll(); group = 'base'; sel.base = 'ev'; }   // the scanner's own went with it
     if (group === 'transform' || DESK.matches) fine(false);
     syncDock(); if (picking()) picker.sync();
@@ -719,7 +723,7 @@ export function initUI2(api) {
   });
   // the scanner's own rows show / hide with the scanner: redraw (the classic code toggles their `hidden`)
   const mo = new MutationObserver(() => draw(false));
-  for (const id of ['labRows', 'neutralRows', 'frontierRows']) if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
+  for (const el of [...['labRows', 'neutralRows', 'frontierRows'].map($), $('gauge').closest('.row')]) if (el) mo.observe(el, { attributes: true, attributeFilter: ['hidden'] });
   // a crop / tilt edit, a classic reset: values in the strip follow, and the edit is committed
   $('tiltLess').innerHTML = svg('minus'); $('tiltMore').innerHTML = svg('save');
   for (const id of ['tilt']) $(id)?.addEventListener('change', commit);
@@ -812,8 +816,8 @@ export function initUI2(api) {
     const cells = (ids) => ids.map((t) => cell(t, TR_NAMES[t] || CELL[t] || labelOf(t), says(t), isMod(t))).join('');
     const part = (name, html, extra = '') => `<h3>${name}${extra}</h3><div class="u2cells">${html}</div>`;
     const worn = loadPresets().find(wears), sauto = scannerNow() === 'none' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`;
-    const [grid, tilt, ...others] = Object.keys(TR_NAMES);
-    sheet('Tutti i comandi', `${part('Base', cell('stock', 'Pellicola', filmOf($('stock').value).short) + cells(toolsOf('base')) + cell('presets', 'Preset', worn?.name ?? 'nessuno'))}
+    const [grid, tilt, ...others] = trTools();
+    sheet('Tutti i comandi', `${api.movie() ? part('Cinepresa', cells(toolsOf('cine'))) : ''}${part('Base', cell('stock', 'Pellicola', filmOf($('stock').value).short) + cells(toolsOf('base')) + cell('presets', 'Preset', worn?.name ?? 'nessuno'))}
       ${part('Scanner', cell('scan', 'Scanner', SCANNER_NAME[scannerNow()]) + cells(toolsOf('scanner').filter((id) => id !== 'scan')), sauto)}
       ${part('Trasforma', cells([grid, tilt]) + cell('rotL', 'Ruota 90°', 'a sinistra') + cell('rotR', 'Ruota 90°', 'a destra') + cells(others))}
       ${part('Effetti', cells(toolsOf('effects')))}`, (s) => {
@@ -862,7 +866,7 @@ export function initUI2(api) {
   const ready = (j) => !!j?.files && !j.shared && j.key === api.exportKey();   // the file to save now
   const samePhoto = (j) => JSON.parse(j.key)[0] === JSON.parse(api.exportKey())[0];
   const nPhotos = (n) => (n > 1 ? `${n} foto` : '1 foto');
-  const readySays = (j) => (j.many ? `${nPhotos(j.files.length)} ${j.files.length > 1 ? 'pronte' : 'pronta'}` : ready(j) ? 'La foto è pronta' : samePhoto(j) ? 'Pronta la foto com’era prima delle modifiche' : `«${j.name}» è pronta`);
+  const readySays = (j) => (j.many ? `${nPhotos(j.files.length)} ${j.files.length > 1 ? 'pronte' : 'pronta'}` : ready(j) ? (j.movie ? 'Il video è pronto' : 'La foto è pronta') : samePhoto(j) ? 'Pronta la foto com’era prima delle modifiche' : `«${j.name}» è pronta`);
   const tellReady = (j) => { j.note = pill.note(readySays(j), { action: 'Salva', run: () => share(j), stay: true }); };
   function syncReady() { if (job?.note) job.note.text(readySays(job)); }
   function syncJob() {
@@ -881,8 +885,8 @@ export function initUI2(api) {
     q('.u2bar').hidden = !on && !job?.sent;   // the bar is progress, not a result (4.52)
     q('.u2bar').setAttribute('aria-valuenow', job?.pct ?? 0);
     q('#u2bar').style.scale = `${Math.max(3, job?.pct ?? 0) / 100} 1`;
-    q('#u2later').hidden = !on; q('#u2later').textContent = job?.many ? 'Lascia aperta questa pagina finché non ho finito.' : 'Puoi chiudere questa finestra: l\'esportazione continua.';
-    q('#u2stop').hidden = !on || !job.many; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!job.many);
+    q('#u2later').hidden = !on; q('#u2later').textContent = job?.many || job?.movie ? 'Lascia aperta questa pagina finché non ho finito.' : 'Puoi chiudere questa finestra: l\'esportazione continua.';
+    q('#u2stop').hidden = !on || !(job.many || job.movie); q('#u2stop i').textContent = job?.many ? 'tengo quelle già pronte' : 'il video a metà si perde'; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!job.many);
     q('#u2share')?.remove();   // a new export replaces the file a previous one offered
     (q('#u2rollgo') ?? q('#u2full')).classList.toggle('u2gopri', !now);   // one primary button: saving is the next step once there is a file
     if (job?.files) offerShare(s, job, now);
@@ -892,8 +896,21 @@ export function initUI2(api) {
   $('u2export').onclick = openExport;
   /** The photo in hand did not open: "this photo" would be the last that did. */
   const shut = () => !DESK.matches && !!roll?.dead();
+  /** A video's sheet: one way out, minutes long. */
+  function openMovie() {
+    sheet(EXPORT, `${go2('u2full', 'movie', 'Sviluppa il video', shut() ? 'questo non si apre' : 'tutto, a 1080p e con il suo audio', true)}${PROGRESS}`, (s) => {
+      s.querySelector('#u2full').onclick = () => run(false);
+      s.querySelector('#u2stop').onclick = () => { job.stop = true; api.stopMovie(); syncJob(); };
+    });
+    syncJob(); if (job) showJob();
+  }
+  const PROGRESS = `<div class="u2prog" id="u2prog" hidden><div class="u2st" id="u2st" role="status"></div>
+        <div class="u2bar" role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100"><i id="u2bar"></i></div>
+        <div class="u2later" id="u2later"></div>
+        ${go2('u2stop', 'close', 'Ferma', '')}</div>`;
   function openExport() {
     if ($('export').disabled && !job?.running) return;
+    if (api.movie()) { openMovie(); return; }
     const q = $('quality'), many = DESK.matches ? api.library().count() : roll?.count() ?? 0, n = many > 1 ? many : 0;
     sheet(EXPORT, `<div class="u2sl"><div class="u2top"><span>Qualità JPEG</span><span class="u2val" id="u2q">${q.value}%</span></div>
         <div class="u2track"><span class="u2fill"></span><input type="range" id="u2qr" min="${q.min}" max="${q.max}" step="1" value="${q.value}" aria-label="Qualità JPEG"></div></div>
@@ -901,10 +918,7 @@ export function initUI2(api) {
       ${go2('u2full', 'photo', n ? 'Solo questa foto' : 'Foto intera', shut() ? 'questa non si apre' : 'risoluzione piena', !n)}
       ${go2('u2ig', 'ig', 'Instagram', '1080 × 1440 · 3:4, tutta la foto dentro')}
       ${n || DESK.matches ? '' : go2('u2more', 'open', 'Altre foto con questo look', 'le scegli e le salvi tutte insieme')}
-      <div class="u2prog" id="u2prog" hidden><div class="u2st" id="u2st" role="status"></div>
-        <div class="u2bar" role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100"><i id="u2bar"></i></div>
-        <div class="u2later" id="u2later"></div>
-        ${go2('u2stop', 'close', 'Ferma', 'tengo quelle già pronte')}</div>`, (s) => {
+      ${PROGRESS}`, (s) => {
       const sync = () => {
         s.querySelector('#u2q').textContent = q.value + '%';
         s.querySelector('.u2track').style.setProperty('--b', (q.value - q.min) / (q.max - q.min));
@@ -970,7 +984,7 @@ export function initUI2(api) {
   });
   function run(ig) {
     if (job?.running) return;
-    const my = begun({});
+    const my = begun(api.movie() ? { movie: true, text: 'Leggo il video…' } : {});
     const watch = new MutationObserver(() => {
       const t = exportSays(st.textContent);
       if (t) { Object.assign(my, t); syncJob(); }
@@ -978,7 +992,7 @@ export function initUI2(api) {
     watch.observe(st, { childList: true, characterData: true, subtree: true });
     const deliver = (blob, name, key) => {
       my.key = key;
-      const f = new File([blob], name, { type: 'image/jpeg' });
+      const f = new File([blob], name, { type: blob.type });
       if (canShare([f])) my.files = [f]; else { download(blob, name); my.sent = true; }
     };
     Promise.resolve(api.exportFull(ig, deliver)).finally(() => {
@@ -1004,7 +1018,7 @@ export function initUI2(api) {
   const SHARE_SAVE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   function canShare(files) { return SHARE_SAVE && !!navigator.canShare?.({ files }); }
   function offerShare(s, j, now) {
-    const [title, sub] = now ? ['Salva nelle Foto', j.many ? 'tutte insieme' : 'poi «Salva immagine»']
+    const [title, sub] = now ? ['Salva nelle Foto', j.many ? 'tutte insieme' : j.movie ? 'poi «Salva video»' : 'poi «Salva immagine»']
       : j.many ? [`Salva ${j.files.length > 1 ? `le ${j.files.length} foto` : 'la foto'} di prima`, 'prima delle ultime modifiche']
       : [ready({ ...j, shared: false }) ? 'Salva di nuovo' : 'Salva quella di prima', `«${esc(j.name)}»${samePhoto(j) && j.key !== api.exportKey() ? ', prima delle ultime modifiche' : ''}`];
     s.querySelector('#u2prog').insertAdjacentHTML('afterend', go2('u2share', 'share', title, sub, now));

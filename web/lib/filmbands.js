@@ -279,7 +279,7 @@ body.u2desk .u2pkscan .u2tool { height: auto; padding: 0; display: grid; grid-te
 .u2pkscan .u2seg { margin: 0; } .u2pkscan .u2sayrow { display: contents; } .u2pkscan .u2sauto { grid-row: 1; grid-column: 2; height: 50px; border-width: 0; padding: 0 14px; } .u2pkscan .u2say { display: none; }
 /* the photos of the roll either side, over the photo (phone) */
 .u2pkgo { display: none; } body.u2picking.u2many:not(.u2desk) .u2pkgo { display: grid; place-items: center; position: absolute; top: 50%; margin-top: -22px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r); background: var(--chip); color: #F0F2F1; } .u2pkgo svg { width: 22px; height: 22px; } .u2pkgo:disabled { visibility: hidden; } .u2pkgo.prev { left: 6px; } .u2pkgo.next { right: 6px; }
-#peek { position: absolute; pointer-events: none; } #peek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#peek, #reel { position: absolute; pointer-events: none; } #reel { display: none; } #peek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* desktop: a card over the sheet, the photo in sight (D3). The bands: the window's height less what the card has around them (273 px: its top 113, 24 under it, tabs, scanner,
    gaps), shared by sixteen and the chosen one, up to the drawing's 36 and 48 */
 body.u2desk #u2pk { position: fixed; z-index: 45; top: 113px; left: 20px; width: clamp(280px, calc(32.6vw - 20px), 450px); max-height: calc(100dvh - 137px); box-sizing: border-box; padding: 10px; gap: 8px; background: var(--card2); border-radius: var(--r); box-shadow: 0 0 0 2px var(--fg); }

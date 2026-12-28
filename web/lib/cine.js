@@ -1,25 +1,24 @@
-// The camera's film in the video trial (web/video.js): its width, its speed, and what a movie camera and a projector-worn film add. All amounts are
-// choices, by eye: nothing here is measured on real footage yet. Sizes are on the film (µm), so a smaller film shows them larger, as its grain.
+// A video is developed as a photo is (app.js), with a movie camera's film: its width, its speed, and what the camera and a projector-worn film add. All
+// amounts are choices, by eye: nothing here is measured on real footage yet. Sizes are on the film (µm), so a smaller film shows them larger, as its grain.
 import { rng } from './util.js';
-import { lensBase } from './phonelens.js';
+
+/** The app's word for a video among the photos. */
+export const isMovie = (f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name);
 
 // mm: the picture's width, from memory (not checked against the SMPTE standards). fps: home Super 8 ran at 18, sound film at 24 (common knowledge, likewise).
-// aspect: the picture's shape on the screen (Super 8 and 16 mm 4:3, the cinema's widescreen 1.85, a photo's 3:2; user 2026-12-28: not 16:9), upright for a clip shot upright.
+// aspect: the picture's shape on the screen, [short, long] as Ritaglia writes it (user 2026-12-28: not 16:9), upright for a clip shot upright: where the crop starts.
+// lens: where Aberrazione and Vignettatura start (their sliders' values): a small camera's zoom is the worst; the photo camera's is a phone photo's (phonelens.js).
 // weave: how far the frame wanders in the gate, µm (sigma); flicker: EV (sigma); dust: specks a frame; scratch: share of the time a scratch runs.
 export const GAUGES = [
-  { mm: 5.79, name: 'Super 8', fps: 18, aspect: 4 / 3, weave: 9, flicker: 0.035, dust: 1.4, scratch: 0.25,
-    lens: { ca: 0.55, vignette: 0.6, falloff: 0.45, edge: 0.8 } },
-  { mm: 10.26, name: '16 mm', fps: 24, aspect: 4 / 3, weave: 7, flicker: 0.018, dust: 0.6, scratch: 0.1,
-    lens: { ca: 0.42, vignette: 0.5, falloff: 0.3, edge: 0.5 } },
-  { mm: 24.89, name: '35 mm cinema', fps: 24, aspect: 1.85, weave: 6, flicker: 0.008, dust: 0.25, scratch: 0.03,
-    lens: { ca: 0.2, vignette: 0.32, falloff: 0.2, edge: 0.25 } },
-  { mm: 36, name: '35 mm foto', fps: 24, aspect: 3 / 2, weave: 0, flicker: 0, dust: 0.25, scratch: 0,
-    lens: { ca: lensBase('ca', true) ** 2, vignette: lensBase('vignette', true), falloff: 0, edge: 0 } },
+  { mm: 5.79, name: 'Super 8', fps: 18, aspect: [3, 4], lens: { ca: 0.74, vignette: 0.6 }, weave: 9, flicker: 0.035, dust: 1.4, scratch: 0.25 },
+  { mm: 10.26, name: '16 mm', fps: 24, aspect: [3, 4], lens: { ca: 0.65, vignette: 0.5 }, weave: 7, flicker: 0.018, dust: 0.6, scratch: 0.1 },
+  { mm: 24.89, name: '35 mm cinema', fps: 24, aspect: [1, 1.85], lens: { ca: 0.45, vignette: 0.32 }, weave: 6, flicker: 0.008, dust: 0.25, scratch: 0.03 },
+  { mm: 36, name: '35 mm foto', fps: 24, aspect: [2, 3], lens: { ca: 0.6, vignette: 0.45 }, weave: 0, flicker: 0, dust: 0.25, scratch: 0 },
 ];
-// lens: lib/lens.js's (ca, vignette, falloff: how late and hard the corners fall) and edge, how soft the corners are (softEdges). A small camera's zoom is the
-// worst of them. The photo's is what the app starts a phone photo with (phonelens.js).
-export const LENS = [['0', 'Pulita'], ['1', 'Normale'], ['1.5', 'Vecchia']];   // times the lens's amounts
-export const WEAR = [['0', 'Nessuno'], ['1', 'Leggeri'], ['2.5', 'Vissuti']];   // times the amounts above
+/** A video's own sliders and where they start: Formato (GAUGES; the 16 mm holds wide shots too, user 2026-12-28), Usura (WEAR_FULL times the amounts above at
+ * 1; at the start, once), Punto (which moment of the clip is on screen, a share of it). */
+export const CINE_BASE = { gauge: 1, wear: 0.4, moment: 0.5 };
+export const WEAR_FULL = 2.5;
 const SLOW = 0.9;          // the weave's memory from a frame to the next: it wanders, with a fresh jolt on top (JOLT of it)
 const JOLT = 0.35;
 const SPECK_UM = [5, 22];  // a speck's radius
@@ -56,33 +55,30 @@ export function wearOf(gauge, amount, seed, W, H, k) {
   };
 }
 
-// The light that gets in, as [side (0 left, 1 right), height, amount, share over the whole frame], amount as light on the film (1 the mid grey): the reel's two
-// ends, fogged as it was loaded, and in between a leak now and then.
-export const LIGHT = [['', 'Nessuna'], ['ends', 'Inizio e fine'], ['often', 'Anche in mezzo']];
-// By eye, as the rest.
-const END_S = 0.7, END_LIGHT = 5, LEAK_EVERY_S = 3.5, LEAK_S = 0.9, LEAK_LIGHT = 1.4;
-export function glowAt(kind, t, length, seed) {
-  if (!kind) return [0, 0, 0, 0];
-  const end = Math.min(t, length - t);
-  if (end < END_S) return [t < length / 2 ? 0 : 1, 0.5, END_LIGHT * (1 - Math.max(0, end) / END_S) ** 2, 0.5];
-  if (kind !== 'often') return [0, 0, 0, 0];
-  const n = Math.floor(t / LEAK_EVERY_S), R = rng(seed + n * 7919), at = R() * (LEAK_EVERY_S - LEAK_S), f = (t - n * LEAK_EVERY_S - at) / LEAK_S;
-  return f > 0 && f < 1 ? [R() < 0.5 ? 0 : 1, R(), LEAK_LIGHT * (0.5 + R()) * Math.sin(Math.PI * f) ** 2, 0] : [0, 0, 0, 0];
+/** The marks on the developed picture `px` (RGBA): light, as dirt and scratches on a negative print. */
+export function drawMarks(px, W, H, marks) {
+  const put = (x, y, v) => { const i = 4 * (y * W + x); for (let c = 0; c < 3; c++) px[i + c] += (238 - px[i + c]) * v; };
+  for (const m of marks) {
+    if (m.scratch) {
+      const x0 = Math.max(0, Math.floor(m.x - m.r - 1)), x1 = Math.min(W - 1, Math.ceil(m.x + m.r + 1));
+      for (let x = x0; x <= x1; x++) { const v = m.v * Math.min(1, Math.max(0, m.r + 0.5 - Math.abs(x - m.x))); if (v > 0) for (let y = 0; y < H; y++) put(x, y, v); }
+      continue;
+    }
+    const e = Math.max(m.rx, m.ry) + 1.5, c = Math.cos(m.a), s = Math.sin(m.a);
+    for (let y = Math.max(0, Math.floor(m.y - e)); y <= Math.min(H - 1, m.y + e); y++) for (let x = Math.max(0, Math.floor(m.x - e)); x <= Math.min(W - 1, m.x + e); x++) {
+      const u = (c * (x - m.x) + s * (y - m.y)) / m.rx, w = (c * (y - m.y) - s * (x - m.x)) / m.ry, d = (1 - Math.hypot(u, w)) * Math.min(m.rx, m.ry) / 1.5 + 0.5;   // soft over 1.5 px
+      if (d > 0) put(x, y, m.v * Math.min(1, d));
+    }
+  }
 }
 
-/** The gauge's lens at `amount` (LENS). */
-export const lensAt = ({ lens }, amount) => Object.fromEntries(Object.entries(lens).map(([k, v]) => [k, Math.min(1, v * amount)]));
-
-const EDGE_FROM = 0.45, EDGE_SIZE = 520;   // the softness starts at this share of the way to the corner; the blurred copy's long side, px (a choice: about a 4 px blur at 1080p)
-/** The corners' lost sharpness, for a picture of cw x ch in the middle of the W x H one: a small copy of the picture on `ctx` drawn back over it, showing toward
- * the corners only. Before the film, unlike the rest of the lens (cinefinish.js): after it, it would blur the grain too. */
-export function softEdges(ctx, W, H, edge, [cw, ch]) {
-  if (!(edge > 0)) return;
-  const k = EDGE_SIZE / Math.max(W, H), w = Math.round(W * k), h = Math.round(H * k), c = softEdges.canvas ??= new OffscreenCanvas(w, h);
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  const x = c.getContext('2d', { colorSpace: 'display-p3' }), R = Math.hypot(cw, ch) / 2 * k, g = x.createRadialGradient(w / 2, h / 2, R * EDGE_FROM, w / 2, h / 2, R);
-  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${edge})`);
-  x.globalCompositeOperation = 'copy'; x.imageSmoothingQuality = 'medium'; x.drawImage(ctx.canvas, 0, 0, w, h);
-  x.globalCompositeOperation = 'destination-in'; x.fillStyle = g; x.fillRect(0, 0, w, h);
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(c, 0, 0, W, H);
+// The light leak of a film that runs (Light leak, lib/leak.js: `amount` its slider): the reel's two ends, fogged as it was loaded, and one now and then between them.
+// By eye, as the rest.
+const END_S = 0.7, LEAK_EVERY_S = 3.5, LEAK_S = 0.9;
+/** At `t` s of `length`: { amount: times the slider's, n: which leak (each its own drawing) }. */
+export function leakAt(t, length, seed) {
+  const end = Math.min(t, length - t);
+  if (end < END_S) return { amount: (1 - Math.max(0, end) / END_S) ** 2, n: t < length / 2 ? 0 : 1 };
+  const n = Math.floor(t / LEAK_EVERY_S), R = rng(seed + n * 7919), f = (t - n * LEAK_EVERY_S - R() * (LEAK_EVERY_S - LEAK_S)) / LEAK_S;
+  return { amount: f > 0 && f < 1 ? Math.sin(Math.PI * f) ** 2 : 0, n: n + 2 };
 }

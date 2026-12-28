@@ -25,6 +25,7 @@ import { readRating } from './exif.js';
 import { dropRemoved, loadPresets } from './presets.js';
 import { toJpeg } from './thumbjpeg.js';
 import { isRaw } from './raw.js';
+import { CINE_BASE, isMovie } from './cine.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
 import { zipWriter, ZIP_PART_MAX } from './zip.js';
 import { MOTION, enter, reduced } from './motion.js';
@@ -36,7 +37,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // What the app opens (index.html #pick's accept): images and the raws raw.js decodes
 const PHOTO = /\.(jpe?g|png|webp|heic|heif|avif|tiff?|dng|orf|nef)$/i;
 // a file with no extension is a photo if it is a TIFF raw (Indigo's DNGs are named IDG_..., no extension: raw.js isRaw reads the header)
-const isPhoto = async (f) => PHOTO.test(f.name) || /^image\//.test(f.type) || (!/\.\w+$/.test(f.name) && (await isRaw(f).catch(() => false)));
+const isPhoto = async (f) => PHOTO.test(f.name) || isMovie(f) || /^image\//.test(f.type) || (!/\.\w+$/.test(f.name) && (await isRaw(f).catch(() => false)));
 const THUMB_H = 300;        // grid thumbnail height, px (the grid's largest cell at 2x is ~280 css px wide: a choice)
 const THUMB_KEEP = 800;     // original thumbnails kept (~15-30 KB each); the oldest beyond are dropped and redone in view (a choice)
 const PHOTO_KEEP = 6;       // opened photos whose decode is kept (~30-50 MB each: the preview, its render and maps; a choice)
@@ -705,7 +706,11 @@ function worker() {
 }
 /** A small JPEG (THUMB_H tall) of `file` for the grid: the photo as shot (thumb-worker.js says how, by file type). The caller
  * (pump) keeps at most DECODERS of these in flight, so a worker is free. */
-function thumbOf(file) {
+async function thumbOf(file) {
+  if (isMovie(file)) {   // one of its frames (movie.js), here: the worker has no way to it
+    const bmp = await (await import('./movie.js' + new URL(import.meta.url).search)).still(file, CINE_BASE.moment, () => {});
+    try { return await toJpeg(bmp, 1, THUMB_H); } finally { bmp.close(); }
+  }
   const w = worker(), id = ++reqId;
   w.busy = true;
   return new Promise((ok, ko) => { waiting.set(id, { ok, ko, w }); w.it.postMessage({ id, file, h: THUMB_H }); });

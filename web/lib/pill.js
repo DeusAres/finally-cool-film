@@ -12,6 +12,9 @@ const GIVE_UP_MS = 20000;                 // a development that never reports ba
 /** An export's status line in words and its share done: { text, pct } (null: not a line of a running export). */
 export function exportSays(t) {
   if (!/^Esporto/.test(t)) return null;
+  const v = t.match(/fotogramma (\d+)\/(\d+), mancano (\d+)/);
+  if (v) { const pct = Math.floor(v[1] / v[2] * 100); return { text: `Sviluppo il video… ${pct}%, ${+v[3] < 90 ? `ancora ${v[3]} secondi` : `ancora ${Math.ceil(v[3] / 60)} minuti`}`, pct }; }
+  if (/leggo il video/.test(t)) return { text: 'Leggo il video…', pct: 1 };
   const m = t.match(/tile (\d+)\/(\d+)/);
   // the tiles are ~90 % of the time, the JPEG the rest (4.50's bar)
   if (m) { const pct = Math.round((m[1] - 1) / m[2] * 90); return { text: `Sviluppo a piena risoluzione… ${pct}%`, pct }; }

@@ -156,6 +156,7 @@
   /* Ritaglia: the Raddrizza header (name, value in the middle) with three icon buttons on the right; under it the formats, each
      drawn as its own shape, in a strip that scrolls sideways with faded ends like the ruler */
   .crop, .griglia { padding: 6px 0 4px; }
+  body.movie .bordo, body.movie .cornice { display: none; }   /* a video has neither yet */
   .tilthead .icons { display: flex; gap: 6px; }
   .iconbtn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line);
          background: transparent; color: var(--fg); padding: 0; cursor: pointer; }
@@ -225,7 +226,7 @@
     <p class="lbhint">Scegli una foto dalla striscia qui sotto, o aggiungine altre.</p>
     <div id="helloResume" hidden></div>
     <div id="helloDone" hidden></div>
-    <label class="btn">Scegli foto<input type="file" id="pick" accept="image/*,.dng,image/x-adobe-dng,.orf,image/x-olympus-orf,.nef,image/x-nikon-nef"></label>
+    <label class="btn">Scegli foto<input type="file" id="pick" accept="image/*,video/mp4,video/quicktime,.mov,.mp4,.m4v,.dng,image/x-adobe-dng,.orf,image/x-olympus-orf,.nef,image/x-nikon-nef"></label>
     <p class="fine"><span class="mouse-hint">O trascinale qui. </span>JPEG, HEIC e raw DNG, ORF, NEF. Restano sul tuo dispositivo.</p>
   </div>
   <div class="overlay" id="tools" hidden>
@@ -311,6 +312,11 @@
   <div class="row"><label for="texture">Texture</label><input type="range" id="texture" min="-1" max="1" step="0.01" value="0"><output for="texture"></output></div>
   <div class="row"><label for="clarity">Chiarezza</label><input type="range" id="clarity" min="-1" max="1" step="0.01" value="0"><output for="clarity"></output></div>
   <div class="row"><label for="sharp">Nitidezza</label><input type="range" id="sharp" min="-1" max="1" step="0.01" value="0"><output for="sharp"></output></div>
+  </div>
+  <div class="pane" data-pane="cine" role="tabpanel" hidden>
+  <div class="row" hidden><label for="gauge">Formato</label><input type="range" id="gauge" min="0" max="3" step="1" value="1"><output for="gauge"></output></div>
+  <div class="row" hidden><label for="wear">Usura</label><input type="range" id="wear" min="0" max="1" step="0.01" value="0.4"><output for="wear"></output></div>
+  <div class="row" hidden><label for="moment">Punto del video</label><input type="range" id="moment" min="0" max="1" step="0.01" value="0.5"><output for="moment"></output></div>
   </div>
   <div class="pane" data-pane="scanner" role="tabpanel" hidden>
   <div class="row seg" role="radiogroup" aria-label="Scanner">

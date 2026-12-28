@@ -10,7 +10,7 @@ v="${2:-$(git rev-parse --short HEAD)}"
 js=$(find "$dir" -name '*.js' -not -path "$dir/vendor/*")
 # Static ES module imports: from './x.js' / '../pkg/x.js'
 sed -i -E "s#(from ')(\.{1,2}/[^'?]+\.js)'#\1\2?v=$v'#g" $js
-sed -i -E "s#src=\"(app|bench|video)\.js\"#src=\"\1.js?v=$v\"#" "$dir"/*.html
+sed -i -E "s#src=\"(app|bench)\.js\"#src=\"\1.js?v=$v\"#" "$dir"/*.html
 # Visible build label (app.js BUILD): v<VERSION> (+ debug) · commit time (Rome).
 # The commit id ($v) stays in the cache-busting query strings only.
 when=$(TZ=Europe/Rome date -d "@$(git log -1 --format=%ct 2>/dev/null || date +%s)" '+%d/%m %H:%M')
@@ -21,12 +21,12 @@ sed -i "s#'__BUILD_ID__'#'$v'#" "$dir/app.js"
 printf '%s\n' "$v" > "$dir/version.txt"   # read by app.js checkUpdate (no-store) to reload on a new deploy
 sed -i "s#importScripts('vendor/jpegli_wasm2.js')#importScripts('vendor/jpegli_wasm2.js?v=$v')#" "$dir/export-worker.js"
 sed -i "s#new URL('spektrafilm_wasm_bg.wasm', import.meta.url)#new URL('spektrafilm_wasm_bg.wasm?v=$v', import.meta.url)#" "$dir/pkg/spektrafilm_wasm.js"
-# Offline (web/sw.js): its version and precache list, the deployed app as the pages request it: every script but the bench / video /
-# debug pages' (stamped ?v=), the wasm (stamped), the film data (plain), the page.
+# Offline (web/sw.js): its version and precache list, the deployed app as the pages request it: every script but the bench and
+# debug pages' and what only a video needs (lib/movie.js, with vendor/fcv: from the network, with the first one) (stamped ?v=), the wasm (stamped), the film data (plain), the page.
 sed -i "s#'__BUILD_ID__'#'$v'#" "$dir/sw.js"
 precache=$(cd "$dir" && {
   printf '%s\n' ./ index.html "pkg/spektrafilm_wasm_bg.wasm?v=$v" "vendor/jpegli_wasm2.js?v=$v"
-  find . -name '*.js' -not -path './vendor/*' -not -name sw.js -not -name bench.js -not -name video.js -not -path './lib/cine*.js' | sed "s#^\./##; s#\$#?v=$v#"
+  find . -name '*.js' -not -path './vendor/*' -not -name sw.js -not -name bench.js -not -path ./lib/movie.js | sed "s#^\./##; s#\$#?v=$v#"
   find data -type f -not -name '*vision3*'   # the video trial's stocks
 } | python3 -c 'import json, sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
 sed -i "s#/\*__PRECACHE__\*/\[\]#$precache#" "$dir/sw.js"

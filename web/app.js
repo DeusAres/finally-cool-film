@@ -33,7 +33,8 @@ import { hyperAreas, hyperToneMap, hyperYMin, hyperArray, hyperMaxLift, hyperGai
 import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initPeek } from './lib/peek.js';
-import { developRoll } from './lib/roll.js';
+import { awake, developRoll } from './lib/roll.js';
+import { CINE_BASE, GAUGES, WEAR_FULL, drawMarks, isMovie, leakAt, wearOf } from './lib/cine.js';
 import { initLibrary } from './lib/library.js';
 import { initResume } from './lib/resume.js';
 import { initRoll } from './lib/rollview.js';
@@ -79,7 +80,7 @@ let roll = null;     // the phone's photos (UI 2: lib/rollview.js), likewise
 let photo = null;           // { file, size: { w, h } of the full decode, preview, after, auto: scanner AutoSetup [d, c, m, y], rot: quarter turns clockwise, ... }
 // The full-resolution decode of a JPEG / HEIC is not kept (24-48 MP = 96-195 MB for the photo's whole life): the export decodes
 // the file again and closes it.
-const decodeFull = (file) => createImageBitmap(file);   // export only (rotate turns the preview's pixels)
+const decodeFull = (file, at = CINE_BASE.moment) => (isMovie(file) ? movies().then((m) => m.still(file, at, log)) : createImageBitmap(file));   // export only (rotate turns the preview's pixels); a video: its frame at `at`
 let rendering = false, dirty = false, exporting = false, renderCount = 0, renderErrors = 0, enginePanicked = false;
 
 // ---------- params ----------
@@ -137,7 +138,7 @@ function renderParams(s, { noGrain = false, region = null } = {}) {
   const { u, film, scanner, photo, auto } = s;
   return {
     settings: { lut_resolution: region?.lowTable ? SCAN_TABLE_LOW : SCAN_TABLE },   // always sent: the engine merges updates
-    camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000, lens_blur_um: LENS_BLUR_UM },
+    camera: { auto_exposure: false, film_format_mm: photo.phone?.mm ?? FRAME_UM / 1000, lens_blur_um: LENS_BLUR_UM },
     // Rec.2020, where the film's colours fit, with the engine's own gamut compression off (it squeezed saturated reds / oranges /
     // yellows by ~20%, measured): the output pass takes them into sRGB (output.js GAMUT).
     io: { output_color_space: 'ITU-R BT.2020', output_gamut_compress: NO_GAMUT, scan_film: true },
@@ -306,7 +307,7 @@ async function renderRegion(frame, x0, y0, w, h, target, s, g = gpu ? gpuInput(f
 /** The photo's leaks (leak.js), on the output frame as the lens: its own seed, so a look copied to a roll does not leak the same way twice. */
 function leakOf({ u, crop, photo }, frame) {
   const o = outFrame(frame.w, frame.h, crop);
-  return leakUniform(leaksOf(photo.grainSeed, u.leakDraw), u.leak, o.w, o.h, photo.rot, !(frame.raw || frame.p3));
+  return leakUniform(leaksOf(photo.leakSeed ?? photo.grainSeed, u.leakDraw), u.leak, o.w, o.h, photo.rot, !(frame.raw || frame.p3));
 }
 /** The GPU input pass of a render of that region of `frame`: its WGSL, uniform and storage array. `frame` is sampled through
  * normalised coordinates, so a frame smaller than the uploaded one (the reduced preview, render) reads the texture scaled. The
@@ -407,7 +408,7 @@ function hyperSharp(s, region) {
   return { unsharp_mask: [HS_UM * kpx, u.hypersharp * HS_MAX], unsharp_threshold: [HS_T0 * gate, HS_T1 * gate] };
 }
 
-const htOn = ({ u, scanner }) => scanner === 'frontier' && (u.htHi > 0 || u.htLo > 0);
+const htOn = ({ u, scanner, photo }) => scanner === 'frontier' && !onMovie(photo) && (u.htHi > 0 || u.htLo > 0);
 /** photo.hyper: the Hyper Tone map of the output frame (lib/hypertone.js): built from the thumb at HYPER_THUMB_PX once per photo
  * and scanner density (photo.hyperBase, whose `areas` are the costly part), then turned and cropped like the render, a cheap
  * resample of the smooth map, so a Raddrizza drag or a crop does not rebuild it. */
@@ -584,7 +585,7 @@ let loupeFailed = null;   // the key of a pass that failed: not tried again unti
 const loupeKey = (u) => JSON.stringify([frameGen, OUT_SPACE, u, film, scanner, viewCrop(), photo.rot, photo.auto, photo.inv?.key, exportScale()]);
 /** The tiles the loupe should show now (loupe.visible), null for none. */
 function loupeWanted() {
-  if (!gpu || !photo || showingBefore || PREVIEW_REDUCED) return null;
+  if (!gpu || !photo || showingBefore || PREVIEW_REDUCED || onMovie()) return null;
   const { fw, fh } = fullSize(), c = viewCrop(), k = exportScale();
   return loupe.visible(Math.round(fw * k * c.w), Math.round(fh * k * c.h), EXPORT_TILE, LOUPE_MAX_TILES);
 }
@@ -629,6 +630,7 @@ async function runLoupe() {
 
 async function render() {
   if (!photo || renderHold) return;
+  reel.stop();
   if (rendering || exporting) { dirty = true; return; }   // export: re-rendered when it ends
   rendering = true;
   try {
@@ -696,6 +698,7 @@ async function render() {
     warmHyper();
     warmKnots();
     scheduleLoupe();
+    reel.soon();
   }
 }
 
@@ -762,8 +765,9 @@ function histoSoon() {
 
 const dustLayer = $('dustLayer'), dctx = dustLayer.getContext('2d');
 const frameLayer = $('frameLayer'), fctx = frameLayer.getContext('2d'), matLayer = $('matLayer');
-const dustAmount = () => +$('dust').value;
-const frameStyle = () => FRAME_STYLES[+$('frame').value] || 'none';
+// a video has no still dust, frame nor mat (its film's wear is lib/cine.js's)
+const dustAmount = () => (onMovie() ? 0 : +$('dust').value);
+const frameStyle = () => (!onMovie() && FRAME_STYLES[+$('frame').value]) || 'none';
 /** Spessore (Cornice, ui2.js), nero's or limato's, fraction of the long side; undefined for the others. */
 const frameWidth = () => ({ nero: +$('neroPct').value / 100, limato: +$('filedWidth').value / 100 })[frameStyle()];
 /** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, the number; the stock's kind and the light leak on it. */
@@ -842,7 +846,7 @@ function beforeImage() {
 }
 function showBefore(on) {
   if (on === showingBefore || (on && !photo?.after)) return;
-  showingBefore = on; pic.drop(); peekLayer.style.visibility = on ? 'hidden' : '';
+  showingBefore = on; pic.drop(); peekLayer.style.visibility = reelLayer.style.visibility = on ? 'hidden' : '';
   $('badge').style.display = on ? 'block' : 'none';
   loupe.show(!on);   // the tiles are the render's
   drawOverlays();
@@ -860,7 +864,9 @@ compare.addEventListener('contextmenu', (e) => e.preventDefault());
 const CROP_GAP = 16;
 const peekLayer = Object.assign(document.createElement('div'), { id: 'peek' });
 view.after(peekLayer);
-const viewport = initViewport({ stage, view, layers: [view, peekLayer, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
+const reelLayer = Object.assign(document.createElement('canvas'), { id: 'reel' });   // a video's few frames running (reel)
+view.after(reelLayer);
+const viewport = initViewport({ stage, view, layers: [view, reelLayer, peekLayer, $('loupeLayer'), dustLayer, frameLayer, matLayer], label: $('zoomLabel'),
   margins: () => frameM, active: () => !!photo, movers: [$('wrap'), $('cropUI')], onChange: () => { cropUI.place(); scheduleLoupe(); pic.moved(); },
   still: () => showingBefore,   // a finger holding the original (ui2.js) does not drag it away
   // Ritaglia: a handle sits on the box's corner; half of its 44 px reach stays off the phone's panel (a choice)
@@ -887,7 +893,7 @@ const setPanel = initPanel(controls, $('grip'));
 /** A slider's default, what Azzera gives it (UI 2): the photo's Auto exposure, the film's grain / halation, a phone photo's lens (phonelens.js), else 0. */
 /** The exposure the shown one counts from: the photo's Auto; until it is measured, where the slider was left by the photo before (so it reads 0, not a number of nobody's). */
 const evBase = () => photo?.autoEv ?? (photo ? +$('ev').value : 0);
-function sliderBase(id) { return id === 'ev' ? evBase() : id in V4_FILM ? V4_FILM[id] : LENS_IDS.includes(id) ? lensBase(id, photo?.phone) : 0; }
+function sliderBase(id) { return id === 'ev' ? evBase() : id in CINE_BASE ? CINE_BASE[id] : id in V4_FILM ? V4_FILM[id] : LENS_IDS.includes(id) ? lensBase(id, photo?.phone) : 0; }
 // Magenta ↔ Verde / Giallo ↔ Blu are the scanner's colour keys (the inversion's, or the Frontier's cmy): in the Scanner tab
 // (index.html). Esposizione (and its Auto) is the camera's: how much light the film gets, at the top of Pellicola. Measured on a
 // dim indoor DNG (IDG_20261024_153100_228): at the phone's exposure Gold's green layer sits in its toe on orange light and Nessuno
@@ -958,7 +964,7 @@ async function loadPhoto(file, fresh = true) {
     if (!engineReady) { status(bootError, 'reload', BOOT_SAY); loadingPhoto = false; return; }   // boot failed: show its error again
   }
   status('Decodifica…');
-  const phone = await isPhone(file);
+  const phone = await kindOf(file, +$('gauge').value);
   await smallDecode?.catch(() => {});   // a thumbnail being read (smallOf)
   if (my !== loadSeq) return;
   // Nothing exportable until this photo has loaded and been auto-measured; stays disabled on error.
@@ -975,6 +981,7 @@ async function loadPhoto(file, fresh = true) {
     }
     const maker = foreignRaw(file.name);
     if (maker) throw new Error(`I raw ${maker} qui non si aprono: convertili in DNG`);
+    if (isMovie(file) && !gpu) throw new Error('I video richiedono WebGPU');
     if (await isRaw(file)) {
       // DNG (raw.js): scene-linear Rec.2020, half-float frame.
       if (!gpu) throw new Error('I file RAW (DNG / ORF / NEF) richiedono WebGPU');
@@ -1003,7 +1010,7 @@ async function loadPhoto(file, fresh = true) {
       } finally { bitmap.close(); }
       log(`decoded ${size.w}x${size.h}, preview ${preview.w}x${preview.h}, p3=${preview.p3}`);
       rotPending = 0;
-      photo = { file, size, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0, phone };
+      photo = { file, size, preview, auto: NO_AUTO, dustSeed: dustSeedOf(file), grainSeed: fileSeed(file), rot: 0, phone, seconds: bitmap.seconds, at: CINE_BASE.moment };
       bindPreview(preview); startFrame(prev);
     }
     if (gpu) log(`loaded${gpuMemory()}`);
@@ -1052,7 +1059,7 @@ async function adoptPhoto(p) {
     while (rendering || exporting || engineBusy || rotBusy) await sleep(20);   // the engine and the GPU frame are shared
     if (my !== loadSeq) return false;
     photo = p;
-    bindPreview(p.preview);
+    bindPreview(p.preview); movieRows();
     if (enginePanicked) dropEngine();   // as loadPhoto
     rotPending = 0;   // the turn is the photo's (photo.rot)
     showPreview({ later: true });
@@ -1068,7 +1075,7 @@ async function adoptPhoto(p) {
 function sizeView() {
   const { w, h } = outFrame(photo.preview.w, photo.preview.h);
   view.width = w; view.height = h;
-  for (const l of [view, peekLayer]) { l.style.width = w + 'px'; l.style.height = h + 'px'; }
+  for (const l of [view, reelLayer, peekLayer]) { l.style.width = w + 'px'; l.style.height = h + 'px'; }
   loupe.size();
   drawOverlays();
   fitToScreen();
@@ -1170,6 +1177,7 @@ function resetTransform() { $('tilt').value = 0; tiltDial.sync(); cropUI.restore
 /** The controls as `photo`, just opened after `prev`, starts: upright, its crop, and its lens where the sliders still held the last one's. */
 function startFrame(prev) {
   for (const id of LENS_IDS) if (+$(id).value === lensBase(id, prev?.phone)) $(id).value = lensBase(id, photo.phone);
+  $('moment').value = CINE_BASE.moment; movieRows();
   resetTransform();
 }
 
@@ -1207,7 +1215,7 @@ async function trialKeys(s0, ev100) {
     syncEngine(s, { region });
     await renderRegion(frame, 0, 0, r.w, r.h, buf, s);
     return tones(buf);
-  }, { hyper: s0.scanner === 'frontier', dim: ev100 < DIM_EV100 });
+  }, { hyper: s0.scanner === 'frontier' && !onMovie(s0.photo), dim: ev100 < DIM_EV100 });
 }
 /** Measure and set them (no render). */
 async function scanKeys() {
@@ -1358,7 +1366,166 @@ $('stock').value = film;
 // an edit like the scanner's: an undo, an export or another photo asked for meanwhile waits for it (its profile may need a fetch first)
 $('stock').addEventListener('change', () => { const id = $('stock').value; edit(() => setFilm(id)); });
 
+// ---------- video ----------
+// A video is a photo that runs (user, 2026-12-28: "uguale a quello che abbiamo sulla nostra app per le foto"): one of its frames is opened, framed and edited as
+// any photo; its film is a movie camera's (lib/cine.js, in photo.phone: the kind of thing the photo is). A few of its frames run in place of the still
+// one while nothing is touched (reel); the export develops them all with the same shot. What the scanner measured on the open frame holds for the clip:
+// measured on each, the picture would breathe. Not there: Hyper Tone (a map of one picture), dust, frames and mat.
+let movieLib = null;
+/** lib/movie.js, with the first video. */
+const movies = () => (movieLib ??= import(`./lib/movie.js${new URL(import.meta.url).search}`).catch((e) => { movieLib = null; log(`movie.js: ${e?.message || e}`); throw new Error('Per il primo video serve la rete: ora non è raggiungibile'); }));
+const onMovie = (p = photo) => !!p && isMovie(p.file);
+/** What `file` starts from (phonelens.js): a phone's photo, a video's gauge (its Formato), or neither. */
+const kindOf = async (file, gauge) => (isMovie(file) ? GAUGES[gauge] : isPhone(file));
+/** The rows a video has of its own, and those it does not have. */
+function movieRows() {
+  const on = onMovie(), row = (id) => $(id).closest('.row');
+  document.body.classList.toggle('movie', on);
+  for (const id of Object.keys(CINE_BASE)) row(id).hidden = !on;
+  for (const id of ['htHi', 'htLo', 'dust']) row(id).hidden = on;
+}
+/** Another Formato: its lens and its frame in place of the last one's, where they had not been moved. */
+function gaugeMoved() {
+  if (!onMovie()) return;
+  const was = photo.phone, now = GAUGES[+$('gauge').value], { w, h } = photo.preview;
+  if (was === now) return;
+  photo.phone = now;
+  for (const id of LENS_IDS) if (Math.abs(+$(id).value - lensBase(id, was)) < 1e-6) $(id).value = lensBase(id, now);
+  if (!cropMoved(cropUI.state(), was, w, h)) cropUI.restore(cropBase(now, w, h));
+  syncOutputs();
+}
+/** The frame at Punto in place of the one on screen, its own Auto where the exposure was Auto's. `show`: rendered here (else by who asks). */
+async function seekMovie(show = true) {
+  const p = photo, at = +$('moment').value;
+  if (!onMovie() || at === p.at) return;
+  const bmp = await decodeFull(p.file, at);
+  while (rendering || exporting) await sleep(20);
+  if (photo !== p) { bmp.close(); return; }
+  const preview = decodeRGBA(bmp, PREVIEW_LONG_SIDE, p.rot); bmp.close();
+  preview.before = new ImageData(preview.data, preview.w, preview.h, preview.p3 ? { colorSpace: 'display-p3' } : undefined);
+  const auto = Math.abs(+$('ev').value - p.autoEv) < 0.05;
+  Object.assign(p, { at, preview, inv: null, autoCache: {}, hyper: null, hyperBase: null });
+  bindPreview(preview); frames.clear(); frameGen++;
+  const a = autoSetup(); p.autoEv = a.ev; p.meterEv = a.meterEv;
+  if (show && auto) $('ev').value = a.ev;
+  syncOutputs();
+  if (show) await render();
+}
+const seeds = (p, n) => (p.grainSeed + Math.imul(n + 1, 0x9e3779b1)) >>> 0;   // every frame of film has its own grain
+/** How the shot `s`'s film goes through the camera, its frames read at W x H: { w, h (even: the video's), frames: n of them, each with its place and its wear }. */
+function runOf(s, W, H, n) {
+  const o = outFrame(W, H, s.crop), g = s.photo.phone, wear = +$('wear').value * WEAR_FULL, k = Math.max(o.w, o.h) / (g.mm * 1000), even = (v) => 2 * Math.floor(v / 2);
+  const { reach } = wearOf(g, wear, 0, 1, 1, k), w = even(o.w - 2 * reach), h = even(o.h - 2 * reach), gate = wearOf(g, wear, s.photo.grainSeed, w, h, k);   // room for the gate's play inside the crop
+  return { w, h, frames: Array.from({ length: n }, () => { const f = gate.next(); return { ...f, crop: { x: (o.ox + reach + f.dx) / W, y: (o.oy + reach + f.dy) / H, w: w / W, h: h / H } }; }) };
+}
+/** Frame `n` of the run, its pixels in `pv` (as a preview), developed into `px` (RGBA). `leak`: leakAt's. */
+async function developFrame(s, pv, run, n, px, leak) {
+  const f = run.frames[n], { w, h } = run, u = { ...s.u, ev: s.u.ev + f.ev, leak: s.u.leak * leak.amount, leakDraw: s.u.leakDraw + leak.n };
+  pv.grit = frameGrit(pv, s.photo.preview);
+  const one = { ...s, u, crop: f.crop, photo: { ...s.photo, preview: pv, grainSeed: seeds(s.photo, n), leakSeed: s.photo.grainSeed } };
+  syncEngine(one, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h }, filmCache: false });
+  await renderRegion(pv, 0, 0, w, h, new Uint8Array(px.buffer), one);
+  drawMarks(px, w, h, f.marks);
+}
+
+// The preview runs (user, 2026-12-28: "invece di una foto statica in anteprima, è quella piccola anteprima"): REEL_N small frames from the open one on, round and
+// round. Any render stops it (the still frame answers a finger at once) and it starts again REEL_REST_MS after the last; one frame alone while the crop is edited.
+const REEL_N = 12, REEL_PX = 640, REEL_REST_MS = 450;   // choices: half a second of film, the bands' preview size (PEEK_PX), between two steps of a slider
+const reel = (() => {
+  let timer = 0, turn = 0, src = null, shots = [], my = 0, reading = null;
+  const c = reelLayer.getContext('2d', { colorSpace: OUT_SPACE });
+  const may = () => gpu && onMovie() && photo.after && !cropUI.editing() && !showingBefore && document.visibilityState === 'visible';
+  const hide = () => { clearInterval(turn); turn = 0; reelLayer.style.display = 'none'; shots = []; };
+  async function start() {
+    timer = 0;
+    if (!may()) return;
+    if (!idle()) { soon(); return; }
+    const run = ++my, p = photo, live = () => run === my && photo === p && may(), fps = p.phone.fps, key = `${p.at}|${p.rot}|${fps}`;
+    try {
+      if (src?.p !== p || src.key !== key) {
+        src = null; reading?.abort(new Error('altra anteprima'));
+        const { openClip, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(p.file, log), got = [], ac = reading = new AbortController();
+        await readFrames(clip, pickFrames(clip, fps, p.at, REEL_N), Math.min(1, REEL_PX / Math.max(clip.w, clip.h)), p.rot, ac.signal, async (x) => { if (!live()) throw ac.signal.reason ?? new Error('altra anteprima'); got.push(pixelsOf(x)); });
+        src = { p, key, frames: got };
+      }
+      if (!live() || !src.frames.length) return;
+      const s = shot(), { w, h } = src.frames[0], film = runOf(s, w, h, src.frames.length), next = [];
+      for (const [n, pv] of src.frames.entries()) {
+        while (live() && !idle()) await sleep(20);
+        if (!live()) return;
+        const img = new ImageData(film.w, film.h, { colorSpace: OUT_SPACE });
+        rendering = true;   // held as by a render, as developThumb
+        try { await developFrame(s, pv, film, n, img.data, { amount: 1, n: 0 }); } finally { rendering = false; if (dirty) render(); }
+        next.push(img);
+      }
+      if (!live()) return;
+      hide(); shots = next; reelLayer.width = film.w; reelLayer.height = film.h;
+      let i = 0;
+      const step = () => c.putImageData(shots[i++ % shots.length], 0, 0);
+      step(); reelLayer.style.display = 'block'; turn = setInterval(step, 1000 / fps);
+    } catch (e) { if (live()) log(`reel: ${e?.message || e}`); }
+  }
+  function soon() { clearTimeout(timer); if (onMovie()) timer = setTimeout(start, REEL_REST_MS); }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(); else { my++; hide(); } });
+  return { soon, stop() { my++; clearTimeout(timer); hide(); }, show(img) { hide(); if (reelLayer.width !== img.width || reelLayer.height !== img.height) { reelLayer.width = img.width; reelLayer.height = img.height; } c.putImageData(img, 0, 0); reelLayer.style.display = 'block'; } };
+})();
+$('gauge').addEventListener('input', gaugeMoved, true);
+$('wear').addEventListener('input', () => { reel.stop(); reel.soon(); });
+$('moment').addEventListener('change', () => edit(() => seekMovie()).catch((e) => { log('seek error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e), '', 'Quel punto del video non si apre'); }));
+
+/** Every frame of the video with the shot on screen, its sound beside it. `deliver`: exportFull's. */
+let movieStop = null;
+const SHOW_EVERY = 8;   // one developed frame in eight is shown as it goes (a choice)
+async function exportMovie(deliver) {
+  if (!photo || exporting || loadingPhoto) return;
+  await landed();
+  if (!photo || exporting || loadingPhoto) return;
+  exporting = true; lockExport(true); setBusy('export video', true);
+  reel.stop();
+  const { signal } = movieStop = new AbortController();
+  let out = null;
+  try {
+    const key = exportKey(), u = ui(), crop = cropUI.crop();
+    while (rendering) await sleep(20);
+    prepareScanner(u.ev, u);
+    const s = shot(u, crop), fps = photo.phone.fps, t0 = performance.now();
+    status('Esporto: leggo il video…');
+    const { SHORT_SIDE, openClip, openWriter, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(photo.file, log);
+    if (gpu) sf.drop_films();
+    const list = pickFrames(clip, fps), turned = photo.rot & 1, cw = (turned ? clip.h : clip.w) * crop.w, ch = (turned ? clip.w : clip.h) * crop.h;
+    const scale = Math.min(1, SHORT_SIDE / Math.min(cw, ch));
+    let run = null, px = null, from = 0;
+    await awake(() => readFrames(clip, list, scale, photo.rot, signal, async (c, n) => {
+      const pv = pixelsOf(c);
+      if (!run) {
+        run = runOf(s, pv.w, pv.h, list.length); px = new ImageData(run.w, run.h, { colorSpace: OUT_SPACE });
+        out = await openWriter(clip, run.w, run.h, fps, log);
+      }
+      await developFrame(s, pv, run, n, px.data, leakAt(list[n].at / 1e6, clip.seconds, s.photo.grainSeed));
+      await out.add(px.data, list[n].at);
+      if (n % SHOW_EVERY === 0) reel.show(px);
+      if (!n) from = performance.now();   // the first one also compiles the shaders
+      else status(`Esporto video ${run.w}×${run.h}: fotogramma ${n + 1}/${list.length}, mancano ${Math.ceil((performance.now() - from) / n * (list.length - n - 1) / 1000)} s`);
+    }));
+    const file = await out.close(); out = null;
+    const secs = (performance.now() - t0) / 1000;
+    log(`export video ${run.w}x${run.h} ${list.length} frames at ${fps} fps, ${(file.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s (${Math.round(1000 * secs / list.length)} ms a frame)`);
+    status(`Esportata: ${run.w}×${run.h}, ${(file.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
+    deliver(new File([file], `${photoName()}_${filmOf(s.film).tag}.mp4`, { type: 'video/mp4' }), `${photoName()}_${filmOf(s.film).tag}.mp4`, key);
+  } catch (e) {
+    await out?.cancel();
+    if (signal.aborted) status('Fermato');
+    else { log('export error: ' + (e?.stack || e)); status('Export fallito: ' + (e?.message || e) + ' (tocca qui per il log)', '', e?.name === 'Error' && /spazio/.test(e.message) ? e.message : 'Video non riuscito, riprova (tocca qui per il log)'); }
+  } finally {
+    movieStop = null; setBusy(null); exporting = false; lockExport(false);
+    if (engine) syncEngine(shot());
+    if (dirty) render(); else reel.soon();   // (a render's own line would hide the one just said)
+  }
+}
+
 // ---------- export ----------
+/** The controls an export must not meet, off while it runs. */
+const lockExport = (on) => { for (const id of ['export', 'exportIG', 'auto', 'newPhoto', 'pick', 'rotL', 'rotR']) $(id).disabled = on; };
 // Full resolution rendered in tiles, one strip of tiles at a time; each strip
 // is streamed to jpegli in a worker (lib/encoder.js) and dropped. Neither the full float image
 // nor the full RGB image ever exists (in JS, wasm or on the GPU).
@@ -1378,9 +1545,9 @@ startEncoder();
 const MAT_WHITE = [255, 255, 255];
 /** The export's mat: its width as a fraction of the long side and its colour. UI 2: its border slider (0 = none, % of the long
  * side) and colour (#borderPct / #borderColor, lib/ui2.js); classic: the switch, BORDER_FRACTION, white. */
-const borderFrac = () => (UI2 && $('borderPct') ? +$('borderPct').value / 100 : $('border').checked ? BORDER_FRACTION : 0);
+const borderFrac = () => (onMovie() ? 0 : UI2 && $('borderPct') ? +$('borderPct').value / 100 : $('border').checked ? BORDER_FRACTION : 0);
 /** The format the mat brings the file to (width / height), 0 the photo's own. */
-const matRatio = () => (UI2 ? +$('matRatio').value : 0);
+const matRatio = () => (UI2 && !onMovie() ? +$('matRatio').value : 0);
 /** '#rrggbb' as [r, g, b] (0-255), or `fallback`. */
 const hexRgb = (h, fallback) => (h && /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : fallback);
 const matColour = () => (UI2 ? hexRgb($('borderColor')?.value, MAT_WHITE) : MAT_WHITE);
@@ -1482,12 +1649,13 @@ const photoName = () => (photo.file.name || 'foto').replace(/\.[^.]+$/, '');
 
 /** `deliver(blob, name, key)`: what to do with the file (`key`: exportKey as it started). */
 async function exportFull(ig = false, deliver = download) {
+  if (onMovie()) return exportMovie(deliver);
   // not during a photo load: its decode and the export's would be in memory together
   if (!photo || exporting || loadingPhoto) return;
   await landed();   // a pending stock / scanner switch, turn or undo must land before the snapshot
   if (!photo || exporting || loadingPhoto) return;
   exporting = true;
-  $('export').disabled = $('exportIG').disabled = $('auto').disabled = $('newPhoto').disabled = $('pick').disabled = $('rotL').disabled = $('rotR').disabled = true;
+  lockExport(true);
   setBusy('export', true);
   let enc = null;
   try {   // from `exporting = true` on: anything that throws must reach the finally (it re-enables the buttons)
@@ -1588,7 +1756,7 @@ async function exportFull(ig = false, deliver = download) {
     setBusy(null);
     exporting = false;
     releaseDustStrip();
-    $('export').disabled = $('exportIG').disabled = $('auto').disabled = $('newPhoto').disabled = $('pick').disabled = $('rotL').disabled = $('rotR').disabled = false;
+    lockExport(false);
     if (!loupeWanted()) dropFullFrame();   // its memory back, unless the loupe shows it (the preview kept its own slot)
     if (engine) syncEngine(shot());   // back to preview params
     if (dirty) render();   // sliders moved during the export
@@ -1625,9 +1793,9 @@ function status(msg, action = '', say = '') { const el = $('status'); el.dataset
 
 const DUST_RESEED = 0.27;   // Mescola with Polvere off turns it on at this amount (the default before v3.33)
 const AUTO_EV_MIN = -2, AUTO_EV_MAX = 2.5;   // Auto's exposure range, see autoSetup
-const OVERLAY_ONLY = new Set(['dust', 'frame']);   // drawn as layers: no engine render
+const OVERLAY_ONLY = new Set(['dust', 'frame', 'wear', 'moment']);   // drawn as layers: no engine render (a video's wear is its running frames', its moment another frame: seekMovie)
 /** What the shown values count from (sliders.js FORMAT). */
-const shownOf = () => ({ light: photo?.preview.raw?.light, autoEv: evBase() });
+const shownOf = () => ({ light: photo?.preview.raw?.light, autoEv: evBase(), seconds: photo?.seconds });
 function syncOutputs() { for (const id of Object.keys(FORMAT)) $(id).nextElementSibling.textContent = FORMAT[id](+$(id).value, shownOf()); }
 
 for (const id of Object.keys(FORMAT)) {
@@ -1716,14 +1884,14 @@ async function smallOf(file) {
 const idle = () => engineReady && !(rendering || exporting || loadingPhoto || engineBusy || rotBusy || renderHold || landing || restoring || dirty || loupeBusy || sliding());
 /** The roll's photo `it` developed small with its settings (ImageData), its Auto measured on the way; null when something else wants the engine. */
 async function developThumb(it) {
-  const { file } = it, stock = filmOf(it.state.film).id, small = await smallOf(file), phone = await isPhone(file);
+  const { file } = it, stock = filmOf(it.state.film).id, small = await smallOf(file), phone = await kindOf(file, +(it.state.v.gauge ?? CINE_BASE.gauge));
   if (!await fetchProfile(stock) || !idle()) return null;
   rendering = true;   // held as by a render: what the user asks for meanwhile follows (dirty)
   try {
     const q = it.state.rot, t = q && turnRGBA(small.data, small.w, small.h, q);
     const preview = t ? { data: t.data, w: t.w, h: t.h, p3: small.p3, ...(small.raw ? { raw: withRotation(small.raw, q) } : {}) } : small;
     const state = withBase(it.state, phone, preview.w, preview.h);
-    const p = { file, preview, auto: NO_AUTO, autoCache: {}, inv: null, meterEv: it.meterEv, grainSeed: fileSeed(file), rot: q };
+    const p = { file, preview, auto: NO_AUTO, autoCache: {}, inv: null, meterEv: it.meterEv, grainSeed: fileSeed(file), rot: q, phone };
     const s = { u: uiOf((id) => (id === 'tilt' ? state.tilt : state.v[id])), crop: state.crop, film: stock, scanner: state.scanner, photo: p, auto: NO_AUTO, inv: null };
     if (it.autoEv === undefined) { const a = autoSetup(null, s); it.autoEv = a.ev; it.meterEv = p.meterEv = a.meterEv; }
     if (state.v.ev === null) s.u.ev = +clampEv(it.autoEv + (it.off || 0));
@@ -1770,7 +1938,7 @@ let rolling = false;   // exportRoll at work: the photos it opens are not the la
 /** Every photo of the roll exported with its own settings (`hooks`: lib/roll.js at, stopped); then the one on screen is back as it was. */
 async function exportRoll(hooks) {
   await landed();
-  const { items, live } = roll.all();
+  const all = roll.all(), { live } = all, items = all.items.filter((it) => !isMovie(it.file));   // a video is developed alone: minutes, not seconds
   if (!photo || exporting || loadingPhoto) return { done: [], failed: items.map((it) => it.file.name) };
   rolling = true;
   try {
@@ -1811,6 +1979,8 @@ $('resetAll').addEventListener('click', () => {
   for (const id of Object.keys(FORMAT)) if (id !== 'frame') $(id).value = 0;
   // the Cornice's buttons and what is remembered of it follow its event (ui2.js); it was off here and back at the next start
   if (+$('frame').value) { $('frame').value = 0; $('frame').dispatchEvent(new Event('input')); }
+  for (const id of Object.keys(CINE_BASE)) if (id !== 'moment' || !onMovie()) $(id).value = CINE_BASE[id];   // the moment stays, as a turn does
+  if (onMovie()) photo.phone = GAUGES[CINE_BASE.gauge];
   if (photo) for (const id of ['ev', ...LENS_IDS]) $(id).value = sliderBase(id);   // the exposure and the lens are the photo's, grain and halation the film's
   for (const [id, v] of Object.entries(V4_FILM)) $(id).value = v;
   syncOutputs();
@@ -1849,12 +2019,13 @@ async function restoreState(st) {
   if (q) await rotate(q === 3 ? -1 : q);
   if (photo !== p) return;   // another photo opened meanwhile: the state was the last one's
   if (photo) photo.dustSeed = st.dust ?? dustSeedOf(photo.file);
-  for (const [id, v] of Object.entries({ leak: '0', leakDraw: '0', matRatio: '0', frameNo: String(FRAME_OPTS.no), ...st.v })) {   // a state from before these (7.15, 6.26, 6.27) had no leak, the photo's own format, frame 12
+  for (const [id, v] of Object.entries({ leak: '0', leakDraw: '0', ...Object.fromEntries(Object.entries(CINE_BASE).map(([k, v]) => [k, String(v)])), matRatio: '0', frameNo: String(FRAME_OPTS.no), ...st.v })) {   // a state from before these (7.15, 6.26, 6.27) had no leak, the photo's own format, frame 12
     if (!$(id)) continue;   // a slider removed since the state was saved (5.2: the v3 light sliders, always 0 in v4)
     if (!MAT_IDS.includes(id)) { $(id).value = v; continue; }
     // the frame's controls: their dials, swatches and remembered values follow their input events (ui2.js)
     if ($(id).value !== String(v)) { $(id).value = v; $(id).dispatchEvent(new Event('input')); }
   }
+  if (onMovie()) { photo.phone = GAUGES[+$('gauge').value]; await seekMovie(false); if (photo !== p) return; }
   syncOutputs();
   $('tilt').value = st.tilt; tiltDial.sync();
   cropUI.restore(st);
@@ -1890,7 +2061,7 @@ if (UI2) {
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on), cropMoved: () => !!photo && cropMoved(cropUI.state(), photo.phone, photo.preview.w, photo.preview.h), fit: (how) => fitToScreen(how), peek, library: () => lib,
     format: (id, v) => FORMAT[id](v, shownOf()),
-    landed, exportFull, exportRoll, exportKey, photoName, addFiles,
+    landed, exportFull, exportRoll, movie: () => onMovie(), stopMovie: () => movieStop?.abort(new Error('fermato')), exportKey, photoName, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   /** Between a cell and the editor (the Libreria's, the roll's). */
@@ -1920,7 +2091,9 @@ if (UI2) {
   });
   resume = initResume($('helloResume'), {
     photo: () => photo, steady: () => !(rolling || loadingPhoto || renderHold || landing || restoring || exporting),
-    open: (r) => roll.reopen(r), roll: () => roll.kept(), log,
+    open: (r) => roll.reopen(r), log,
+    // not the videos: a copy of each is hundreds of MB
+    roll: () => { const { cur, items } = roll.kept(), kept = items.filter((it) => !isMovie(it.file)); return { cur: Math.max(0, kept.indexOf(items[cur])), items: kept }; },
   });
   roll.onChange(() => resume.changed());
 }
