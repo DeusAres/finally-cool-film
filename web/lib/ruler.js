@@ -27,10 +27,10 @@ addEventListener('fcf-tone', () => document.querySelectorAll('.dial').forEach((e
 
 /** `el`: the dial element (gets the class, `canvas` or one of its own, the needle); `input`: the range input (min, max, step); `out`: where the value is
  * written, if anywhere; `onDrag(active)`: moved by hand, until it is at rest.
- * Units (defaults: Raddrizza's degrees): `fmt(v)` the output, `tickLabel(d)` a big tick's number, `tick` the small ticks' spacing,
+ * Units (defaults: Raddrizza's degrees): `fmt(v)` the output, `tickLabel(d)` a big tick's number (or a name, on two lines at a \n), `tick` the small ticks' spacing,
  * `big` the big (numbered) ticks' spacing, `px` px per unit, `snap` the drag's snap distance to `home` (default 0), `origin` a value with a
- * numbered tick, `step` if not the input's. `onReset`: what a double tap does; `coasts`: let go moving, it runs on. */
-export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tickLabel = num, tick = 1, big = BIG, px = PX_PER_DEG, snap: snapTo = SNAP, home = 0, origin = 0,
+ * numbered tick, `from` the value the coloured ticks count from (`home`), `step` if not the input's. `onReset`: what a double tap does; `coasts`: let go moving, it runs on. */
+export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tickLabel = num, tick = 1, big = BIG, px = PX_PER_DEG, snap: snapTo = SNAP, home = 0, origin = 0, from = home,
   step = +input.step || 0.1, onReset = null, coasts = true, canvas = document.createElement('canvas') } = {}) {
   const min = +input.min, max = +input.max, g = canvas.getContext('2d');
   el.classList.add('dial'); el.prepend(canvas);
@@ -50,11 +50,11 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     // the wheel: what is `u` px along its rim is at the angle u / R, seen from the front
-    const cx = w / 2, R = w / 2, base = h - 6, lo = Math.min(home, value), hi = Math.max(home, value), reach = R * 1.45 / px;   // 1.45 rad: the last ticks before the rim turns away
+    const cx = w / 2, R = w / 2, base = h - 6, lo = Math.min(from, value), hi = Math.max(from, value), reach = R * 1.45 / px;   // 1.45 rad: the last ticks before the rim turns away
     const first = Math.ceil((Math.max(min, pos - reach) - origin) / tick - 1e-6), last = Math.floor((Math.min(max, pos + reach) - origin) / tick + 1e-6), every = Math.round(big / tick);
     g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = `500 12px ${C.font}`;
     for (let k = first; k <= last; k++) {
-      const d = +(origin + k * tick).toFixed(6), isBig = k % every === 0, on = Math.abs(d - home) > 1e-6 && d >= lo - 1e-6 && d <= hi + 1e-6, isHome = Math.abs(d - home) < 1e-6;
+      const d = +(origin + k * tick).toFixed(6), isBig = k % every === 0, on = Math.abs(d - from) > 1e-6 && d >= lo - 1e-6 && d <= hi + 1e-6, isHome = Math.abs(d - home) < 1e-6;
       const a = (d - pos) * px / R, x = cx + R * Math.sin(a), face = Math.cos(a), len = isBig || isHome ? 14 : 8;
       g.strokeStyle = on ? C.accent : isBig || isHome ? C.fg : C.muted;
       g.globalAlpha = (isBig || on || isHome ? 0.95 : 0.7) * face;
@@ -63,7 +63,7 @@ export function tiltRuler(el, input, out, { onDrag = () => {}, fmt = fmtDeg, tic
       if (!isBig) continue;
       g.fillStyle = on ? C.accent : C.muted;
       g.globalAlpha = Math.min(1, Math.max(0, (Math.abs(x - cx) - 8) / 16)) * face * face;   // no number under the needle
-      g.save(); g.translate(x, base - len - 6); g.scale(face, 1); g.fillText(tickLabel(d), 0, 0); g.restore();
+      g.save(); g.translate(x, base - len - 6); g.scale(face, 1); const words = tickLabel(d).split('\n').reverse(); words.forEach((t, i) => g.fillText(t, 0, words.length > 1 ? 3 - 11 * i : 0)); g.restore();   // (two lines closer to the tick: the rim is 46 px high)
     }
     g.globalAlpha = 1;
   }

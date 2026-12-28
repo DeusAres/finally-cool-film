@@ -4,6 +4,13 @@ import { rng } from './util.js';
 
 /** The app's word for a video among the photos. */
 export const isMovie = (f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name);
+/** "3 foto", "1 video", "2 foto e 1 video": `n` of them, `movies` of which videos. */
+export const howMany = (n, movies = 0) => [n > movies || !movies ? `${n - movies} foto` : '', movies ? `${movies} video` : ''].filter(Boolean).join(' e ');
+/** `s` seconds as m:ss, or m:ss,d. */
+export function clock(s, tenths = false) {
+  const k = tenths ? 10 : 1, n = Math.round(s * k), m = Math.floor(n / (60 * k)), left = (n - m * 60 * k) / k;
+  return `${m}:${left.toFixed(tenths ? 1 : 0).padStart(tenths ? 4 : 2, '0').replace('.', ',')}`;
+}
 
 // mm: the picture's width, from memory (not checked against the SMPTE standards). fps: home Super 8 ran at 18, sound film at 24 (common knowledge, likewise).
 // aspect: the picture's shape on the screen, [short, long] as Ritaglia writes it (user 2026-12-28: not 16:9), upright for a clip shot upright: where the crop starts.
@@ -19,6 +26,18 @@ export const GAUGES = [
  * 1; at the start, once), Punto (which moment of the clip is on screen, a share of it). */
 export const CINE_BASE = { gauge: 1, wear: 0.4, moment: 0.5 };
 export const WEAR_FULL = 2.5;
+// Punto moves by a whole part of a second, the first of these that crosses the clip in STEPS or fewer (choices): a fifth of a second on 20 s, a second on a minute and a half.
+const MOMENT_S = [0.1, 0.2, 0.5, 1, 2, 3, 6], STEPS = 100;
+const secondsBy = (length) => MOMENT_S.find((s) => length / s <= STEPS) ?? length / STEPS;
+/** Punto at the share `v` of a clip of `length` seconds, in words: with tenths where it moves by them. */
+export const momentSays = (v, length) => clock(v * length, secondsBy(length) < 1);
+/** Its step, a share of the clip: an even part of it, so that the middle, where it starts, is one of its places. */
+export const momentStep = (length) => 1 / (2 * Math.max(1, Math.round(length / secondsBy(length) / 2)));
+/** Its wheel (ruler.js tiltRuler): time from the clip's start, a number every ten steps. px a step: a short clip's steps are wider apart (choices, as wheelOf's). */
+export function momentWheel(length) {
+  const by = secondsBy(length) / length, few = by > 1 / 45;
+  return { origin: 0, from: 0, snap: 0, tick: few ? by : 2 * by, big: 10 * by, px: (few ? 9 : 4.5) / by };
+}
 const SLOW = 0.9;          // the weave's memory from a frame to the next: it wanders, with a fresh jolt on top (JOLT of it)
 const JOLT = 0.35;
 const SPECK_UM = [5, 22];  // a speck's radius

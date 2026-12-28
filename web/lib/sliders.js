@@ -4,7 +4,7 @@ import { lightKelvin } from './color.js';
 import { FRAME_STYLES, FRAME_NAMES } from './filmframe.js';
 import { HYPER_NAMES, GRAD_NAMES, toneName, V4_FILM } from './look.js';
 import { num, signed } from './util.js';
-import { GAUGES } from './cine.js';
+import { GAUGES, momentSays } from './cine.js';
 
 const pct = (v) => `${Math.round(v * 100)}`;
 const mult = (v) => (v === 0 ? '0' : `${num(v, 1)}×`);
@@ -19,11 +19,11 @@ export const FORMAT = {
   falloff: pct, leak: pct, leakDraw: (v) => `${v}`,
   texture: signPct, clarity: signPct, sharp: signPct, dust: pct, frame: (v) => FRAME_NAMES[FRAME_STYLES[v]], htHi: (v) => HYPER_NAMES[v], htLo: (v) => HYPER_NAMES[v], hypersharp: pct,
   labD: (v) => signed(v), labGrad: (v) => GRAD_NAMES[v + 3], labHi: toneName, labLo: toneName,
-  gauge: (v) => GAUGES[v].name, wear: pct, moment: (v, photo) => { const s = Math.round(v * (photo?.seconds ?? 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
+  gauge: (v) => GAUGES[v].name, wear: pct, moment: (v, photo) => momentSays(v, photo?.seconds || 0),
   labSat: (v) => signed(v), labBright: (v) => signed(v), nbBright: (v) => signed(v),
 };
-/** One step of slider `el`: its own, but for Grana, 0.05 of the film's. */
-export const stepOf = (el) => (el.id === 'grain' ? +(0.05 * V4_FILM.grain).toFixed(4) : +el.step || (el.max - el.min) / 100);
+/** One step of slider `el`: its own, but for Grana, 0.05 of the film's, and Punto, the clip's (app.js movieRows). */
+export const stepOf = (el) => (el.id === 'grain' ? +(0.05 * V4_FILM.grain).toFixed(4) : +el.dataset.step || +el.step || (el.max - el.min) / 100);
 /** Each step has a word. */
 export const WORDS = new Set(['gauge', 'htHi', 'htLo', 'labGrad', 'labHi', 'labLo']);
 

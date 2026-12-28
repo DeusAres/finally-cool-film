@@ -62,8 +62,10 @@ body.u2roll:not(.u2desk):not(.u2picking) #stage { position: fixed; inset: var(--
 #u2roll .u2rec { display: flex; flex: none; height: 60px; margin: 2px 12px 12px; }
 .u2sheetg { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 4px; align-content: start; background: var(--film); padding: 8px 5px 4px; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; } .u2sheetg::-webkit-scrollbar { display: none; }
 .u2fr { position: relative; display: block; min-width: 0; padding: 0 3px; border: 0; background: none; color: #fff; cursor: pointer; }
-.u2fr .im { display: block; aspect-ratio: 3 / 4; background: #1D2022; overflow: hidden; } .u2fr img { display: block; width: 100%; height: 100%; object-fit: cover; } .u2fr img[hidden] { display: none; } .u2fr.ls .im { background: #08090A; } .u2fr.ls img { object-fit: contain; }
+.u2fr .im { position: relative; display: block; aspect-ratio: 3 / 4; background: #1D2022; overflow: hidden; } .u2fr img { display: block; width: 100%; height: 100%; object-fit: cover; } .u2fr img[hidden] { display: none; } .u2fr.ls .im { background: #08090A; } .u2fr.ls img { object-fit: contain; }
 .u2fr .no { height: 22px; display: flex; justify-content: space-between; align-items: center; font: 600 12px ${MONO}; color: #DFE3E2; padding: 0 3px; white-space: nowrap; } .u2fr .no em { font-style: normal; } .u2fr .no .ad { color: #FFB4A8; } .u2fr.away img { visibility: hidden; } .u2fr.dead .no .ad { font: 500 10.5px ${FONT}; }
+/* a video's, on both contact sheets: a notch in the picture's corner, as black as the sheet, with the camera and its length in the numbers' type */
+.u2mv { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 3px; height: 18px; padding: 1px 7px 0 5px; border-top-left-radius: 4px; background: var(--film); color: #DFE3E2; font: 600 11px/1 ${MONO}; } .u2mv svg { width: 14px; height: 14px; } .u2mv b { font: inherit; } .u2mv b:empty { display: none; }
 .u2fr.cur::after { content: ""; position: absolute; left: -3px; top: -5px; width: calc(100% + 6px); height: calc(100% - 10px); z-index: 2; background: ${PENCIL} center / 100% 100% no-repeat; pointer-events: none; }
 .u2fr.add { grid-column: span 2; min-height: 96px; margin: 0 3px 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px; border: 1.5px dashed #777F83; border-radius: 4px; padding: 0; color: #E6E8E7; } .u2fr.add svg { width: 22px; height: 22px; } .u2fr.add:nth-child(4n) { grid-column: 1 / -1; min-height: 64px; }
 .u2pan { flex: none; padding: 9px 14px max(12px, var(--sab)); } .u2pt { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 32px; font-size: 16px; } .u2pt b { font-weight: 650; white-space: nowrap; }
@@ -164,7 +166,7 @@ body.ui2:not(.u2desk) .u2tr #holeSwatches { flex: none; }
 .u2gopri { background: var(--pri); color: var(--onpri); } .u2gopri i { color: inherit; } .u2go:disabled { opacity: 1; color: var(--off); } .u2go:disabled i { color: var(--off); }
 .u2sl { border-color: var(--line); } .u2sl .u2val { color: var(--fg); } .u2sl .u2track::before { background: var(--line); } .u2sl .u2fill { background: var(--fg); } .u2track input:not(.u2range)::-webkit-slider-thumb { box-shadow: 0 0 0 2px #14171A; }
 body.ui2:not(.u2desk) .u2sl .u2track::before, body.ui2:not(.u2desk) .u2sl .u2fill { display: block; }
-.u2bar { background: var(--seg); height: 6px; } .u2bar i { background: var(--fg); } .u2credits a { color: inherit; }
+.u2st { font-variant-numeric: tabular-nums; } .u2bar { background: var(--seg); height: 6px; } .u2bar i { background: var(--fg); } .u2bar.wait i { animation: u2breathe 1.1s ease-in-out infinite alternate; } @media (prefers-reduced-motion: reduce) { .u2bar.wait i { animation: none; } } .u2credits a { color: inherit; }
 
 /* --- the welcome */
 body.ui2 #empty { color: var(--muted); gap: 12px; } #empty h2 { font-size: 27px !important; font-weight: 650 !important; letter-spacing: -.03em !important; }
@@ -192,6 +194,7 @@ body.u2desk .u2head { gap: 8px; margin-left: auto; } body.u2desk:not(.u2empty) #
 body.u2desk #u2 { border: 0; padding: 6px 20px 20px 0; background: none; --card2: var(--key); } body.u2desk.u2movie #u2 { padding-left: 16px; }
 body.u2desk #histo { margin: 2px 0 0; height: 56px; box-sizing: border-box; padding: 4px 0 0; background: var(--film); border-radius: 4px; border: 0; }
 body.u2desk .u2nav { padding: 0; margin: 10px 0; border-color: var(--line); display: flex; justify-content: space-between; } body.u2desk .u2nav button { flex: none; height: 44px; padding: 0; font: 400 14px ${FONT}; cursor: pointer; justify-content: center; color: var(--muted); } body.u2desk .u2nav svg { display: none; }
+body:not(.movie) .u2nav [data-g=cine] { display: none; } body.u2desk.movie .u2nav button { font-size: 13px; }   /* six tabs in the room of five */
 body.u2desk .u2nav button.on { color: var(--fg); font-weight: 650; box-shadow: inset 0 -2.5px var(--fg); }
 .u2list .u2tool { border: 0; } .u2list .u2row { padding: 0; min-height: 37px; grid-template-columns: 118px minmax(0, 1fr) 66px; grid-template-areas: "name track val" "acts acts acts"; grid-template-rows: 37px auto; column-gap: 10px; align-items: center; } .u2list .u2name { font-size: 13.5px; font-weight: 400; line-height: 1.2; color: var(--fg); } .u2list .u2row.act .u2name { font-weight: 650; }
 .u2list .u2row .u2val { width: auto; font: 600 13.5px ${FONT}; color: var(--fg); text-align: right; pointer-events: none; } .u2list .u2tool.mod .u2val { color: var(--accent); }
@@ -209,6 +212,7 @@ body.u2desk #compare { display: none; } body.u2desk .u2pnew :is(input, button) {
 body.u2desk .matrow { flex-wrap: wrap; height: auto; padding: 4px 0 4px 5px; } body.u2desk .matrow .matfmt { margin-left: -5px; }
 @media (max-width: 1240px) { body.u2desk:not(.u2empty) header h1 { font-size: 0; gap: 0; margin-right: 14px; } body.u2desk .u2head { padding-left: 12px; } }   /* the header has no room for the name too */
 body.u2desk .u2sheet { border: 0; border-radius: 12px; }
+body.ui2:not(.u2fine) .u2row[data-id=gauge] .u2val { font: 600 15px ${FONT}; letter-spacing: -.02em; }   /* a name, not a number: "35 mm cinema" beside its Azzera */
 /* on its side: the panel is a column, what is left of it stays empty under the strip */
 body.ui2.u2side .u2slot { flex: none; } body.ui2.u2side #u2 { border-left: 1px solid var(--line); }
 /* and the roll in two: the sheet, its panel beside it; the picker beside the photo; every control over the whole screen; the welcome's two buttons in a row */

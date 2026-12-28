@@ -25,12 +25,12 @@ import { readRating } from './exif.js';
 import { dropRemoved, loadPresets } from './presets.js';
 import { toJpeg } from './thumbjpeg.js';
 import { isRaw } from './raw.js';
-import { CINE_BASE, isMovie } from './cine.js';
+import { CINE_BASE, clock, howMany, isMovie } from './cine.js';
 import { allPhotos, putPhoto, deletePhotos, allDirs, putDir } from './catalog.js';
 import { zipWriter, ZIP_PART_MAX } from './zip.js';
 import { MOTION, enter, reduced } from './motion.js';
 import { ACTION_MS } from './pill.js';
-import { svg } from './ui2.js';
+import { svg, movieTag } from './ui2.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -56,7 +56,7 @@ const over = (s, p) => ({ ...s, ...p, v: { ...s.v, ...p.v } });
 
 /**
  * Start the library. `api`: { load(file): decode + Auto (app.js loadPhoto); adopt(photo): show a kept decode; current(): the
- * shown photo; note(text, { action, run }): the pill; idle(), develop(item): app.js developThumb; fresh(): the state a photo never opened starts from; counted(n): how many photos there are; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
+ * shown photo; note(text, { action, run }): the pill; idle(), develop(item): app.js developThumb; fresh(): the state a photo never opened starts from; counted(n, movie): how many photos there are, and whether the one in hand is a video; defaults(): every slider at its default, no render; snapshot(); restore(s); edited(): commit an undo step; history() / setHistory(h): UI 2's undo stack; exportFull(ig, deliver); exporting(); status(msg);
  * lookOf(snapshot or preset): its look, what a preset and Copia take (ui2.js); landed(): once what was asked for on the photo is on it; whileOpening(fn, held): app.js }. Returns { add(files), rendered(photo), active() }.
  */
 export function initLibrary(api) {
@@ -65,7 +65,7 @@ export function initLibrary(api) {
     <button data-v="lib" title="Libreria (G)">Libreria</button><button data-v="dev" title="Sviluppo (D)">Sviluppo</button></div>`);
   document.body.insertAdjacentHTML('beforeend', `<section id="lbside" hidden aria-label="Le foto"><div class="lbhead"><button id="lball" title="Libreria (G)"></button><span></span></div><div id="lbstrip"></div>
       <button class="u2msc" id="lbhint" hidden><canvas></canvas><span></span></button></section>
-    <div id="lbcap" hidden><button class="u2ib" aria-label="Foto prima">${svg('left')}</button><b></b><button class="u2ib" aria-label="Foto dopo">${svg('right')}</button><span>Tieni premuta la foto: originale</span></div>
+    <div id="lbcap" hidden><button class="u2ib" aria-label="Foto prima">${svg('left')}</button><b></b><button class="u2ib" aria-label="Foto dopo">${svg('right')}</button><span></span></div>
     <section id="lbview" hidden><div class="lbbar" id="lbbar"></div><div class="lbgrid" id="lbgrid"></div></section>
     <aside id="lbcol" hidden></aside><div class="lbtoast" id="lbtoast"></div>`);
   const grid = $('lbgrid'), strip = $('lbstrip');
@@ -118,6 +118,7 @@ export function initLibrary(api) {
   const visibleEntries = () => ordered().filter((e) => filter === 'all' || (filter === 'ed' ? edited(e) : !edited(e)));
   const targets = () => (scope === 'all' ? visibleEntries() : ordered().filter((e) => sel.has(e.id)));
   const edited = (e) => !!e.patch || (!!e.state && !!e.base && !sameJson(e.state, e.base));
+  const movie = (e) => isMovie(e.file ?? e), said = (list) => howMany(list.length, list.filter(movie).length), end = (list, one = 'a', more = 'e') => (list.some(movie) ? (list.length > 1 ? 'i' : 'o') : list.length > 1 ? more : one);   // "2 foto e 1 video", and the ending of what is said of them
   const offline = (e) => !e.file && !e.photo;   // in the index, its file not found yet this session
   const toast = (t) => { const el = $('lbtoast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2200); };
 
@@ -139,7 +140,7 @@ export function initLibrary(api) {
       const e = queue.values().next().value; queue.delete(e);
       if (e.thumb || e.look || !e.inView || !e.file) continue;
       decoding++;
-      fileOf(e.file, false).then(thumbOf).then((blob) => {
+      fileOf(e.file, false).then((f) => thumbOf(f, e)).then((blob) => {
         e.thumb = URL.createObjectURL(blob); thumbsMade.push(e); paint(e);
         while (thumbsMade.length > THUMB_KEEP) { const o = thumbsMade.shift(); if (o.thumb && !o.inView) { URL.revokeObjectURL(o.thumb); o.thumb = null; } }
       }).catch(() => { e.noThumb = true; paint(e); }).finally(() => { decoding--; pump(); });
@@ -154,6 +155,7 @@ export function initLibrary(api) {
       if (url && img.getAttribute('src') !== url) img.src = url;
       if (url) wide(c, img);
       img.hidden = !url;
+      if (e.seconds && movie(e)) c.querySelector('.u2mv b').textContent = clock(e.seconds);
       c.classList.toggle('ed', edited(e)); c.classList.toggle('look', !!e.look); c.classList.toggle('off', offline(e));
       const p = c.querySelector('.lbp'); if (p) p.textContent = e.preset || '';
     }
@@ -181,23 +183,22 @@ export function initLibrary(api) {
   // the index restored) while the other view's cells were not redrawn sent a click on one photo to another
   const entryOf = (c) => byId.get(+c.dataset.id);
   const cell = (e, small) => `<div class="lbc${offline(e) ? ' off' : ''}${sel.has(e.id) ? ' sel' : ''}${e === cur ? ' cur' : ''}${edited(e) ? ' ed' : ''}${e.look ? ' look' : ''}" data-id="${e.id}" title="${esc(e.name)}${offline(e) ? ' (file da ricollegare)' : ''}">
-    <div class="lbpic"><img alt="" ${picOf(e) ? `src="${picOf(e)}"` : 'hidden'} draggable="false"><span class="lbn">${esc(e.name)}</span></div>
+    <div class="lbpic"><img alt="" ${picOf(e) ? `src="${picOf(e)}"` : 'hidden'} draggable="false"><span class="lbn">${esc(e.name)}</span>${movie(e) ? movieTag(e.seconds) : ''}</div>
     ${small ? '' : `<div class="lbtag"><span>${esc(e.name)}</span><span class="lbp">${esc(e.preset || '')}</span><span class="lbr">${stars(e)}</span></div>`}</div>`;
   const stars = (e) => (e.rating > 0 ? '★'.repeat(e.rating) : e.rating < 0 ? '✕' : '');
   function observe(root) { io.disconnect(); for (const c of root.querySelectorAll('.lbc')) io.observe(c); }
   function drawGrid() {
     const vis = visibleEntries(), y = grid.scrollTop;
-    const nEd = entries.filter(edited).length;
-    const nOff = entries.filter(offline).length, need = dirs.filter((d) => entries.some((e) => offline(e) && e.dir === d.id));
-    $('lbbar').innerHTML = `${nOff ? `<div class="lbrelink">${nOff} foto dall'indice senza file: ${need.map((d) => `<button class="lbchip on" data-dir="${d.id}">Riapri «${esc(d.name)}»</button>`).join('')}
-      <span>${need.length ? 'oppure riaggiungile' : 'riaggiungile'} (Aggiungi foto / Cartella): ritrovano le loro modifiche.</span></div>` : ''}
-      <span>${entries.length} foto · ${nEd} modificate · <b>${sel.size} selezionate</b></span><span class="lbsp"></span>
-      ${[['all', 'Tutte'], ['ed', 'Modificate'], ['raw', 'Da modificare']].map(([k, t]) => `<button class="lbchip${filter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}
+    const ed = entries.filter(edited), off = entries.filter(offline), need = dirs.filter((d) => entries.some((e) => offline(e) && e.dir === d.id));
+    $('lbbar').innerHTML = `${off.length ? `<div class="lbrelink">${said(off)} dall'indice senza file: ${need.map((d) => `<button class="lbchip on" data-dir="${d.id}">Riapri «${esc(d.name)}»</button>`).join('')}
+      <span>${need.length ? 'oppure riaggiungile' : 'riaggiungile'} (Aggiungi / Cartella): ritrovano le loro modifiche.</span></div>` : ''}
+      <span>${said(entries)} · ${ed.length} modificat${end(entries, 'e')} · <b>${sel.size} selezionat${end(entries, 'e')}</b></span><span class="lbsp"></span>
+      ${[['all', `Tutt${end(entries, 'e')}`], ['ed', `Modificat${end(entries, 'e')}`], ['raw', 'Da modificare']].map(([k, t]) => `<button class="lbchip${filter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}
       <span class="lbsortl">Ordina</span>${[['name', 'Nome'], ['stars', 'Stelle ★']].map(([k, t]) => `<button class="lbchip${sort === k ? ' on' : ''}" data-o="${k}">${t}</button>`).join('')}
       <label class="lbsize" title="Dimensione miniature"><input type="range" id="lbsize" min="110" max="300" value="${size}" aria-label="Dimensione miniature"></label>
-      <button class="lbchip" id="lbadd">Aggiungi foto…</button>${APP || window.showDirectoryPicker || 'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
+      <button class="lbchip" id="lbadd">Aggiungi…</button>${APP || window.showDirectoryPicker || 'webkitdirectory' in dirPick ? '<button class="lbchip" id="lbdir">Cartella…</button>' : ''}`;
     grid.style.setProperty('--ts', size + 'px');
-    grid.innerHTML = vis.map((e) => cell(e)).join('') || '<div class="lbempty">Nessuna foto in questo filtro</div>';
+    grid.innerHTML = vis.map((e) => cell(e)).join('') || '<div class="lbempty">Niente in questo filtro</div>';
     grid.scrollTop = y;
     observe(grid);
     $('lbbar').querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { filter = b.dataset.f; drawGrid(); drawCol(); });
@@ -216,11 +217,11 @@ export function initLibrary(api) {
   }
   /** What the sheet's title and the line under the photo say. */
   function head() {
-    const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered(), n = entries.length, k = entries.filter(edited).length, i = vis.indexOf(cur);
-    $('lball').textContent = n === 1 ? '1 foto' : `${n} foto`; $('lbside').querySelector('.lbhead span').textContent = k ? `${k} ${k > 1 ? 'corrette' : 'corretta'}` : '';
-    const [prev, , next] = $('lbcap').children; $('lbcap').querySelector('b').textContent = `Foto ${i + 1} di ${vis.length}`; prev.disabled = i <= 0; next.disabled = i === vis.length - 1;
+    const vis = visibleEntries().includes(cur) ? visibleEntries() : ordered(), n = entries.length, ed = entries.filter(edited), i = vis.indexOf(cur), film = !!cur && movie(cur);
+    $('lball').textContent = said(entries); $('lbside').querySelector('.lbhead span').textContent = ed.length ? `${ed.length} corrett${end(ed)}` : '';
+    const [prev, , next, hint] = $('lbcap').children; $('lbcap').querySelector('b').textContent = `${film ? 'Video' : 'Foto'} ${i + 1} di ${vis.length}`; hint.textContent = `Tieni ${film ? 'premuto il video' : 'premuta la foto'}: originale`; prev.disabled = i <= 0; next.disabled = i === vis.length - 1;
     prev.hidden = next.hidden = vis.length < 2;
-    api.counted(n);
+    api.counted(n, film);
   }
   function marks() {   // selection / current / edited marks without a redraw (a click)
     for (const c of document.querySelectorAll('#lbgrid .lbc, #lbstrip .lbc')) {
@@ -228,7 +229,7 @@ export function initLibrary(api) {
       if (!e) continue;
       c.classList.toggle('sel', sel.has(e.id)); c.classList.toggle('cur', e === cur); c.classList.toggle('ed', edited(e));
     }
-    const b = $('lbbar').querySelector('b'); if (b) b.textContent = `${sel.size} selezionate`;
+    const b = $('lbbar').querySelector('b'); if (b) b.textContent = `${sel.size} selezionat${end(entries, 'e')}`;
     head();
   }
   const cellAt = (t) => t.closest?.('.lbc');
@@ -293,7 +294,7 @@ export function initLibrary(api) {
         await api.load(f, !e.state);
         const p = api.current();
         if (my !== openSeq || !p || p.file !== f) return false;
-        e.photo = p; e.base = p.opened;
+        e.photo = p; e.base = p.opened; e.seconds = p.seconds;
         if (!e.state) {
           if (batchLook) e.base = batchLook(e.base);
           start = e.patch ? over(e.base, e.patch) : e.base; e.state = batchLook ? e.base : api.snapshot();   // with what was moved while it developed
@@ -420,7 +421,7 @@ export function initLibrary(api) {
       else e.patch = e.patch ? over(e.patch, patch) : patch;
       paint(e); save(e);
     }
-    if (msg) toast(msg.replace('#', ts.length));
+    if (msg) toast(msg.replace('#', said(ts)));
     drawGrid(); drawCol(); bgSoon();
   }
   /** The look of the photo on screen on every other one ("Usa queste correzioni per tutte"), and back from it. */
@@ -428,27 +429,27 @@ export function initLibrary(api) {
     const ts = entries.filter((e) => e !== shown), was = ts.map((e) => [e, e.state, e.patch, e.preset]);
     await applyAll(api.lookOf(api.snapshot()), '', ts);
     const now = ts.map((e) => [e.state, e.patch]);
-    api.note(`Look usato per ${ts.length > 1 ? `le altre ${ts.length} foto` : 'l’altra foto'}`, { action: 'Annulla', run: () => {
+    api.note(`Look usato per ${ts.length > 1 ? (ts.some(movie) ? `gli altri ${ts.length}` : `le altre ${ts.length} foto`) : movie(ts[0]) ? 'l’altro video' : 'l’altra foto'}`, { action: 'Annulla', run: () => {
       was.forEach(([e, state, patch, preset], i) => { if (e.state !== now[i][0] || e.patch !== now[i][1]) return; Object.assign(e, { state, patch, preset, stale: true }); paint(e); save(e); });
       head();
     } });
     head();
   }
   function applyPreset(p) {
-    return applyAll(api.lookOf(p), `${p.name}: applicato a # foto`).then(() => {
+    return applyAll(api.lookOf(p), `${p.name}: applicato a #`).then(() => {
       for (const e of targets()) { e.preset = p.name; save(e); }
       drawGrid();
     });
   }
   function copy() {
-    if (!cur?.state && cur !== shown) { toast('Apri prima la foto da cui copiare'); return; }
+    if (!cur?.state && cur !== shown) { toast('Apri prima quello da cui copiare'); return; }
     clip = { ...api.lookOf(cur === shown ? api.snapshot() : cur.state), from: cur.name };
     toast(`Copiato il look di ${cur.name}`); drawCol();
   }
   function paste() {
     if (!clip) return;
     const { from: _, ...p } = clip;
-    applyAll(p, 'Impostazioni incollate su # foto');
+    applyAll(p, 'Impostazioni incollate su #');
   }
   async function resetAll() {
     const ts = targets();
@@ -458,7 +459,7 @@ export function initLibrary(api) {
       else if (e.base) { e.state = e.base; e.stale = true; }
       paint(e); save(e);
     }
-    toast(`${ts.length} foto azzerate`); drawGrid(); drawCol(); bgSoon();
+    toast(`${said(ts)}: azzerat${end(ts)}`); drawGrid(); drawCol(); bgSoon();
   }
   // Export: one photo at a time through the app's own export (same memory as a single one), straight to the downloads, nothing
   // to pick (user 2026-12-06: "salvate subito senza chiedere nome e posizione"). One photo: its JPEG; more: one ZIP of them
@@ -500,29 +501,29 @@ export function initLibrary(api) {
       if (single) api.download(single.blob, single.name);
       flush(false);
       busyBatch = false; batchLook = null;
-      toast(`${ok}/${ts.length} foto esportate${ok > 1 ? ' in uno zip' : ''}`);
+      toast(`${ts.some(movie) ? `Esportati ${ok} di ${ts.length}` : `${ok}/${ts.length} foto esportate`}${ok > 1 ? ' in uno zip' : ''}`);
       drawCol(); bgSoon();
     }
   }
 
   function drawCol() {
-    const col = $('lbcol'), n = targets().length, presets = loadPresets();
+    const col = $('lbcol'), ts = targets(), n = ts.length, what = said(ts), presets = loadPresets();
     col.innerHTML = `<h3>Applica a</h3>
-      <div class="u2seg lbscope"><button data-s="sel" class="${scope === 'sel' ? 'on' : ''}">Selezionate (${sel.size})</button><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Tutte (${visibleEntries().length})</button></div>
+      <div class="u2seg lbscope"><button data-s="sel" class="${scope === 'sel' ? 'on' : ''}">Selezionat${end(entries, 'e')} (${sel.size})</button><button data-s="all" class="${scope === 'all' ? 'on' : ''}">Tutt${end(entries, 'e')} (${visibleEntries().length})</button></div>
       <h3>Preset</h3>
       <div class="lbpre">${presets.length ? presets.map((p, i) => `<button data-p="${i}" ${n ? '' : 'disabled'}>${esc(p.name)}</button>`).join('')
         : '<p class="lbnote">Nessun preset: salvane uno da Sviluppo, tab Preset</p>'}</div>
-      <p class="lbnote">Come in Sviluppo: tutto il look (Base tranne l'esposizione, Scanner, Effetti, bordo e cornice); esposizione, raddrizza e ritaglio restano di ogni foto.</p>
+      <p class="lbnote">Come in Sviluppo: tutto il look (Base tranne l'esposizione, Scanner, Effetti, bordo e cornice); esposizione, raddrizza e ritaglio restano di ognuna.</p>
       <h3>Impostazioni</h3>
       <div class="lbtwo"><button class="lbbtn" id="lbcopy" ${cur ? '' : 'disabled'}>Copia</button><button class="lbbtn" id="lbpaste" ${clip && n ? '' : 'disabled'}>Incolla (${n})</button></div>
-      <p class="lbnote">${clip ? `Copiate da ${esc(clip.from)}. ` : ''}Lo stesso di un preset: tutto il look; esposizione, raddrizza, ritaglio e rotazione restano di ogni foto.</p>
+      <p class="lbnote">${clip ? `Copiate da ${esc(clip.from)}. ` : ''}Lo stesso di un preset: tutto il look; esposizione, raddrizza, ritaglio e rotazione restano di ognuna.</p>
       <h3>Esporta</h3>
-      ${busyBatch ? `<button class="lbbtn" id="lbstop">Annulla</button>` : `<button class="lbbtn lbpri" id="lbexp" ${n ? '' : 'disabled'}>Esporta ${n} foto</button>`}
+      ${busyBatch ? `<button class="lbbtn" id="lbstop">Annulla</button>` : `<button class="lbbtn lbpri" id="lbexp" ${n ? '' : 'disabled'}>Esporta ${what}</button>`}
       <div class="lbprog" ${busyBatch ? '' : 'hidden'}><div class="lbexst" id="lbexst"></div><div class="u2bar"><i id="lbpg"></i></div></div>
-      <p class="lbnote">A risoluzione piena, nei download: una foto come JPEG, più foto in un unico zip. Qualità JPEG: quella dell'export singolo.</p>
-      <button class="lbbtn" id="lbreset" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:18px">Azzera ${n} foto</button>
+      <p class="lbnote">A risoluzione piena, nei download: una foto come JPEG, un video come MP4, più d’uno in un unico zip. Qualità JPEG: quella dell'export singolo.</p>
+      <button class="lbbtn" id="lbreset" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:18px">Azzera ${what}</button>
       <button class="lbbtn" id="lbremove" ${n && !busyBatch ? '' : 'disabled'} style="margin-top:6px">Rimuovi ${n} dalla libreria</button>
-      <p class="lbnote">Toglie le foto e le loro modifiche dall'indice; i file restano dove sono.</p>`;
+      <p class="lbnote">Toglie i file e le loro modifiche dall'indice; gli originali restano dove sono.</p>`;
     col.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { scope = b.dataset.s; drawCol(); });
     col.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { const p = presets[+b.dataset.p]; if (p) applyPreset(p); });
     col.querySelector('#lbcopy').onclick = copy;
@@ -551,7 +552,7 @@ export function initLibrary(api) {
     const drawn = () => { syncChrome(); if (entries.length) { drawGrid(); drawCol(); } else setView('dev'); };
     drawn();
     const over = setTimeout(() => { for (const e of ts) for (const u of [e.look, e.thumb]) if (u) URL.revokeObjectURL(u); }, ACTION_MS + 1000);   // once they cannot come back
-    api.note(ts.size > 1 ? `${ts.size} foto tolte dalla libreria` : 'Foto tolta dalla libreria', { action: 'Annulla', run: () => {
+    api.note(`${said([...ts])}: tolt${end([...ts])} dalla libreria`, { action: 'Annulla', run: () => {
       clearTimeout(over);
       const back = [...ts].filter((e) => !byKey.has(e.key));   // (added again by hand meanwhile: that one stays)
       for (const e of back) { byKey.set(e.key, e); byId.set(e.id, e); putPhoto(record(e)); }
@@ -566,7 +567,7 @@ export function initLibrary(api) {
 
   // ---------- the index (catalog.js): one record per photo, written shortly after each change ----------
   const record = (e) => ({ key: e.key, name: e.name, rating: e.rating ?? null, state: e.state ?? null, base: e.base ?? null,
-    patch: e.patch ?? null, preset: e.preset || '', look: e.lookBlob || null, stale: !!e.stale, dir: e.dir ?? null });
+    patch: e.patch ?? null, preset: e.preset || '', look: e.lookBlob || null, stale: !!e.stale, dir: e.dir ?? null, seconds: e.seconds ?? null });
   function save(e) { clearTimeout(e.saveT); e.saveT = setTimeout(() => { if (byKey.get(e.key) === e) putPhoto(record(e)); }, 400); }
   // closing the tab: the shown photo's last settings (its look follows on the next open)
   addEventListener('pagehide', () => { stash(); if (shown) putPhoto(record(shown)); });
@@ -657,8 +658,8 @@ export function initLibrary(api) {
       if (!e) fresh.push({ f, key });
       else if (!e.file) { e.file = f; e.unreadable = false; if (dir !== null) e.dir = dir; back++; paint(e); if (!e.look) { queue.add(e); pump(); } }
     }
-    if (back) toast(`${back} foto ricollegate all'indice`);
-    if (!fresh.length) { if (!back && files.length) toast('Nessuna foto nuova'); if (back && view === 'lib') drawGrid(); return; }
+    if (back) toast(`${back} ricollegat${end(entries, 'e')} all'indice`);
+    if (!fresh.length) { if (!back && files.length) toast('Niente di nuovo'); if (back && view === 'lib') drawGrid(); return; }
     const added = fresh.map(({ f, key }) => {
       const e = { id: nextId++, key, name: f.name, file: f, dir };
       entries.push(e); byKey.set(e.key, e); byId.set(e.id, e); rateQ.push(e); save(e);
@@ -671,7 +672,7 @@ export function initLibrary(api) {
     await setView('dev');
   }
 
-  return { add, rendered, overlaid, count: () => entries.length, useForAll, hint: $('lbhint'),
+  return { add, rendered, overlaid, count: () => entries.length, movies: () => entries.filter(movie).length, useForAll, hint: $('lbhint'),
     /** Every photo, from Sviluppo's Esporta: the Libreria shows how far it is. */
     exportAll() { scope = 'all'; filter = 'all'; setView('lib').then(exportAll); } };
 }
@@ -705,10 +706,11 @@ function worker() {
   return w;
 }
 /** A small JPEG (THUMB_H tall) of `file` for the grid: the photo as shot (thumb-worker.js says how, by file type). The caller
- * (pump) keeps at most DECODERS of these in flight, so a worker is free. */
-async function thumbOf(file) {
+ * (pump) keeps at most DECODERS of these in flight, so a worker is free. `e`: its entry, told how long a video is. */
+async function thumbOf(file, e) {
   if (isMovie(file)) {   // one of its frames (movie.js), here: the worker has no way to it
     const bmp = await (await import('./movie.js' + new URL(import.meta.url).search)).still(file, CINE_BASE.moment, () => {});
+    e.seconds = bmp.seconds;
     try { return await toJpeg(bmp, 1, THUMB_H); } finally { bmp.close(); }
   }
   const w = worker(), id = ++reqId;

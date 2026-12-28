@@ -113,12 +113,12 @@ export function advise(s, scanner, has, ref = null, modified = () => false, bw =
     const t = lab ? (s.medianL > LIGHT_L ? pick('labD', 'labHi') : pick('htHi', 'labHi', 'labD')) : bright;
     const how = t === 'htHi' ? 'Hyper Tone luci alto, con Tono luci su Soft: recupera le luci senza scurire il resto'
       : t === 'labHi' ? 'a mettere Tono luci su Soft' : `ad abbassare ${brightName}`;
-    return { key: 'white', text: `Bianchi bruciati sul ${pct(s.whitePct)} della foto. Prova ${how}.`, tool: t };
+    return { key: 'white', text: `Bianchi bruciati sul ${pct(s.whitePct)} dell’immagine. Prova ${how}.`, tool: t };
   }
   if (s.blackPct > BLACK_CLIP_PCT) {
     const t = lab ? pick('labLo', 'htLo', 'labD') : bright;
     const how = t === 'labLo' ? 'a mettere Tono ombre su Soft' : t === 'htLo' ? 'HT ombre' : `ad alzare ${brightName}`;
-    return { key: 'black', text: `Neri chiusi sul ${pct(s.blackPct)} della foto. Prova ${how}.`, tool: t };
+    return { key: 'black', text: `Neri chiusi sul ${pct(s.blackPct)} dell’immagine. Prova ${how}.`, tool: t };
   }
   // the real scans are Gold 200's whatever the stock (5.0: the only lab scans measured; the bounds are a lab's, not the stock's)
   const lvl = `luce media ${Math.round(s.medianL)}; le scansioni vere di Gold 200 di solito 44-71`;

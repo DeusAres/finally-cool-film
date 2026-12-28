@@ -61,7 +61,7 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
   ok('16 mm: 24 frames in a second', f.n === 24 && f.step === 42 && f.first === 0 && Math.abs(f.end - 1) < 0.02, JSON.stringify(f)); ok('its sound beside it', Math.abs(f.sound - 1) < 0.05, f.sound); ok('its size: the crop, less the gate’s play', /^1[89]\dx14\d$/.test(f.size), f.size);
   // the next one stopped half way leaves the first whole; finished, it takes its place
   await closed(); await move('gauge', 0); await p.waitForTimeout(400); await settled(); await develop(); await says(/fotogramma [5-9]\//); await p.click('#u2stop'); await says(/^Fermato/, 10000); await closed(); await sheet(); const again = await offered(); ok('another one stopped: the finished one is still whole', again.n === 24, JSON.stringify(again));
-  await develop(); await p.waitForFunction(() => /^Esportata/.test(document.getElementById('status').textContent) && document.getElementById('u2share'), null, { timeout: 40000 }).catch(() => {}); f = await offered(); ok('Super 8: 18 frames in a second', f.n === 18 && f.step === 56 && Math.abs(f.sound - 1) < 0.05, JSON.stringify(f)); ok('one file on the disk', (await files()).length === 1, await files());
+  await develop(); await p.waitForFunction(() => /^Esportato/.test(document.getElementById('status').textContent) && document.getElementById('u2share'), null, { timeout: 40000 }).catch(() => {}); f = await offered(); ok('Super 8: 18 frames in a second', f.n === 18 && f.step === 56 && Math.abs(f.sound - 1) < 0.05, JSON.stringify(f)); ok('one file on the disk', (await files()).length === 1, await files());
   await closed();
 
   // what does not open leaves the video in hand; a photo after it has nothing of it

@@ -20,6 +20,7 @@ import { loadPresets, savePreset, deletePreset, freeName, putBack } from './pres
 import { TOUCH_SLOP_PX } from './viewport.js';
 import { allDone, dropDone, dropMade } from './catalog.js';
 import { zipWriter } from './zip.js';
+import { clock, howMany, momentWheel } from './cine.js';
 import { MOTION_CSS, enter, leave, swap, pullDown, glow, reflow, reduced } from './motion.js';
 import { FILM_DEFAULT, filmCard, filmOf } from './films.js';
 import { filmPicker, filmWheel, STOCK_IDS, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
@@ -29,8 +30,9 @@ const $ = (id) => document.getElementById(id);
 
 // Groups and their tools (input ids, in order). A tool whose row is in a hidden block (the scanner's own rows) is left out.
 const GROUPS = [
-  // a video's own (body.movie; app.js movieRows shows their rows): the moment on screen, the camera's film, what it went through
-  { id: 'cine', name: 'Cinepresa', icon: 'movie', tools: ['gauge', 'wear', 'moment'] },
+  // a video's own (body.movie; app.js movieRows shows their rows): the camera's film, what it went through, the moment on screen. `tab`: a shorter name where
+  // the desktop's tabs are six
+  { id: 'cine', name: 'Cinepresa', tab: 'Cine', icon: 'cine', tools: ['gauge', 'wear', 'moment'] },
   // Base: the camera and the film (stage boundaries, CLAUDE.md); the scanner's keys (density, colour) are the Scanner's.
   // The film everything else here acts on (stock, 5.0) has a place of its own: the picker (filmbands.js).
   { id: 'base', name: 'Base', icon: 'base', tools: ['ev', 'temp', 'vibrance', 'grain', 'halation'] },
@@ -62,7 +64,7 @@ const SHORT = { gauge: 'Formato', wear: 'Usura', moment: 'Punto', stock: 'Pellic
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
   ca: 'Aberraz.', vignette: 'Vignett.', leak: 'Light leak', dust: 'Polvere' };
 // and on the sheet of all the controls, where a full label does not fit its cell
-const CELL = { labD: 'Densità', labBright: 'Bright', nbBright: 'Luminosità', temp: 'Temperatura', htLo: 'HT ombre', htHi: 'HT luci', hypersharp: 'Hyper Sh.', mshift: 'Magenta', yshift: 'Giallo', ca: 'Aberrazione' };
+const CELL = { labD: 'Densità', labBright: 'Bright', nbBright: 'Luminosità', temp: 'Temperatura', htLo: 'HT ombre', htHi: 'HT luci', hypersharp: 'Hyper Sh.', mshift: 'Magenta', yshift: 'Giallo', ca: 'Aberrazione', moment: 'Punto' };
 const I = {
   base: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   look: '<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M6 13h12M8 5h8"/>',
@@ -101,6 +103,11 @@ const I = {
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   halfdisc: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
   movie: '<rect x="2.5" y="4.5" width="19" height="14" rx="2"/><rect x="4.5" y="6.5" width="7" height="5" rx="1"/><path d="M9 21h6"/>',
+  // Cinepresa's: the camera with its two reels; a strip of movie film, its holes on one side; a scratch, a hair and specks on a frame; one frame among the others
+  cine: '<rect x="2.5" y="10.5" width="13" height="9.5" rx="1.5"/><path d="M15.5 13.8l6-2.8v8.5l-6-2.8"/><circle cx="6" cy="6.3" r="2.8"/><circle cx="12.6" cy="7" r="2.1"/>',
+  gauge: '<path d="M4.5 2.5h15v19h-15zM9.5 2.5v19M9.5 8.8h10M9.5 15.2h10"/><path d="M7 5.6v.1M7 12v.1M7 18.4v.1"/>',
+  wear: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M15.5 4.5c-.7 3 .8 5 0 8s.5 5-.1 7M6 15.8c1.3-1.4 2.2.7 3.9-.8"/><circle cx="8" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="11.5" cy="11.5" r=".9" fill="currentColor" stroke="none"/>',
+  moment: '<rect x="7.5" y="4" width="9" height="16" rx="1.5"/><path d="M4 7v10M20 7v10"/>',
   sheet: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -121,7 +128,7 @@ const I = {
 };
 /** One step back or on of slider `id`: its sign and its words. Temperatura's are cold and warm: warmer light is fewer kelvin, and a + that took them away read as wrong. */
 export const stepSays = (id, d) => (id === 'temp' ? (d < 0 ? ['cold', 'più fredda'] : ['warm', 'più calda']) : d < 0 ? ['minus', 'un passo indietro'] : ['save', 'un passo avanti']);
-const ICON = { scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
+const ICON = { gauge: 'gauge', wear: 'wear', moment: 'moment', scan: 'look', ev: 'ev', labD: 'dens', nbBright: 'dens', temp: 'temp', mshift: 'tint', yshift: 'tint', vibrance: 'drop', grain: 'grain',
   labGrad: 'curve', labHi: 'hi', labLo: 'lo', labSat: 'sat', labBright: 'ev', htLo: 'lo', htHi: 'hi', hypersharp: 'sharp',
   halation: 'glow', texture: 'weave', clarity: 'gem', sharp: 'sharp', ca: 'fringe', vignette: 'corners', leak: 'leak', dust: 'dust' };
 const LEAK_ON = 0.6;   // Light leak's button with none on turns it on at this amount: the strength of the middle of the 20 real ones (leak.js)
@@ -129,6 +136,8 @@ const LEAK_ON = 0.6;   // Light leak's button with none on turns it on at this a
 // between (an older photo or preset) keeps it and reads as the nearest.
 const EDGES = [[0, 'Morbida'], [0.5, 'Media'], [1, 'Netta']];
 export const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+/** On a video's cell of a contact sheet (the roll's, the desktop's): the camera and, once known, how long it is (`seconds`). */
+export const movieTag = (seconds) => `<span class="u2mv">${svg('cine')}<b>${seconds ? clock(seconds) : ''}</b></span>`;
 
 // Bordo (Trasforma since 4.35, user: a ruler with ticks and a preview; it was in the export sheet): 0..10 % of the long side
 // (#borderPct: its max and step), ticks every BORDER_TICK %, a number every 1 %, BORDER_PX px per 1 % (10 px per tick);
@@ -199,7 +208,8 @@ export function initUI2(api) {
     <div class="u2finebar"><button class="u2sec" id="u2finehist">${svg('histo')}<span>Istogramma</span></button><button class="u2sec" id="u2forall">Usa per tutte</button></div>
     <button class="u2sec" id="u2forlook" hidden>Usa queste correzioni per tutte</button>
     <div id="u2pk"></div>
-    <nav class="u2nav" aria-label="Strumenti">${GROUPS.map((g) => `<button data-g="${g.id}">${svg(g.icon)}<span>${g.name}</span></button>`).join('')}</nav></div>`);
+    <nav class="u2nav" aria-label="Strumenti">${GROUPS.map((g) => `<button data-g="${g.id}">${svg(g.icon)}<span>${g.tab ?? g.name}</span></button>`).join('')}</nav></div>`);
+  const its = (photo, video) => (api.movie() ? video : photo);   // the words for the photo, or the video, on screen
   const slot = $('u2slot');
   // the status line (render times, messages) stays in the page, unseen, as the app's own (the checks read it); its messages are the
   // pill's (pill.js), its numbers the menu's Log
@@ -411,9 +421,9 @@ export function initUI2(api) {
   }
   /** What the scanner's Auto did to this photo. */
   function scanSaid() {
-    if (api.scanAuto.keys.every((id) => +$(id).value === 0)) return 'Questa foto era già a posto: Auto non ha toccato niente.';
+    if (api.scanAuto.keys.every((id) => +$(id).value === 0)) return `${its('Questa foto', 'Questo video')} era già a posto: Auto non ha toccato niente.`;
     const did = autoDid(api.scanAuto.moved());
-    return did.length ? `Su questa foto ho ${did.join(', ').replace(/, ([^,]*)$/, ' e $1')}.` : 'Su questa foto ho dato un ritocco leggero.';
+    return `Su ${its('questa foto', 'questo video')} ho ${did.length ? did.join(', ').replace(/, ([^,]*)$/, ' e $1') : 'dato un ritocco leggero'}.`;
   }
   /** The scanner's Auto, on or off; what it did is written beside it. */
   function scanAuto() {
@@ -457,7 +467,7 @@ export function initUI2(api) {
     return `<div class="u2pitem${on ? ' on' : ''}" style="--label:${film.label}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><span><b>${esc(p.name)}</b><small>${esc(filmOf(p.film).short)}${p.scanner ? ` · ${SCANNER_NAME[p.scanner] ?? ''}` : ''}</small></span>${on ? svg('check') : ''}</button>
         <button class="u2pdel" data-i="${i}" aria-label="Elimina ${esc(p.name)}">${svg('trash')}</button></div>`;
   }).join('')
-        : '<div class="u2pempty">Un preset è un look da riusare: pellicola, scanner, effetti, bordo e cornice. Regola la foto, dai un nome e salva.</div>'}</div></div>`;
+        : '<div class="u2pempty">Un preset è un look da riusare: pellicola, scanner, effetti, bordo e cornice. Regola, dai un nome e salva.</div>'}</div></div>`;
   }
   /** Tool `id` of the phone's Trasforma: Bordo's width is a scale like the others, its colour and format under it. */
   const trPane = (t) => `${t === 'border' ? sliderPane('borderPct') : ''}<div class="u2tool u2tr" data-tr="${t}"></div>`;
@@ -564,7 +574,7 @@ export function initUI2(api) {
     let wheel = null, turning = false;   // phone: the wheel, over the slider it moves (ruler.js); turning: by a finger, or running on after it
     // the filled part of the track: from the base value to the thumb
     const sync = () => {
-      const v = at01(+el.value), z = at01(base);
+      const v = at01(+el.value), z = id === 'moment' ? 0 : at01(base);   // Punto's: the time gone by
       track.style.setProperty('--z', z); track.style.setProperty('--a', Math.min(v, z)); track.style.setProperty('--b', Math.max(v, z));
       r.setAttribute('aria-valuetext', valueOf(id)); wheel?.sync();
       steps[0].disabled = +el.value <= min; steps[1].disabled = +el.value >= max;
@@ -597,8 +607,7 @@ export function initUI2(api) {
       if (v === +el.value) return;
       put(v); r.oninput(); haptic(); settled(id, commitSoon);
     });
-    const tip = tipText(id);
-    bindTip(q('.u2name'), tip); q('.u2ask').onclick = () => showTip(q('.u2name'), tip); q('.u2ask').ondblclick = () => reset(); q('.u2ask').hidden = !tip;
+    bindTip(q('.u2name'), id); q('.u2ask').onclick = () => showTip(q('.u2name'), tipText(id)); q('.u2ask').ondblclick = () => reset();
     q('.u2reset').onclick = reset;
     q('.u2val').onclick = () => { if (!DESK.matches) { fine(!document.body.classList.contains('u2fine')); haptic(); } };
     q('.u2val').onkeydown = (e) => { if (press(e)) { e.preventDefault(); q('.u2val').click(); } };
@@ -608,8 +617,8 @@ export function initUI2(api) {
     r.ondblclick = reset; q('.u2name').ondblclick = reset;
     onThumbDoubleTap(r, reset);
     if (!DESK.matches) {
-      wheel = tiltRuler(q('.u2dial'), r, null, { ...wheelOf(Math.round((max - min) / step), step, WORDS.has(id)), step, home: base, origin: base, ...(id === 'borderPct' ? { origin: 0, tick: BORDER_TICK, big: 1 } : {}), canvas: canvases[id] ??= document.createElement('canvas'),
-        tickLabel: (v) => sayOf(id, v).replace(/,0+(?=\D*$)| K$/, ''), onReset: reset, onDrag: (on) => { if (turning && !on) r.onchange(); turning = on; } });
+      wheel = tiltRuler(q('.u2dial'), r, null, { ...wheelOf(Math.round((max - min) / step), step, WORDS.has(id)), step, home: base, origin: base, ...(id === 'borderPct' ? { origin: 0, tick: BORDER_TICK, big: 1 } : id === 'moment' ? momentWheel(api.clip().seconds) : {}), canvas: canvases[id] ??= document.createElement('canvas'),
+        tickLabel: (v) => sayOf(id, v).replace(/,0+(?=\D*$)| K$/, '').replace(/ mm (?=\D)/, ' mm\n'), onReset: reset, onDrag: (on) => { if (turning && !on) r.onchange(); turning = on; } });
     }
     t.classList.toggle('mod', modified(id));
     sync();
@@ -840,9 +849,9 @@ export function initUI2(api) {
   $('u2menu').onclick = () => {
     const update = $('ver').classList.contains('update'), line = /^\d+×\d+ · /.test(st.textContent) ? st.textContent : 'tempi e messaggi, utile se qualcosa non va';
     sheet('Altro', `${update ? go2('u2update', 'redo', 'Aggiorna', 'c’è una versione nuova', true) : ''}
-      ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto', 'dal computer, una o più')}${go2('u2lib', 'sheet', 'Libreria', 'tutte le foto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto', 'una o più, al posto di queste')}
-      <div class="u2ground"><span>Fondo della foto</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
-      ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : 'spento: tocca per vederlo sulla foto')}
+      ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto o video', 'dal computer, anche più insieme')}${go2('u2lib', 'sheet', 'Libreria', 'tutto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto o video', `al posto di ${its('queste', 'questo')}`)}
+      <div class="u2ground"><span>Fondo ${its('della foto', 'del video')}</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
+      ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : `spento: tocca per vederlo ${its('sulla foto', 'sul video')}`)}
       ${tools.hidden ? '' : go2('u2resetall', 'reset', 'Azzera tutte le modifiche', 'torna alla pellicola com’è')}
       ${go2('u2log', 'log', 'Log tecnico', esc(line))}
       ${go2('u2classic', 'base', 'Interfaccia classica', 'quella di prima (si torna da File)')}
@@ -867,8 +876,7 @@ export function initUI2(api) {
   const exportSheet = () => (open?.dataset.sheet === EXPORT ? open : null);
   const ready = (j) => !!j?.files && !j.shared && j.key === api.exportKey();   // the file to save now
   const samePhoto = (j) => JSON.parse(j.key)[0] === JSON.parse(api.exportKey())[0];
-  const nPhotos = (n) => (n > 1 ? `${n} foto` : '1 foto');
-  const readySays = (j) => (j.many ? `${nPhotos(j.files.length)} ${j.files.length > 1 ? 'pronte' : 'pronta'}` : ready(j) ? (j.movie ? 'Il video è pronto' : 'La foto è pronta') : samePhoto(j) ? 'Pronta la foto com’era prima delle modifiche' : `«${j.name}» è pronta`);
+  const readySays = (j) => (j.many ? `${howMany(j.files.length)} ${j.files.length > 1 ? 'pronte' : 'pronta'}` : ready(j) ? (j.movie ? 'Il video è pronto' : 'La foto è pronta') : samePhoto(j) ? `${j.movie ? 'Pronto il video' : 'Pronta la foto'} com’era prima delle modifiche` : `«${j.name}» è ${j.movie ? 'pronto' : 'pronta'}`);
   const tellReady = (j) => { j.note = pill.note(readySays(j), { action: 'Salva', run: () => share(j), stay: true }); };
   function syncReady() { if (job?.note) job.note.text(readySays(job)); }
   function syncJob() {
@@ -883,12 +891,12 @@ export function initUI2(api) {
     const q = (id) => s.querySelector(id), on = !!job?.running, now = ready(job);
     for (const b of s.querySelectorAll('.u2go:not(#u2stop), #u2qr')) b.disabled = on || (['u2full', 'u2ig'].includes(b.id) && shut());
     q('#u2prog').hidden = !job || (!!job.files && !now);
-    q('#u2st').textContent = job?.text ?? '';
+    q('#u2st').textContent = job?.text ?? ''; q('.u2bar').classList.toggle('wait', on && !!job.movie && job.pct < 2);   // the file being read says no share
     q('.u2bar').hidden = !on && !job?.sent;   // the bar is progress, not a result (4.52)
     q('.u2bar').setAttribute('aria-valuenow', job?.pct ?? 0);
     q('#u2bar').style.scale = `${Math.max(3, job?.pct ?? 0) / 100} 1`;
     q('#u2later').hidden = !on; q('#u2later').textContent = job?.many || job?.movie ? 'Lascia aperta questa pagina finché non ho finito.' : 'Puoi chiudere questa finestra: l\'esportazione continua.';
-    q('#u2stop').hidden = !on || !(job.many || job.movie); q('#u2stop i').textContent = job?.many ? 'tengo quelle già pronte' : 'il video a metà si perde'; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!job.many);
+    q('#u2stop').hidden = !on || !(job.many || job.movie); q('#u2stop i').textContent = job?.many ? 'tengo quelle già pronte' : 'quello fatto finora si perde'; q('#u2stop').disabled = !!job?.stop; q('.u2x').hidden = on && !!job.many; s.classList.toggle('u2rolling', on && !!(job.many || job.movie));
     q('#u2share')?.remove();   // a new export replaces the file a previous one offered
     (q('#u2rollgo') ?? q('#u2full')).classList.toggle('u2gopri', !now);   // one primary button: saving is the next step once there is a file
     if (job?.files) offerShare(s, job, now);
@@ -898,11 +906,12 @@ export function initUI2(api) {
   $('u2export').onclick = openExport;
   /** The photo in hand did not open: "this photo" would be the last that did. */
   const shut = () => !DESK.matches && !!roll?.dead();
-  /** A video's sheet: one way out, minutes long. */
+  /** A video's sheet: one way out, minutes long; as long as the clip, at its film's speed. */
   function openMovie() {
-    sheet(EXPORT, `${go2('u2full', 'movie', 'Sviluppa il video', shut() ? 'questo non si apre' : 'tutto, a 1080p e con il suo audio', true)}${PROGRESS}`, (s) => {
+    const { seconds, fps } = api.clip();
+    sheet(EXPORT, `${go2('u2full', 'cine', 'Sviluppa il video', shut() ? 'questo non si apre' : `${clock(seconds)} a ${fps} fotogrammi al secondo, con l’audio`, true)}${PROGRESS}`, (s) => {
       s.querySelector('#u2full').onclick = () => run(false);
-      s.querySelector('#u2stop').onclick = () => { job.stop = true; api.stopMovie(); syncJob(); };
+      s.querySelector('#u2stop').onclick = () => { Object.assign(job, { stop: true, text: 'Mi fermo…' }); api.stopMovie(); syncJob(); };
     });
     syncJob(); if (job) showJob();
   }
@@ -913,10 +922,10 @@ export function initUI2(api) {
   function openExport() {
     if ($('export').disabled && !job?.running) return;
     if (api.movie()) { openMovie(); return; }
-    const q = $('quality'), many = DESK.matches ? api.library().count() : roll?.count() ?? 0, n = many > 1 ? many : 0;
+    const q = $('quality'), all = DESK.matches ? api.library().count() : roll?.photos() ?? 0, n = all > 1 ? all : 0, movies = DESK.matches ? api.library().movies() : 0;   // the phone's roll develops its videos one by one (app.js exportRoll)
     sheet(EXPORT, `<div class="u2sl"><div class="u2top"><span>Qualità JPEG</span><span class="u2val" id="u2q">${q.value}%</span></div>
         <div class="u2track"><span class="u2fill"></span><input type="range" id="u2qr" min="${q.min}" max="${q.max}" step="1" value="${q.value}" aria-label="Qualità JPEG"></div></div>
-      ${n ? go2('u2rollgo', 'photo', `Tutte e ${n} le foto`, DESK.matches ? 'ognuna con le sue correzioni, in uno zip' : 'ognuna con le sue correzioni', true) : ''}
+      ${n ? go2('u2rollgo', 'photo', movies ? `Tutto: ${howMany(n, movies)}` : `Tutte e ${n} le foto`, DESK.matches ? 'ognuna con le sue correzioni, in uno zip' : 'ognuna con le sue correzioni', true) : ''}
       ${go2('u2full', 'photo', n ? 'Solo questa foto' : 'Foto intera', shut() ? 'questa non si apre' : 'risoluzione piena', !n)}
       ${go2('u2ig', 'ig', 'Instagram', '1080 × 1440 · 3:4, tutta la foto dentro')}
       ${n || DESK.matches ? '' : go2('u2more', 'open', 'Altre foto con questo look', 'le scegli e le salvi tutte insieme')}
@@ -929,7 +938,7 @@ export function initUI2(api) {
       s.querySelector('#u2full').onclick = () => run(false);
       s.querySelector('#u2ig').onclick = () => run(true);
       s.querySelector('#u2rollgo')?.addEventListener('click', () => { if (DESK.matches) { close(); api.library().exportAll(); } else runRoll(); });
-      s.querySelector('#u2more')?.addEventListener('click', () => pickMany((fs) => { roll.append(fs); openExport(); if (roll.count() > 1) runRoll(); }));
+      s.querySelector('#u2more')?.addEventListener('click', () => pickMany((fs) => { roll.append(fs); openExport(); if (roll.photos() > 1) runRoll(); }));
       s.querySelector('#u2stop').onclick = () => { job.stop = true; syncJob(); };
       sync();
     });
@@ -948,11 +957,11 @@ export function initUI2(api) {
   const many = Object.assign($('pick').cloneNode(), { id: 'pickMany', multiple: true, hidden: true });
   document.body.append(many);
   function pickMany(then) { many.onchange = () => { const fs = [...many.files]; many.value = ''; if (fs.length) then(fs); }; many.click(); }
-  empty.querySelector('label.btn').insertAdjacentHTML('afterend', '<button class="btn ghost" id="helloMany">Più foto insieme</button>');
+  empty.querySelector('label.btn').insertAdjacentHTML('afterend', '<button class="btn ghost" id="helloMany">Più file insieme</button>');
   $('helloMany').onclick = () => pickMany(api.addFiles);
   async function runRoll() {
     if (job?.running) return;
-    const n = roll.count(), my = begun({ many: n, key: api.exportKey() });
+    const n = roll.photos(), my = begun({ many: n, key: api.exportKey() });
     let i = 0;
     const tell = () => {
       const t = exportSays(st.textContent);
@@ -966,7 +975,7 @@ export function initUI2(api) {
     my.running = false; my.pct = 100;
     if (done.length) { my.files = done; my.prev = null; }
     my.text = done.length ? `${readySays(my)}.${lost}` : `Nessuna foto esportata.${lost}`;
-    if (done.length && !canShare(done)) { await zipDown(done); my.files = null; my.sent = true; my.text = `Scaricate: ${nPhotos(done.length)} in uno zip.${lost}`; }
+    if (done.length && !canShare(done)) { await zipDown(done); my.files = null; my.sent = true; my.text = `Scaricate: ${howMany(done.length)} in uno zip.${lost}`; }
     syncJob(); syncExport();
     if (exportSheet()) showJob(); else if (my.files) tellReady(my);
   }
@@ -989,7 +998,7 @@ export function initUI2(api) {
     const my = begun(api.movie() ? { movie: true, text: 'Leggo il video…' } : {});
     const watch = new MutationObserver(() => {
       const t = exportSays(st.textContent);
-      if (t) { Object.assign(my, t); syncJob(); }
+      if (t && !my.stop) { Object.assign(my, t); syncJob(); }
     });
     watch.observe(st, { childList: true, characterData: true, subtree: true });
     const deliver = (blob, name, key) => {
@@ -1003,7 +1012,7 @@ export function initUI2(api) {
       my.running = false; my.pct = 100;
       if (ok) my.prev = null;   // replaced: its bytes are let go
       // no delivery is a failure (exportFull resolves anyway): the status line says which
-      my.text = ok ? `${my.sent ? 'Scaricata' : 'Pronta'}: ${done ?? 'foto esportata'}` : (st.dataset.say || st.textContent).replace(/ \(tocca qui[^)]*\)$/, '');   // the log tap is on #status, not here
+      my.text = ok ? `${my.sent ? 'Scaricat' : 'Pront'}${my.movie ? 'o' : 'a'}: ${done ?? my.name}` : (st.dataset.say || st.textContent).replace(/ \(tocca qui[^)]*\)$/, '');   // the log tap is on #status, not here
       syncJob(); syncExport();
       if (my.sent) { job = null; if (exportSheet()) setTimeout(() => { if (!job && exportSheet()) close(); }, 900); return; }
       if (exportSheet()) { showJob(); return; }   // it shows the result, or the error, and stays
@@ -1022,7 +1031,7 @@ export function initUI2(api) {
   function offerShare(s, j, now) {
     const [title, sub] = now ? ['Salva nelle Foto', j.many ? 'tutte insieme' : j.movie ? 'poi «Salva video»' : 'poi «Salva immagine»']
       : j.many ? [`Salva ${j.files.length > 1 ? `le ${j.files.length} foto` : 'la foto'} di prima`, 'prima delle ultime modifiche']
-      : [ready({ ...j, shared: false }) ? 'Salva di nuovo' : 'Salva quella di prima', `«${esc(j.name)}»${samePhoto(j) && j.key !== api.exportKey() ? ', prima delle ultime modifiche' : ''}`];
+      : [ready({ ...j, shared: false }) ? 'Salva di nuovo' : `Salva ${j.movie ? 'quello' : 'quella'} di prima`, `«${esc(j.name)}»${samePhoto(j) && j.key !== api.exportKey() ? ', prima delle ultime modifiche' : ''}`];
     s.querySelector('#u2prog').insertAdjacentHTML('afterend', go2('u2share', 'share', title, sub, now));
     s.querySelector('#u2share').onclick = () => share(j);
   }
@@ -1126,14 +1135,14 @@ export function initUI2(api) {
     photoLoaded(start) { begin({ hist: [start], at: 0 }); commit(); mascot.reset(); },
     // The roll (lib/rollview.js): its screen is one of this interface's, and works through these
     roll(r) { roll = r; },
-    /** Photo `i` of `n` in the header (`all`: the whole roll is on screen). */
-    place(i, n, all) {
-      $('u2count').textContent = all ? nPhotos(n) : n > 1 ? `${i + 1} di ${n}` : '';
-      saves.phone = all && n > 1 ? `Salva ${n}` : 'Salva'; saySave();
+    /** Photo `i` of `n` in the header, `movies` of them videos (`all`: the whole roll is on screen; `movie`: `i` is one). */
+    place(i, n, all, movies, movie) {
+      $('u2count').textContent = all ? howMany(n, movies) : n > 1 ? `${i + 1} di ${n}` : '';
+      saves.phone = all && !movie && n - movies > 1 ? `Salva ${n - movies}` : 'Salva'; saySave();
       $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; pkGo[0].disabled = $('u2prev').disabled; pkGo[1].disabled = $('u2next').disabled; $('u2forall').hidden = n < 2;
     },
-    /** Desktop: `n` photos on the sheet. */
-    counted(n) { saves.desk = n > 1 ? `${EXPORT} ${n}` : EXPORT; saySave(); $('u2forlook').hidden = n < 2; },
+    /** Desktop: `n` photos on the sheet; a video in hand (`movie`) is developed alone. */
+    counted(n, movie) { saves.desk = n > 1 && !movie ? `${EXPORT} ${n}` : EXPORT; saySave(); $('u2forlook').hidden = n < 2; },
     /** The sheet came or went. */
     screen() { closePicker(); syncTone(); syncCrop(); if (!onSheet()) api.fit(); syncDock(); mascot.again(); },
     lookBar: (bar, whose) => syncLookBar(bar, $('stock').value, SCANNER_NAME[scannerNow()], whose),
@@ -1155,7 +1164,7 @@ export function initUI2(api) {
       mascot.update(img, look);
       if (DESK.matches || hinted) return;
       hinted = true; store.set('fcf_hint', '1');   // once (this session, where the browser keeps nothing), on the first photo developed: the gesture nothing on screen shows
-      pill.note('Tieni il dito sulla foto: vedi l’originale', { action: 'Ok' });
+      pill.note(`Tieni il dito ${its('sulla foto', 'sul video')}: vedi l’originale`, { action: 'Ok' });
     },
     // an edit made outside UI 2's own controls (the 90° turns, app.js): the strip follows, undo / redo gets it
     edited() { commit(); syncDock(); },
@@ -1342,7 +1351,7 @@ body.u2side header { grid-area: head; height: 44px; } body.u2side #stage { grid-
 body.u2side.u2empty { grid-template-areas: "head head" "stage stage"; }
 body.ui2.u2side #u2 { grid-area: u2; display: flex; flex-direction: column; min-height: 0; border-top: 0; border-left: 1px solid var(--line); background: var(--card); }
 body.u2side .u2slot { flex: 1; height: auto; min-height: 0; }
-body.u2side .u2sheet:has(#u2full) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; } body.u2side .u2sheet:has(#u2full) > :not(#u2full, #u2ig) { grid-column: 1 / -1; }   /* Esporta's two in a row: the result in sight */
+body.u2side .u2sheet:has(#u2ig) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; } body.u2side .u2sheet:has(#u2ig) > :not(#u2full, #u2ig) { grid-column: 1 / -1; }   /* Esporta's two in a row: the result in sight */
 body.u2side .u2sheet { left: 50%; right: auto; width: min(480px, 100%); margin-left: max(-240px, -50vw); }
 body.u2desk #u2 { grid-area: u2; display: flex; flex-direction: column; min-height: 0; border-top: 0; border-left: 1px solid var(--line); }
 body.u2desk #histo { position: static; flex: none; width: auto; height: 104px; margin: 12px 16px 8px; background: #000; }

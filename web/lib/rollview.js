@@ -13,7 +13,8 @@ import { LOOK_BAR } from './filmbands.js';
 import { enter } from './motion.js';
 import { DESK, signed } from './util.js';
 import { ACTION_MS } from './pill.js';
-import { svg, stepSays, lookOf } from './ui2.js';
+import { clock, howMany, isMovie } from './cine.js';
+import { svg, stepSays, lookOf, movieTag } from './ui2.js';
 
 const QUIET_MS = 500;    // the thumbnails go on this long after the last touch (a choice: longer than between two taps of a run)
 const LATER_MS = 250;    // and look again this often while the engine is taken (a choice)
@@ -32,7 +33,7 @@ const withFilm = (st, id) => { const { film: _, ...rest } = st; return id === FI
 export function initRoll(api) {
   const { ui } = api, body = document.body;
   document.querySelector('header').insertAdjacentHTML('afterend', `<section id="u2roll" aria-label="Il rullino">
-    <div class="u2rec">${LOOK_BAR}</div><div class="u2sheetg" role="listbox" aria-label="Foto"></div>
+    <div class="u2rec">${LOOK_BAR}</div><div class="u2sheetg" role="listbox" aria-label="Foto e video"></div>
     <div class="u2pan"><div class="u2pt"><b></b><button class="u2msc" hidden><canvas></canvas><span></span></button></div>
       <div class="u2keys">${KEYS.map(([id, name]) => `<div><div class="u2kn">${name}</div><div class="u2k3" data-id="${id}"><button data-d="-1" aria-label="${name}: ${stepSays(id, -1)[1]}">${svg(stepSays(id, -1)[0])}</button><b></b><button data-d="1" aria-label="${name}: ${stepSays(id, 1)[1]}">${svg(stepSays(id, 1)[0])}</button></div></div>`).join('')}</div>
       <div class="u2two"><button class="u2sec" id="u2openit">Apri: tutti i comandi</button><button class="u2sec" id="u2dropit">Togli</button></div></div></section>`);
@@ -44,6 +45,7 @@ export function initRoll(api) {
   const shown = (it) => (it === live ? api.now() : it);
   /** No photo opens during an export (a video's takes minutes): the one asked for was taken for one that does not open. */
   const held = () => api.exporting() && !!ui.note('Aspetta: prima finisco l’esportazione', { action: 'Ok' });   // (with a button the export’s own lines do not take its place: pill.js)
+  const movies = (list = items) => list.filter((it) => isMovie(it.file)).length, wordOf = (it) => (isMovie(it.file) ? 'video' : 'foto');
 
   // ---------- drawing ----------
   const evOf = (it) => { const { state, autoEv, off = 0 } = shown(it); return state?.v.ev ?? (autoEv === undefined ? null : autoEv + off); };
@@ -51,15 +53,16 @@ export function initRoll(api) {
   function cellOf(it) {
     it.cell = document.createElement('button');
     it.cell.className = 'u2fr'; it.cell.setAttribute('role', 'option');
-    it.cell.innerHTML = '<span class="im"><img alt="" hidden></span><span class="no"><em></em><em class="ad"></em></span>';
+    it.cell.innerHTML = `<span class="im"><img alt="" hidden>${isMovie(it.file) ? movieTag() : ''}</span><span class="no"><em></em><em class="ad"></em></span>`;
     it.cell.onclick = () => { const i = items.indexOf(it); if (i === cur) open(); else if (!held()) bring(i); };
     return it.cell;
   }
   function paintCell(it, i) {
     const c = it.cell ?? cellOf(it), img = c.querySelector('img');
     c.classList.toggle('cur', i === cur); c.setAttribute('aria-selected', String(i === cur));
-    c.setAttribute('aria-label', `Foto ${i + 1}${it.dead ? ': non si apre' : ''}`);
+    c.setAttribute('aria-label', `${isMovie(it.file) ? 'Video' : 'Foto'} ${i + 1}${it.dead ? ': non si apre' : ''}`);
     if (it.src && img.getAttribute('src') !== it.src) { const first = img.hidden; img.src = it.src; img.hidden = false; if (first) enter(img); }
+    const { seconds } = shown(it); if (seconds) c.querySelector('.u2mv b').textContent = clock(seconds);
     c.classList.toggle('ls', !!it.wide); c.classList.toggle('dead', !!it.dead);
     c.querySelector('.no em').textContent = i + 1; c.querySelector('.ad').textContent = it.dead ? 'non si apre' : ownEv(it);
   }
@@ -72,11 +75,11 @@ export function initRoll(api) {
     const want = [...items.map((x) => x.cell), add];
     if (want.some((c, i) => grid.children[i] !== c) || grid.children.length !== want.length) grid.replaceChildren(...want);
     body.classList.toggle('u2many', n > 1);
-    ui.place(cur, n, seen());
+    ui.place(cur, n, seen(), movies(), !!it && isMovie(it.file));
     if (!it) return;
-    const mixed = (of) => new Set(items.map((x) => shown(x).state).filter(Boolean).map(of)).size > 1, whose = `foto ${cur + 1}`;
+    const mixed = (of) => new Set(items.map((x) => shown(x).state).filter(Boolean).map(of)).size > 1, whose = `${wordOf(it)} ${cur + 1}`;
     ui.lookBar(q('.u2rec'), { film: mixed(filmIn) && whose, scan: mixed((st) => st.scanner) && whose });
-    q('.u2pt b').textContent = `Foto ${cur + 1}`;
+    q('.u2pt b').textContent = `${isMovie(it.file) ? 'Video' : 'Foto'} ${cur + 1}`;
     for (const [id] of KEYS) {
       const k = q(`[data-id=${id}]`), v = id === 'ev' ? evOf(it) : shown(it).state?.v[id];
       k.querySelector('b').textContent = v === null || v === undefined ? '…' : ui.says(id, +v).replace(/ K$/, '');
@@ -161,7 +164,7 @@ export function initRoll(api) {
     for (let i = 0; i < mine.length; i++) {   // the first that opens
       if (await bring(i)) {
         settle(mine, live.hist[0]); paint(); soon(); keep();
-        const mind = edited || before.items.length > 1, said = files.length > 1 ? `Rullino nuovo: ${files.length} foto` : 'Aperta un’altra foto';
+        const mind = edited || before.items.length > 1, said = files.length > 1 ? `Rullino nuovo: ${howMany(files.length, movies(mine))}` : isMovie(files[0]) ? 'Aperto un altro video' : 'Aperta un’altra foto';
         if (mind) ui.note(said, { action: 'Torna a prima', run: () => { if (held()) return; const i = before.cur; back(); cur = -1; bring(i); } });
         else if (api.waiting()) ui.note(said, { action: 'Torna a prima', run: api.waiting() });   // the roll the welcome offered (resume.js)
         return;
@@ -188,7 +191,7 @@ export function initRoll(api) {
     if (it === live) { ui.flush(); stow(); }
     items = items.filter((x) => x !== it); cur = Math.min(i, items.length - 1);
     gone.push([i, it]); goneAt = performance.now();
-    ui.note(gone.length > 1 ? `Tolte ${gone.length} foto` : `Tolta la foto ${i + 1}`, { action: 'Annulla', run: () => {
+    ui.note(gone.length > 1 ? `Via ${howMany(gone.length, movies(gone.map(([, x]) => x)))}` : isMovie(it.file) ? `Tolto il video ${i + 1}` : `Tolta la foto ${i + 1}`, { action: 'Annulla', run: () => {
       for (const [i, it] of gone.reverse()) { items.splice(Math.min(i, items.length), 0, it); if (i <= cur) cur++; }
       gone = []; paint(); keep();
     } });
@@ -263,7 +266,7 @@ export function initRoll(api) {
   /** The film, the scanner and the look changed on the opened photo, offered to the others. */
   function offer(from, to) {
     if (items.length < 2 || json(lookOf(from)) === json(lookOf(to))) return;
-    ui.note('Cambiato solo su questa foto', { action: 'Usa per tutte', run: () => { const back = spread(from, to, true); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
+    ui.note(`Cambiato solo su ${isMovie(items[cur].file) ? 'questo video' : 'questa foto'}`, { action: 'Usa per tutte', run: () => { const back = spread(from, to, true); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
   }
 
   // ---------- the thumbnails ----------
@@ -312,7 +315,7 @@ export function initRoll(api) {
   // ---------- kept (resume.js) ----------
   let changed = () => {};
   const keep = () => changed();
-  const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'past', 'autoEv', 'meterEv', 'off', 'autoKeys', 'scanKeys'];
+  const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'past', 'autoEv', 'meterEv', 'off', 'autoKeys', 'scanKeys', 'seconds'];
   const kept1 = (it) => Object.fromEntries(KEPT.map((k) => [k, it[k]]));
   /** The roll as resume.js stores it, a photo that does not open left out. */
   const kept = () => { const list = items.filter((it) => !it.dead || it === live); return { cur: Math.max(0, list.indexOf(items[cur])), items: list.map((it) => kept1(it === live ? { ...it, ...api.now() } : it)) }; };
@@ -331,7 +334,7 @@ export function initRoll(api) {
   q('#u2openit').onclick = open; q('#u2dropit').onclick = drop;
   q('.u2msc').onclick = () => { const t = q('.u2msc').dataset.tool; open(); if (t) ui.openTool(t); };
   [...q('.u2rec').children].forEach((b, i) => { b.onclick = () => ui.openPicker(i ? 'scan' : 'films'); });
-  ui.roll({ sheet, go, step, forAll, offer, append, seen, count: () => items.length, dead: () => !!items[cur]?.dead, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
+  ui.roll({ sheet, go, step, forAll, offer, append, seen, photos: () => items.length - movies(), dead: () => !!items[cur]?.dead, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
   return {
     start, rendered, kept, reopen, cur: () => cur,
     onChange: (fn) => { changed = fn; },

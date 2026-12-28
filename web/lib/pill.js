@@ -13,7 +13,7 @@ const GIVE_UP_MS = 20000;                 // a development that never reports ba
 export function exportSays(t) {
   if (!/^Esporto/.test(t)) return null;
   const v = t.match(/fotogramma (\d+)\/(\d+), mancano (\d+)/);
-  if (v) { const pct = Math.floor(v[1] / v[2] * 100); return { text: `Sviluppo il video… ${pct}%, ${+v[3] < 90 ? `ancora ${v[3]} secondi` : `ancora ${Math.ceil(v[3] / 60)} minuti`}`, pct }; }
+  if (v) { const pct = Math.floor(v[1] / v[2] * 100); return { text: `Sviluppo il video… ${pct}%, ${+v[3] < 2 ? 'quasi finito' : +v[3] < 90 ? `ancora ${v[3]} secondi` : `ancora ${Math.ceil(v[3] / 60)} minuti`}`, pct }; }
   if (/leggo il video/.test(t)) return { text: 'Leggo il video…', pct: 1 };
   const m = t.match(/tile (\d+)\/(\d+)/);
   // the tiles are ~90 % of the time, the JPEG the rest (4.50's bar)
@@ -23,7 +23,7 @@ export function exportSays(t) {
 }
 /** The finished export's line without the timing: "2432×3450 · 4,5 MB" (null: another line). */
 export function exportedSays(t) {
-  const m = t.match(/^Esportata: (\d+×\d+), ([\d.]+) MB/);
+  const m = t.match(/^Esportat[ao]: (\d+×\d+), ([\d.]+) MB/);
   return m && `${m[1]} · ${m[2].replace('.', ',')} MB`;
 }
 
@@ -32,12 +32,12 @@ function says(t, say) {
   if (say) return { text: say, stay: true };   // an error, said by its kind
   if (!t || /^\d+×\d+ · /.test(t) || /^Pronto/.test(t) || /^Lente 1:1: \d/.test(t)) return null;
   if (/^Caricamento motore/.test(t)) return { text: 'Preparo la camera oscura…', busy: true };
-  if (/^Decodifica/.test(t)) return { text: 'Apro e sviluppo la foto…', busy: true };
+  if (/^Decodifica/.test(t)) return { text: /video/.test(t) ? 'Apro il video…' : 'Apro e sviluppo la foto…', busy: true };
   if (/^Lente 1:1/.test(t)) return { text: 'Lente 1:1: carico i dettagli…', busy: true };
   const ex = exportSays(t);
   if (ex) return { text: ex.text, busy: true };
   const done = exportedSays(t);
-  if (done) return { text: `Esportata: ${done}`, ms: NOTE_MS };
+  if (done) return { text: `${t.split(':')[0]}: ${done}`, ms: NOTE_MS };
   return { text: t, stay: true };   // errors, an update waiting: until the next line
 }
 

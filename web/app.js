@@ -4,7 +4,7 @@ import { drawHistogram as paintHistogram } from './lib/histogram.js';
 import { initViewport, PAD_X, PAD_Y } from './lib/viewport.js';
 import { initLoupe } from './lib/loupe.js';
 import { initPicture } from './lib/picture.js';
-import { MOTION, enter, leave } from './lib/motion.js';
+import { MOTION, enter, leave, settle } from './lib/motion.js';
 import { initPanel, PANEL_DEFAULT_VH } from './lib/panel.js';
 import { initCropUI } from './lib/cropui.js';
 import { initGridUI } from './lib/grids.js';
@@ -34,7 +34,7 @@ import { attachTips } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initPeek } from './lib/peek.js';
 import { awake, developRoll } from './lib/roll.js';
-import { CINE_BASE, GAUGES, WEAR_FULL, drawMarks, isMovie, leakAt, wearOf } from './lib/cine.js';
+import { CINE_BASE, GAUGES, WEAR_FULL, drawMarks, isMovie, leakAt, momentStep, wearOf } from './lib/cine.js';
 import { initLibrary } from './lib/library.js';
 import { dropLeftMade } from './lib/catalog.js';
 import { initResume } from './lib/resume.js';
@@ -964,7 +964,7 @@ async function loadPhoto(file, fresh = true) {
     if (my !== loadSeq) return;   // a newer pick waited too and loads instead
     if (!engineReady) { status(bootError, 'reload', BOOT_SAY); loadingPhoto = false; return; }   // boot failed: show its error again
   }
-  status('Decodifica…');
+  status(isMovie(file) ? 'Decodifica video…' : 'Decodifica…');
   const phone = await kindOf(file, +$('gauge').value);
   await smallDecode?.catch(() => {});   // a thumbnail being read (smallOf)
   if (my !== loadSeq) return;
@@ -1027,7 +1027,7 @@ async function loadPhoto(file, fresh = true) {
   } catch (e) {
     if (my !== loadSeq) { log(`load superseded: ${file.name} (${e?.message || e})`); return; }   // the newer pick owns the status
     log('load error: ' + (e?.stack || e));
-    status('Errore: ' + (e?.message || e), '', fileError(e));
+    status('Errore: ' + (e?.message || e), '', fileError(e, isMovie(file)));
     if (photo === prev && prev) { photoUsable(); loupe.sync(loupeKey(ui())); scheduleLoupe(); }   // failed decode: the previous photo is still shown, keep it usable
   } finally {
     if (my === loadSeq) { loadingPhoto = false; loadMark = null; if (!rendering && !exporting) setBusy(null); }
@@ -1036,9 +1036,9 @@ async function loadPhoto(file, fresh = true) {
 
 /** A failed open in plain words, by the error's kind, never its text (each browser has its own); '' for the decoders' own Italian messages
  * (raw.js, dng.js, orf.js, nef.js: which camera, which format), said as they are. */
-function fileError(e) {
-  if (e instanceof DOMException) return 'Questo file non si apre: serve una foto JPEG, HEIC, DNG, ORF o NEF';
-  return e?.name === 'Error' && / (non|incompleto|mancante|richiedono)\b/.test(e.message) ? '' : 'Questo file raw è rovinato o di un tipo che non conosco';
+function fileError(e, movie) {
+  if (e instanceof DOMException) return movie ? 'Questo video non si apre: serve un MP4 o un MOV' : 'Questo file non si apre: serve una foto JPEG, HEIC, DNG, ORF o NEF';
+  return e?.name === 'Error' && / (non|incompleto|mancante|richiedono)\b/.test(e.message) ? '' : movie ? 'Questo video è rovinato o di un tipo che non conosco' : 'Questo file raw è rovinato o di un tipo che non conosco';
 }
 
 /** The current photo's buttons enabled and shown (a load that finished, or a failed one that kept the previous photo, even one
@@ -1075,7 +1075,7 @@ async function adoptPhoto(p) {
 /** The canvas at the output frame's size (the preview cropped as rendered now), fitted to the screen. */
 function sizeView() {
   const { w, h } = outFrame(photo.preview.w, photo.preview.h);
-  view.width = w; view.height = h;
+  view.width = w; view.height = h; reel.clear();
   for (const l of [view, reelLayer, peekLayer]) { l.style.width = w + 'px'; l.style.height = h + 'px'; }
   loupe.size();
   drawOverlays();
@@ -1385,6 +1385,7 @@ function movieRows() {
   document.body.classList.toggle('movie', on);
   for (const id of Object.keys(CINE_BASE)) row(id).hidden = !on;
   for (const id of ['htHi', 'htLo', 'dust']) row(id).hidden = on;
+  if (on) $('moment').dataset.step = momentStep(photo.seconds);
 }
 /** Another Formato: its lens and its frame in place of the last one's, where they had not been moved. */
 function gaugeMoved() {
@@ -1443,12 +1444,15 @@ async function developFrame(s, pv, run, n, px, leak) {
 // round. Any render stops it (the still frame answers a finger at once) and it starts again REEL_REST_MS after the last; one frame alone while the crop is edited.
 const REEL_N = 12, REEL_PX = 640, REEL_REST_MS = 450;   // choices: half a second of film, the bands' preview size (PEEK_PX), between two steps of a slider
 const reel = (() => {
-  let timer = 0, turn = 0, src = null, shots = [], my = 0, reading = null;   // src: the clip's own small frames, { p, key, frames }
+  let timer = 0, turn = 0, src = null, shots = [], my = 0, reading = null, up = false;   // up: on screen, or coming; src: the clip's own small frames, { p, key, frames }
   const c = reelLayer.getContext('2d', { colorSpace: OUT_SPACE });
   const may = () => gpu && onMovie() && photo.after && !cropUI.editing() && !showingBefore && document.visibilityState === 'visible';
   const seen = () => !document.body.matches('.u2roll, .lblib');   // not behind the roll's sheet or the Libreria
-  const hide = () => { clearInterval(turn); turn = 0; reelLayer.style.display = 'none'; shots = []; reelLayer.width = reelLayer.height = 0; };   // its memory too (iOS)
-  const put = (img) => { if (reelLayer.width !== img.width || reelLayer.height !== img.height) { reelLayer.width = img.width; reelLayer.height = img.height; } c.putImageData(img, 0, 0); reelLayer.style.display = 'block'; };
+  // it comes and goes over the still frame as a fade; at once where what is under it changes size (sizeView)
+  const clear = () => { up = false; settle(reelLayer); reelLayer.style.display = 'none'; reelLayer.width = reelLayer.height = 0; };   // its memory too (iOS)
+  const hide = () => { clearInterval(turn); turn = 0; shots = []; if (!up) return; up = false; leave(reelLayer).then((gone) => { if (gone) clear(); }); };
+  const rise = () => { if (up) return; up = true; reelLayer.style.display = 'block'; enter(reelLayer); };
+  const put = (img) => { if (reelLayer.width !== img.width || reelLayer.height !== img.height) { reelLayer.width = img.width; reelLayer.height = img.height; } c.putImageData(img, 0, 0); rise(); };
   async function start() {
     timer = 0;
     if (!may()) return;
@@ -1486,7 +1490,7 @@ const reel = (() => {
   function soon() { clearTimeout(timer); if (src?.p !== photo) src = null; if (onMovie()) timer = setTimeout(start, REEL_REST_MS); }
   function stop() { my++; clearTimeout(timer); reading?.abort(new Error('altra anteprima')); hide(); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(); else stop(); });
-  return { soon, stop, /** An export begins: its frames' memory back. */ drop() { stop(); src = null; }, /** One of the export's frames. */ show(img) { if (may()) put(img); } };
+  return { soon, clear, stop, /** An export begins: its frames' memory back. */ drop() { stop(); src = null; }, /** One of the export's frames. */ show(img) { if (!may()) return; clearInterval(turn); put(img); } };
 })();
 $('gauge').addEventListener('input', gaugeMoved, true);
 $('wear').addEventListener('input', () => { reel.stop(); reel.soon(); });
@@ -1532,7 +1536,7 @@ async function exportMovie(deliver) {
     const made = await out.close(); out = null;
     const secs = (performance.now() - t0) / 1000;
     log(`export video ${run.w}x${run.h} ${list.length} frames at ${fps} fps, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s (${Math.round(1000 * secs / list.length)} ms a frame)`);
-    status(`Esportata: ${run.w}×${run.h}, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
+    status(`Esportato: ${run.w}×${run.h}, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
     deliver(new Blob([made], { type: 'video/mp4' }), `${photoName()}_${filmOf(s.film).tag}.mp4`, key);
   } catch (e) {
     await out?.cancel();
@@ -1879,7 +1883,7 @@ function pastOf(past, now) {
   return past.slice(past.findLastIndex(lost) + 1).map((st) => found(ownBase(st)));
 }
 /** What the photo on screen has now, to be opened again with (openItem). */
-const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto() });
+const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto(), seconds: photo.seconds });
 
 // Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept up to SMALL_BYTES (a JPEG ~0.8 MB, a raw ~7:
 // its frame, its view and its thumbs; twelve were 170 at 14 each) so that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
@@ -1896,7 +1900,7 @@ async function smallOf(file, at) {   // `at`: a video's Punto
         return { data: view, w: raw.w, h: raw.h, p3: true, raw };
       }
       const bitmap = await decodeFull(file, at);
-      try { return { ...decodeRGBA(bitmap, SMALL_PX), at }; } finally { bitmap.close(); }
+      try { return { ...decodeRGBA(bitmap, SMALL_PX), at, seconds: bitmap.seconds }; } finally { bitmap.close(); }
     })();
     try { pv = await smallDecode; } finally { smallDecode = null; }
   }
@@ -1909,6 +1913,7 @@ const idle = () => engineReady && !(rendering || exporting || loadingPhoto || en
 /** The roll's photo `it` developed small with its settings (ImageData), its Auto measured on the way; null when something else wants the engine. */
 async function developThumb(it) {
   const { file } = it, stock = filmOf(it.state.film).id, small = await smallOf(file, isMovie(file) ? +(it.state.v.moment ?? CINE_BASE.moment) : undefined), phone = await kindOf(file, +(it.state.v.gauge ?? CINE_BASE.gauge));
+  it.seconds ??= small.seconds;   // a video's: its cell says it
   if (!await fetchProfile(stock) || !idle()) return null;
   rendering = true;   // held as by a render: what the user asks for meanwhile follows (dirty)
   try {
@@ -2085,7 +2090,7 @@ if (UI2) {
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on), cropMoved: () => !!photo && cropMoved(cropUI.state(), photo.phone, photo.preview.w, photo.preview.h), fit: (how) => fitToScreen(how), peek, library: () => lib,
     format: (id, v) => FORMAT[id](v, shownOf()),
-    landed, exportFull, exportRoll, movie: () => onMovie(), stopMovie: () => movieStop?.abort(new Error('fermato')), exportKey, photoName, addFiles,
+    landed, exportFull, exportRoll, movie: () => onMovie(), clip: () => ({ seconds: photo.seconds, fps: photo.phone.fps }), stopMovie: () => movieStop?.abort(new Error('fermato')), exportKey, photoName, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   /** Between a cell and the editor (the Libreria's, the roll's). */
@@ -2194,5 +2199,5 @@ const booted = bootEngine().then(async (ok) => {
   const ai = gpu ? (await navigator.gpu.requestAdapter().catch(() => null))?.info : null;
   log(`engine ready, gpu=${gpu}${gpu ? ` · ${[ai?.vendor, ai?.architecture, ai?.device, ai?.description].filter(Boolean).join(' ') || '?'} · ${sf.gpu_info()}` : ''}`);
   gpuEvents.on = (m) => log(`webgpu ${m}`);   // logged when it happens, not only at the next render error
-  status(gpu ? 'Pronto. Scegli una foto.' : 'WebGPU non disponibile: userò la CPU (lento).');
+  status(gpu ? 'Pronto. Scegli una foto o un video.' : 'WebGPU non disponibile: userò la CPU (lento).');
 }).catch((e) => { log('boot error: ' + (e?.stack || e)); bootError = 'Errore avvio: ' + (e?.message || e) + ' — tocca qui per ricaricare'; status(bootError, 'reload', BOOT_SAY); });

@@ -5,7 +5,7 @@
 import { MOTION, enter } from './motion.js';
 
 const TIPS = {
-  // Cinepresa (un video)
+  // Cinepresa (a video's own)
   gauge: 'La pellicola della cinepresa. Più è piccola, più si vedono grana, bordi scuri e imperfezioni: Super 8 per i primi piani, 16 mm anche per i panorami. Cambia anche la forma del fotogramma e la velocità: 18 al secondo il Super 8, 24 gli altri.',
   wear: 'Quello che la pellicola ha passato: il quadro che balla un poco, la luce che trema, polvere, peli e graffi. A 0 è appena sviluppata.',
   moment: 'Quale momento del video vedi qui e su cui si misura l’esposizione. Il video si sviluppa sempre tutto.',
@@ -55,6 +55,17 @@ const TIPS = {
   cropReset: 'Torna alla foto intera.',
 };
 
+// what is not the same with a video open (body.movie)
+const MOVIE_TIPS = {
+  temp: 'Il colore della luce della scena: a destra più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto). 5500 K è la luce di giorno.',
+  ev: 'Quanta luce prende la pellicola. Auto la misura sul momento che vedi, e vale per tutto il video. Nelle scene scure dare più luce rende i colori più puliti senza schiarire il video.',
+  texture: 'Fa risaltare i dettagli piccoli (pelle, foglie, muri), o li ammorbidisce verso sinistra. Il rumore del video resta com’è.',
+  leak: 'La luce entrata nella cinepresa: arriva all’inizio e alla fine del video, e ogni tanto nel mezzo. Il tasto cambia forma: Banda, Vampata, Bordo, Fori, Angolo.',
+  tilt: 'Raddrizza il video fino a 45°, ritagliando i bordi.',
+  cropLabel: 'Trascina gli angoli del riquadro per ritagliare, o il riquadro per spostarlo; scegli un formato qui sotto. Il taglio vale per tutto il video. Doppio tocco: senza ritaglio.',
+  cropReset: 'Toglie il ritaglio.',
+};
+
 const HOVER_MS = 400;        // mouse: rest on a label this long (a pass over it shows nothing)
 const PRESS_MS = 450;        // touch: hold this long (shorter than iOS's own long-press menu, which the CSS turns off anyway)
 const MOVE_PX = 10;          // a touch that moves more is a scroll, not a press
@@ -63,7 +74,7 @@ const GAP_PX = 8;            // between the label and the bubble
 const CLICK_AFTER_MS = 500;  // the click a press's release may still fire arrives within this (none at all on some browsers)
 
 /** The text that explains control `id` (undefined: none). */
-export const tipText = (id) => TIPS[id];
+export const tipText = (id) => (document.body.classList.contains('movie') && MOVIE_TIPS[id]) || TIPS[id];
 
 let bubble = null, timer = 0, hideTimer = 0;
 function hide() { clearTimeout(timer); clearTimeout(hideTimer); if (bubble) bubble.hidden = true; }
@@ -92,9 +103,9 @@ export function showTip(el, text) {
   show(el, text); hideTimer = setTimeout(hide, SHOW_MS + READ_MS * text.length);
 }
 
-/** `text` as the tooltip of `el`: a mouse at rest on it, a long press. */
-export function bindTip(el, text) {
-  el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); timer = setTimeout(() => show(el, text), HOVER_MS); } });
+/** What explains control `id` as the tooltip of `el`: a mouse at rest on it, a long press. */
+export function bindTip(el, id) {
+  el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); timer = setTimeout(() => show(el, tipText(id)), HOVER_MS); } });
   el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
   let suppress = 0;   // until then, a click on the label is the release of a tooltip press: not a tap on the control
   el.addEventListener('click', (c) => { if (performance.now() < suppress) { c.preventDefault(); c.stopImmediatePropagation(); } }, { capture: true });
@@ -103,7 +114,7 @@ export function bindTip(el, text) {
     const x0 = e.clientX, y0 = e.clientY;
     let shown = false;
     clearTimeout(timer);
-    timer = setTimeout(() => { shown = true; showTip(el, text); }, PRESS_MS);
+    timer = setTimeout(() => { shown = true; showTip(el, tipText(id)); }, PRESS_MS);
     const move = (m) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > MOVE_PX) clearTimeout(timer); };
     const end = (u) => {
       if (!shown) clearTimeout(timer);
@@ -117,7 +128,7 @@ export function bindTip(el, text) {
 /** Attach the tooltips to every control label / chip in `root` that has a text in TIPS. */
 export function attachTips(root = document) {
   for (const el of root.querySelectorAll('label[for], label[id], button[id]')) {
-    const text = TIPS[el.htmlFor || (el.id === 'tiltLabel' ? 'tilt' : el.id)];
-    if (text) bindTip(el, text);
+    const id = el.htmlFor || (el.id === 'tiltLabel' ? 'tilt' : el.id);
+    if (id in TIPS) bindTip(el, id);
   }
 }
