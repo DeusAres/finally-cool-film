@@ -5,7 +5,7 @@ import { MOTION, enter, leave } from './motion.js';
 
 const STILL_MS = 300;    // the bands have stopped on one (a choice: longer than between two flicks, user 2026-12-25): what is missing may be developed
 const DWELL_MS = 50;     // a band passed faster than this is not shown: the eye could not see it, and the phone has less to do (a choice)
-const KEEP = 20;         // previews kept: every film with one scanner and the scanners of one, ~1 MB each (lib/films.js has 17)
+const KEEP = 22;         // previews kept: every film with one scanner and the scanners of one, ~1 MB each (lib/films.js has 19)
 const LATER_MS = 120;    // and it is looked at again this often while the engine is taken (a choice)
 const GIVE_UP_MS = 4000; // chosen and closed: a render that does not come leaves the photo as it is
 

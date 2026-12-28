@@ -7,7 +7,7 @@ import { enter, reduced } from './motion.js';
 import { DESK } from './util.js';
 
 const GRAIN_NAMES = ['finissima', 'fine', 'media', 'marcata', 'grossa'];   // by films.js filmCard's step
-const PAGES = [['films', 'Pellicola'], ['scan', 'Scanner'], ['presets', 'Preset']], DESK_TABS = [['films', 'Pellicole'], ['presets', 'Preset']];   // the desktop's card has the scanner under its seventeen (D3)
+const PAGES = [['films', 'Pellicola'], ['scan', 'Scanner'], ['presets', 'Preset']], DESK_TABS = [['films', 'Pellicole'], ['presets', 'Preset']];   // the desktop's card has the scanner under the films (D3)
 const MAKERS = ['Kodak', 'Fujifilm', 'Ilford', 'Altre'];   // the last: whoever has one stock here (Harman, LomoChrome)
 const makerOf = (id) => { const m = filmOf(id).name.split(' ')[0]; return MAKERS.includes(m) ? m : MAKERS.at(-1); };
 /** Every stock, by maker (each one's black and white after its colours, as films.js lists them). */
@@ -281,10 +281,10 @@ body.u2desk .u2pkscan .u2tool { height: auto; padding: 0; display: grid; grid-te
 .u2pkgo { display: none; } body.u2picking.u2many:not(.u2desk) .u2pkgo { display: grid; place-items: center; position: absolute; top: 50%; margin-top: -22px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r); background: var(--chip); color: #F0F2F1; } .u2pkgo svg { width: 22px; height: 22px; } .u2pkgo:disabled { visibility: hidden; } .u2pkgo.prev { left: 6px; } .u2pkgo.next { right: 6px; }
 #peek, #reel { position: absolute; pointer-events: none; } #reel { display: none; } #peek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* desktop: a card over the sheet, the photo in sight (D3). The bands: the window's height less what the card has around them (273 px: its top 113, 24 under it, tabs, scanner,
-   gaps), shared by sixteen and the chosen one, up to the drawing's 36 and 48 */
+   gaps), shared by eighteen and the chosen one, up to the drawing's 36 and 48 */
 body.u2desk #u2pk { position: fixed; z-index: 45; top: 113px; left: 20px; width: clamp(280px, calc(32.6vw - 20px), 450px); max-height: calc(100dvh - 137px); box-sizing: border-box; padding: 10px; gap: 8px; background: var(--card2); border-radius: var(--r); box-shadow: 0 0 0 2px var(--fg); }
 body.u2desk #u2pk .u2pkbar { display: flex; } body.u2desk #u2pkdone { display: none; } body.u2desk .u2pkbar .u2seg button { font-size: 15px; }
-body.u2desk #u2pk .u2bandsin { --e: 12px; --big: 28; --small: 19; } body.u2desk #u2pk .u2band { flex-basis: calc(min(36px, (100dvh - 273px) / 17.4) + var(--e)); } body.u2desk #u2pk .u2band :is(small, svg) { display: none; } body.u2desk #u2pk .u2band span { translate: 0 var(--up); } .u2band:hover { filter: brightness(1.05); }
+body.u2desk #u2pk .u2bandsin { --e: 12px; --big: 28; --small: 19; } body.u2desk #u2pk .u2band { flex-basis: calc(min(36px, (100dvh - 273px) / 19.4) + var(--e)); } body.u2desk #u2pk .u2band :is(small, svg) { display: none; } body.u2desk #u2pk .u2band span { translate: 0 var(--up); } .u2band:hover { filter: brightness(1.05); }
 /* presets: bands too, by the film each one puts on (drawing E2c) */
 .u2pkpre { display: flex; flex-direction: column; min-height: 0; } .u2pre { padding: 0; gap: 0; } .u2pnew { padding: 10px 12px; }
 .u2pname { border: 0; border-radius: var(--r); background: var(--key); font-family: inherit; font-size: 16px; } .u2pname::placeholder { color: var(--muted); } .u2psave { background: none; color: var(--fg); border: 1.5px solid var(--fg); border-radius: var(--r); font: 600 15px var(--font); padding: 0 14px; white-space: nowrap; }

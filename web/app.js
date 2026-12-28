@@ -30,7 +30,7 @@ import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt
 import { matMargins } from './lib/mat.js';
 import { tiltRuler } from './lib/ruler.js';
 import { hyperAreas, hyperToneMap, hyperYMin, hyperArray, hyperMaxLift, hyperGainCPU } from './lib/hypertone.js';
-import { attachTips } from './lib/tips.js';
+import { attachTips, tipText } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initPeek } from './lib/peek.js';
 import { awake, developRoll } from './lib/roll.js';
@@ -41,7 +41,7 @@ import { initResume } from './lib/resume.js';
 import { initRoll } from './lib/rollview.js';
 import { gritOf } from './lib/grit.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
-import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmScatter, filmOf, profileOf, stockParams } from './lib/films.js';
+import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmScatter, filmOf, profileOf, scannerFor, stockParams } from './lib/films.js';
 import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, LENS_BLUR_UM, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 const EXPORT_TILE = 1024;         // export tile core size (px)
@@ -1203,9 +1203,10 @@ async function runAuto(fresh = false) {
 // tab, remembered: on, every photo opened gets its own, and so does a change of scanner or stock while its keys are still Auto's.
 const scanAutoOn = () => store.get('fcf_scanAuto') === '1';
 const setKeys = (keys) => { for (const id of AUTO_KEYS) $(id).value = keys?.[id] ?? 0; syncOutputs(); };
-/** The keys on the sliders are the ones Auto gave this photo with this scanner and stock (each pair's kept: an undo goes back to them). */
+/** The keys on the sliders are the ones Auto gave this photo with this scanner and stock (each pair's kept: an undo goes back to them); on Nessuno, which has
+ * none of its own, with any: a photo film after a movie one, a lab after Nessuno, has its own looked for. */
 const autoGave = () => photo?.scanKeys?.[`${film}:${scanner}`];
-const keysAreAuto = () => { const k = autoGave()?.keys; return !!k && AUTO_KEYS.every((id) => +$(id).value === k[id]); };
+const keysAreAuto = () => (neutralScan() ? Object.values(photo?.scanKeys ?? {}) : [autoGave()]).some((a) => a && AUTO_KEYS.every((id) => +$(id).value === a.keys[id]));
 /** The keys the shot `s0`'s photo asks for, from small trial renders; `ev100`: sceneEv100. The engine is the caller's to hold. */
 async function trialKeys(s0, ev100) {
   const pv = s0.photo.preview, o = outFrame(pv.w, pv.h, s0.crop);
@@ -1299,13 +1300,15 @@ function prepareScanner(ev = scanEv(), u = ui(), s = shot(u), turning = false) {
 // the same negative; 'noritsu': the same scanner model with a Noritsu's tone, colour
 // and AutoSetup (V4_NORITSU, fitted on real Noritsu scans). The choice is remembered.
 const SCANNERS = ['none', 'frontier', 'noritsu'];
-let scanner = SCANNERS.includes(store.get('fcf_scanner')) ? store.get('fcf_scanner') : 'none';
+let scanChoice = SCANNERS.includes(store.get('fcf_scanner')) ? store.get('fcf_scanner') : 'none';
+let scanner = 'none';   // the one the stock is read with: the choice, but a movie stock's (films.js scannerFor); set by showScanner alone
 function neutralScan(s = scanner) { return s === 'none'; }
 const autoKey = (ev, s = { film, scanner }) => `${s.film}:${s.scanner}:${ev}`;   // the scanner's setup: the stock, the scanner, the exposure
-/** Show scanner `s` as chosen (its buttons and its own rows); no engine change. */
+/** Scanner `s` is the choice: the one the stock is read with is shown (its buttons and its own rows); no engine change. */
 function showScanner(s) {
-  scanner = s; store.set('fcf_scanner', s);
-  for (const b of document.querySelectorAll('[data-scanner]')) b.setAttribute('aria-checked', String(b.dataset.scanner === s));
+  scanChoice = s; store.set('fcf_scanner', s);
+  scanner = scannerFor(film, s);
+  for (const b of document.querySelectorAll('[data-scanner]')) b.setAttribute('aria-checked', String(b.dataset.scanner === scanner));
   $('frontierRows').hidden = scanner !== 'frontier';   // Hyper Tone / Hyper Sharpness are the Frontier's
   $('labRows').hidden = neutralScan();   // the operator's keys of a lab scanner (Frontier, Noritsu)
   $('neutralRows').hidden = !neutralScan();   // Luminosità: the neutral inversion's mid grey
@@ -1326,15 +1329,20 @@ async function switchEngine(change) {
 }
 const setScanner = (s) => switchEngine(() => showScanner(s));
 for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener('click', () => {
-  edit(async () => { if (b.dataset.scanner !== scanner) await withScanAuto(() => setScanner(b.dataset.scanner)); });   // compared once it lands: another photo may be on its way
+  edit(async () => {   // compared once it lands: another photo or stock may be on its way
+    const s = b.dataset.scanner;
+    if (s === scanner) return;
+    if (scannerFor(film, s) !== s) { if (ui2) ui2.note(tipText('scanCine')); else status(tipText('scanCine')); return; }
+    await withScanAuto(() => setScanner(s));
+  });
 });
-showScanner(scanner);
 
 // ---------- film stock (Base > Pellicola; lib/films.js) ----------
 // The choice is remembered, like the scanner's, and is part of the edit state (undo, Libreria, a preset's look).
 let film = filmOf(store.get('fcf_film')).id;
 let filmSeq = 0;   // the last stock asked for: a slower profile fetch for an earlier tap does not win
-function showFilm(id) { film = id; store.set('fcf_film', id); $('stock').value = id; }
+function showFilm(id) { film = id; store.set('fcf_film', id); $('stock').value = id; showScanner(scanChoice); }
+showScanner(scanChoice);
 // A profile's fetch may hang (weak signal): alone it is waited for, but what else is asked meanwhile (an undo, an export, a turn, another photo)
 // waits PROFILE_GRACE more, ms (a choice: a fetch that works takes less), then the stock on screen stays.
 const PROFILE_GRACE = 1000;
@@ -1921,7 +1929,7 @@ async function developThumb(it) {
     const preview = t ? { data: t.data, w: t.w, h: t.h, p3: small.p3, ...(small.raw ? { raw: withRotation(small.raw, q) } : {}) } : small;
     const state = withBase(it.state, phone, preview.w, preview.h);
     const p = { file, preview, auto: NO_AUTO, autoCache: {}, inv: null, meterEv: it.meterEv, grainSeed: fileSeed(file), rot: q, phone };
-    const s = { u: uiOf((id) => (id === 'tilt' ? state.tilt : state.v[id])), crop: state.crop, film: stock, scanner: state.scanner, photo: p, auto: NO_AUTO, inv: null };
+    const s = { u: uiOf((id) => (id === 'tilt' ? state.tilt : state.v[id])), crop: state.crop, film: stock, scanner: scannerFor(stock, state.scanner), photo: p, auto: NO_AUTO, inv: null };
     if (it.autoEv === undefined) { const a = autoSetup(null, s); it.autoEv = a.ev; it.meterEv = p.meterEv = a.meterEv; }
     if (state.v.ev === null) s.u.ev = +clampEv(it.autoEv + (it.off || 0));
     const measure = () => { prepareScanner(s.u.ev, s.u, s); s.auto = p.auto; s.inv = p.inv; };
@@ -2024,11 +2032,11 @@ $('export').addEventListener('click', () => exportFull());
 const UI2_IDS = () => [...new Set([...Object.keys(FORMAT), ...MAT_IDS])];
 $('resetAll').insertAdjacentHTML('afterend', `<button class="btn ghost wide" id="ui2toggle">${UI2 ? 'Interfaccia classica' : 'Nuova interfaccia'}</button>`);
 $('ui2toggle').addEventListener('click', () => { store.set('fcf_ui2', UI2 ? '0' : null); location.reload(); });
-/** UI 2's edit state (undo / redo, Libreria's per-photo settings): every slider, Raddrizza, the crop, the stock, the scanner,
- * the turn. The stock only when it is not Gold 200: a state without one is Gold's (every state saved before 5.0), so those
+/** UI 2's edit state (undo / redo, Libreria's per-photo settings): every slider, Raddrizza, the crop, the stock, the scanner
+ * chosen (a movie stock is not read with it: scannerFor), the turn. The stock only when it is not Gold 200: a state without one is Gold's (every state saved before 5.0), so those
  * stay equal to a Gold photo's (Libreria's "edited" mark compares them). */
 const UI2_SNAPSHOT = () => ({ v: Object.fromEntries(UI2_IDS().map((id) => [id, $(id).value])), tilt: $('tilt').value, ...cropUI.state(),
-  ...(film !== FILM_DEFAULT ? { film } : {}), scanner, rot: photo?.rot ?? 0,
+  ...(film !== FILM_DEFAULT ? { film } : {}), scanner: scanChoice, rot: photo?.rot ?? 0,
   ...(dustAmount() && photo && photo.dustSeed !== dustSeedOf(photo.file) ? { dust: photo.dustSeed } : {}) });   // Mescola's marks, where there are any
 let restoring = null, restoreNext = null;   // the restore under way (a promise), the state asked for since
 /** One restore at a time, the last one asked for wins: two at once (fast undos while a render ran) each worked out their turn from a
@@ -2065,8 +2073,8 @@ async function restoreState(st) {
   const fOk = f === film || await fetchProfile(f);   // without it the stock stays
   if (photo !== p) return;
   // a newer restore or tap while the profile came: its stock is the one that stays (this state's scanner still applies)
-  if (my !== filmSeq) { if (st.scanner !== scanner) await setScanner(st.scanner); return; }
-  if ((fOk && f !== film) || st.scanner !== scanner) await switchEngine(() => { if (fOk) showFilm(f); showScanner(st.scanner); });
+  if (my !== filmSeq) { if (st.scanner !== scanChoice) await setScanner(st.scanner); return; }
+  if ((fOk && f !== film) || st.scanner !== scanChoice) await switchEngine(() => { if (fOk) showFilm(f); showScanner(st.scanner); });
   else { $('stock').value = film; if (photo) render(); }   // the select back from a tap that did not land
   if (!fOk) { ui2?.redraw(); while (rendering && photo === p) await sleep(20); status('Pellicola non disponibile (sei offline?)'); }   // after the render: its own line would hide it
 }
@@ -2089,6 +2097,7 @@ if (UI2) {
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on), cropMoved: () => !!photo && cropMoved(cropUI.state(), photo.phone, photo.preview.w, photo.preview.h), fit: (how) => fitToScreen(how), peek, library: () => lib,
+    scannerWith: (id) => scannerFor(id, scanChoice),
     format: (id, v) => FORMAT[id](v, shownOf()),
     landed, exportFull, exportRoll, movie: () => onMovie(), clip: () => ({ seconds: photo.seconds, fps: photo.phone.fps }), stopMovie: () => movieStop?.abort(new Error('fermato')), exportKey, photoName, addFiles,
     scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },

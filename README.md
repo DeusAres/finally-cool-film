@@ -22,7 +22,7 @@ Una foto entra come luce della scena, viene registrata da una pellicola, poi sca
 |---|---|---|
 | **Ingresso** | JPEG / HEIC → luce della scena con un'inversa fissa; DNG, ORF Olympus, NEF Nikon → luce lineare Rec.2020 con la luce dello scatto | `web/lib/color.js`, `orf.js`, `nef.js` |
 | **Obiettivo** | aberrazione, vignettatura, falloff, temperatura della luce, vividezza, texture, chiarezza | `web/lib/lens.js`, `lens-gpu.js` |
-| **Pellicola** | 17 negative: sensibilità spettrale, curve, coloranti, maschera, diffusione e aloni, carattere | `web/lib/films.js`, `web/data/profiles/`, motore |
+| **Pellicola** | 19 negative (due da cinepresa): sensibilità spettrale, curve, coloranti, maschera, diffusione e aloni, carattere | `web/lib/films.js`, `web/data/profiles/`, motore |
 | **Grana** | cristalli e nuvolette di ogni pellicola, nel negativo | `eval/grain/README.md`, motore `grain_hash` |
 | **Scanner** | Frontier SP-3000, Noritsu HS-1800 (ottica, AutoSetup, gradazione, colore, tasti del laboratorio) o Nessuno (inversione neutra) | `web/lib/look.js`, `invert.js`, motore `frontier.rs` |
 | **Uscita** | sRGB, polvere e graffi, bordo e cornici, IG, JPEG (jpegli) con EXIF | `web/lib/output.js`, `dust.js`, `encoder.js` |

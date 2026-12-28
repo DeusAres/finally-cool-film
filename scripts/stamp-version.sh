@@ -27,7 +27,7 @@ sed -i "s#'__BUILD_ID__'#'$v'#" "$dir/sw.js"
 precache=$(cd "$dir" && {
   printf '%s\n' ./ index.html "pkg/spektrafilm_wasm_bg.wasm?v=$v" "vendor/jpegli_wasm2.js?v=$v"
   find . -name '*.js' -not -path './vendor/*' -not -name sw.js -not -name bench.js -not -path ./lib/movie.js | sed "s#^\./##; s#\$#?v=$v#"
-  find data -type f -not -name '*vision3*'   # the video trial's stocks
+  find data -type f
 } | python3 -c 'import json, sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
 sed -i "s#/\*__PRECACHE__\*/\[\]#$precache#" "$dir/sw.js"
 # Fail loudly if a pattern stopped matching (e.g. after a refactor).

@@ -4,7 +4,7 @@
 // else is (app.js developThumb).
 // Whose is a change: the film, the scanner or a preset chosen from the sheet are every photo's, but a photo whose own value was already another
 // one keeps it (spread); everything done on the opened photo is that photo's, until "Usa per tutte".
-import { filmOf, FILM_DEFAULT } from './films.js';
+import { filmOf, scannerFor, FILM_DEFAULT } from './films.js';
 import { AUTO_KEYS } from './scanauto.js';
 import { LENS_IDS } from './phonelens.js';
 import { FORMAT } from './sliders.js';
@@ -78,7 +78,7 @@ export function initRoll(api) {
     ui.place(cur, n, seen(), movies(), !!it && isMovie(it.file));
     if (!it) return;
     const mixed = (of) => new Set(items.map((x) => shown(x).state).filter(Boolean).map(of)).size > 1, whose = `${wordOf(it)} ${cur + 1}`;
-    ui.lookBar(q('.u2rec'), { film: mixed(filmIn) && whose, scan: mixed((st) => st.scanner) && whose });
+    ui.lookBar(q('.u2rec'), { film: mixed(filmIn) && whose, scan: mixed((st) => scannerFor(filmIn(st), st.scanner)) && whose });
     q('.u2pt b').textContent = `${isMovie(it.file) ? 'Video' : 'Foto'} ${cur + 1}`;
     for (const [id] of KEYS) {
       const k = q(`[data-id=${id}]`), v = id === 'ev' ? evOf(it) : shown(it).state?.v[id];

@@ -13,6 +13,7 @@ const TIPS = {
   scanNone: 'La pellicola così com’è: colori e luci come li ha registrati il negativo.',
   scanFrontier: 'Come una scansione fatta da un laboratorio con un Frontier: più contrasto, colori un po’ più sobri.',
   scanNoritsu: 'Come una scansione Noritsu: bianchi più aperti, ombre più calde, colori più pieni.',
+  scanCine: 'Pellicola da cinema: Frontier e Noritsu leggono solo quelle per foto.',   // in place of the three above, and why a tap on them does nothing (films.js scannerFor)
   nbBright: 'Schiarisce o scurisce i toni di mezzo. I bianchi e i neri restano dove sono.',
   labD: 'Come chiedere al laboratorio una stampa più chiara (+) o più scura (−).',
   labGrad: 'Il contrasto della stampa: Soft più morbido, Hard più deciso.',

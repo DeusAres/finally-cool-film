@@ -3,8 +3,8 @@
 // github.com/andreavolpato/spektrafilm src/spektrafilm/data/profiles @ 3bb2c2d, 2026-06-07; profile format 0.3.2 like Gold 200's,
 // whose file is byte for byte the same there; CC BY-SA 4.0).
 // Left out: the slides (Ektachrome, Kodachrome, Velvia, Provia: a positive is not inverted, the scanners here read negatives),
-// the cine stocks (Vision3, Vericolor: not what a Frontier / Noritsu lab scans; the video trial has two, CINE_FILMS) and Portra 800's push profiles (a development
-// choice, not a stock).
+// Vericolor, the tungsten Vision3 (200T, 500T: the engine has no tungsten illuminant and would read them as daylight films) and Portra 800's push
+// profiles (a development choice, not a stock).
 // Not from there (6.5, eval/newfilms/README.md): the black-and-white stocks and Phoenix 200, built from their makers' data sheets, and
 // Sun-kissed, which has none and borrows Gold's profile (`profile`).
 // What follows each stock from its profile alone (the engine reads it): spectral sensitivities, density curves, dyes, mask,
@@ -27,6 +27,8 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // layer (R, G, B) takes of the wide one. Fitted on the data sheets' MTF, eval/mtf/README.md; no sheet publishes one for Gold, Ultramax (from the
 // real charts' edges, against Portra 400's), the Ilfords, Phoenix and Sun-kissed (a like stock's: estimates).
 // interimage: the share of Gold's interimage effect the film has (none given: 1).
+// cine: a movie camera's stock (user, 2026-12-28: for videos, and for photos too): no photo lab's scanner ever read it (scannerFor below). The grain and the
+// scatter of the two are the like Portra's (160's for 50D, 400's for 250D), and they have no character: estimates, no real scans to fit.
 // iso: the box speed (ISO, as each stock is named), what a film camera's meter is set to: app.js cameraEv.
 // character: the stock's own rendering as real lab scans show it, relative to Gold 200 (engine FilmCharacter: contrast and
 // shadow contrast about mid grey, an interimage matrix on the colour, the grey tint by level), applied where the scanners'
@@ -45,6 +47,8 @@ export const FILMS = [
   { id: 'kodak_portra_400', name: 'Kodak Portra 400', short: 'Portra 400', tag: 'portra400', grain: { area: 0.0741, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 400 },
   { id: 'kodak_portra_800', name: 'Kodak Portra 800', short: 'Portra 800', tag: 'portra800', grain: { area: 0.164, cloud: 3.5 }, scatter: [[2.47, 7.44], [0.76, 0.46, 0.37]], iso: 800 },
   { id: 'kodak_ektar_100', name: 'Kodak Ektar 100', short: 'Ektar 100', tag: 'ektar100', grain: { area: 0.0341, cloud: 1.7 }, scatter: [[2.06, 6.91], [0.82, 0.67, 0.64]], iso: 100 },
+  { id: 'kodak_vision3_50d', name: 'Kodak Vision3 50D', short: 'Vision3 50D', tag: 'v50d', grain: { area: 0.0581, cloud: 2.5 }, scatter: [[2.37, 7.54], [0.75, 0.4, 0.55]], iso: 50, cine: true },
+  { id: 'kodak_vision3_250d', name: 'Kodak Vision3 250D', short: 'Vision3 250D', tag: 'v250d', grain: { area: 0.0741, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 250, cine: true },
   { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: { area: 0.0717, cloud: 3.6 }, scatter: [[2.34, 7.82], [0.76, 0.53, 0.5]], iso: 200 },
   { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: { area: 0.0818, cloud: 4 }, scatter: [[2.43, 8.03], [0.76, 0.53, 0.49]], iso: 400 },
   { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: { area: 0.105, cloud: 2.5 }, scatter: [[2.35, 8.83], [0.77, 0.56, 0.55]], iso: 400 },
@@ -57,14 +61,7 @@ export const FILMS = [
   { id: 'ilford_fp4', name: 'Ilford FP4 Plus', short: 'FP4 Plus', tag: 'fp4', grain: { area: 0.58, cloud: 1.7, bw: true }, scatter: [[0.2, 3.5], [0.72, 0.72, 0.72]], iso: 125 },
   { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: { area: 6.6, cloud: 2.6, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 3200 },
 ];
-/** Home and cinema movie stocks, for video alone (web/video.js; user 2026-12-28); never in the app's list. spektrafilm's profiles too, same source. Their grain and
- * scatter are the like Portra's (160 for 50D, 400 for 250D): estimates. No character: no real scans to fit. The tungsten ones (200T, 500T) are out: the engine
- * has no tungsten illuminant and would read them as daylight films. */
-export const CINE_FILMS = [
-  { id: 'kodak_vision3_50d', name: 'Kodak Vision3 50D', short: 'Vision3 50D', tag: 'v50d', grain: { area: 0.0581, cloud: 2.5 }, scatter: [[2.37, 7.54], [0.75, 0.4, 0.55]], iso: 50 },
-  { id: 'kodak_vision3_250d', name: 'Kodak Vision3 250D', short: 'Vision3 250D', tag: 'v250d', grain: { area: 0.0741, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 250 },
-];
-const BY_ID = new Map([...FILMS, ...CINE_FILMS].map((f) => [f.id, f]));
+const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
 // The fitted characters (engine FilmCharacter fields; density units): from eval/character fit_cp.py (Kodaks, X-Tra), fit_pairs.py (C200), see eval/V4.md;
 // Pro 400H from fit_abs.py on its own charts (0 EV), tested on -1 / +1 / +2 EV and on photos (eval/frontier_cp/README.md "The Fujis' own fit"; there too
 // why the same fit of C200 and X-Tra is not here). Its tint on Nessuno stays the photos' (eval/xtra/README.md). `toe` (the R / B layers falling at another
@@ -113,10 +110,11 @@ const FILM_CHARACTER = {
 };
 
 // How the interface shows each stock (filmCard, ui2.js Base > Pellicola).
-// label: its band's colour: ours, by family (the Portras' pinks, the Fujis' greens, greys for silver), never a maker's artwork,
+// label: its band's colour: ours, by family (the Portras' pinks, the Fujis' greens, the movie stocks' blues, greys for silver), never a maker's artwork,
 // and light enough for the label's dark ink (4.5:1 at least).
 // grain: how strong its grain is as rendered: L* std on the Frontier, mean of the tones L* 20-80 (eval/grain/ours.py). Measured, not the
 // crystals' area above: a contrasty film shows the same crystals more (Ultramax's area is half Gold's, its grain comes out stronger).
+// The movie stocks' is an estimate: no Frontier reads them, so the like Portra's, times what ours.py gives them over it on Nessuno (50D 0.97 of 160's, 250D 0.94 of 400's).
 // line: its rendering in a few words (one line beside its name on the band), from what this project measured
 // (FILM_CHARACTER, `scatter`, the data sheets) or the film's common reputation.
 // estimate: a rendering not backed by a full data sheet (eval/newfilms/README.md). The rest (group, ISO, the grain's step) is derived.
@@ -127,6 +125,8 @@ const FILM_CARD = {
   kodak_portra_400: { label: '#dd9c98', grain: 1.7, line: 'Morbida, pelle calda' },
   kodak_portra_800: { label: '#c47f8c', grain: 2.2, line: 'Per la poca luce' },
   kodak_ektar_100: { label: '#e8604c', grain: 1.2, line: 'Satura e nitida' },
+  kodak_vision3_50d: { label: '#93a9e6', grain: 1.3, line: 'Cinema, al sole' },
+  kodak_vision3_250d: { label: '#7990d8', grain: 1.6, line: 'Cinema, di giorno' },
   fujifilm_c200: { label: '#8cc06a', grain: 2.0, line: 'Delicata' },
   fujifilm_xtra_400: { label: '#4faa78', grain: 2.3, line: 'Dolce, ombre verdi' },
   fujifilm_pro_400h: { label: '#93cdbd', grain: 1.8, line: 'Pastello' },
@@ -139,7 +139,7 @@ const FILM_CARD = {
   ilford_fp4: { label: '#b9bfc4', grain: 3.1, line: 'Da pieno giorno' },
   ilford_delta_3200: { label: '#8f969c', grain: 6.9, line: 'Notte e concerti' },
 };
-// The grain's five steps, fine to coarse: the first up to GRAIN_STEP1 (L* std), each next one 1.5x as strong. Chosen so that the 17 stocks
+// The grain's five steps, fine to coarse: the first up to GRAIN_STEP1 (L* std), each next one 1.5x as strong. Chosen so that the photo stocks
 // spread over all five.
 const GRAIN_STEP1 = 1.3, GRAIN_RATIO = 1.5;
 export const GRAIN_STEPS = 5;
@@ -167,6 +167,9 @@ const blueEased = (matrix = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]) => matrix.map(([r
   const blue = b + (c === 2 ? 1 : 0);
   return [r, g + BLUE_EASE * blue, b - BLUE_EASE * blue];
 });
+/** The scanner stock `id` is read with when `chosen` is the one asked for: a movie stock's is always 'none'. The choice stays as it is (the edit states, the
+ * presets and the store hold it), so it is there again with the next photo film. */
+export const scannerFor = (id, chosen) => (filmOf(id).cine ? 'none' : chosen);
 /** What the interface shows of stock `id`: its FILM_CARD, the group (kind: 'color' / 'bw'), the ISO, the name without the ISO (under) and the grain's step (step: 1, fine, .. GRAIN_STEPS). */
 export const filmCard = (id) => {
   const { id: key, short, name, iso, grain: { bw } } = filmOf(id), kind = bw ? 'bw' : 'color', { grain, ...card } = FILM_CARD[key];
