@@ -3,9 +3,9 @@
 // `params` and `measure` are app.js renderParams / autoSetup / v4Anchors with every slider at its start: app.js exports nothing. If video enters the app
 // they become one module and this file goes.
 import { sf, bootEngine, loadFilm, PAPER, BASE_PARAMS, deepMerge, inputParams, jpegThumb } from './lib/common.js';
-import { store, stripRows, FRAME_UM } from './lib/util.js';
+import { store, stripRows } from './lib/util.js';
 import { DISPLAY_GAIN_LUT } from './lib/color.js';
-import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmOf, filmScatter, profileOf, stockParams } from './lib/films.js';
+import { CINE_FILMS, FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmOf, filmScatter, profileOf, stockParams } from './lib/films.js';
 import { LENS_BLUR_UM, NARROWBAND, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO } from './lib/look.js';
 import { INPUT_WGSL, inputUniform } from './lib/lens-gpu.js';
 import { OUTPUT_WGSL, packParams } from './lib/output.js';
@@ -19,9 +19,12 @@ import { colorPlan } from './vendor/fcv/app/lib/colorinfo.js';
 import { patchHvcC } from './vendor/fcv/app/lib/hevc-vui.js';
 
 const SECONDS = 10, FPS = 24, SHORT_SIDE = 1080;
-const BITRATE = 24e6;        // unmeasured: three times the 8 Mbps finally-compress-video settled on, as the grain is new in every frame
+const BITRATE = 40e6;        // the grain is new in every frame and the encoder throws it away first. Left of it in a flat sky (x265 without B frames standing in for the
+                             // phone's encoder, Gold 200): 36 mm 9 % at 24 Mbps, 32 % at 40; 16 mm 59 % and 69 %; Super 8 77 % and 84 %. Above, little more
 const KEY_S = 2;             // a key frame every 2 s (a choice)
 const SHOW_EVERY = 6;        // the page shows one frame in six: showing is not what is timed
+// The camera's film: the width of its picture in mm, from memory (not checked against the SMPTE standards).
+const GAUGES = [[5.79, 'Super 8'], [10.26, '16 mm'], [24.89, '35 mm cinema'], [36, '35 mm foto']], GAUGE_DEFAULT = 10.26;
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const SCENE_GREY = 0.18, MEDIAN_EV = -1, GREY_PX = 8, GREY_RAMP_EV = Array.from({ length: 13 }, (_, i) => -4.5 + 0.75 * i);   // app.js v4Anchors
 const AUTO_EV = [-2, 2.5];   // app.js AUTO_EV_MIN / MAX
@@ -35,11 +38,12 @@ const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 let busy = false, stop = null, file = null;
 
 // ---------- the look: the app's, sliders at their start ----------
-function params(film, scanner, auto, seed, w, h) {
+/** `gauge`: the film's long side, mm. The engine's grain, softness and halation are sizes on the film: on a smaller one they are larger in the picture. */
+function params({ film, scanner, gauge }, auto, seed, w, h) {
   const nor = scanner === 'noritsu';
   return {
     settings: { lut_resolution: 17 },   // app.js SCAN_TABLE
-    camera: { auto_exposure: false, film_format_mm: FRAME_UM / 1000, lens_blur_um: LENS_BLUR_UM },
+    camera: { auto_exposure: false, film_format_mm: gauge, lens_blur_um: LENS_BLUR_UM },
     io: { output_color_space: 'ITU-R BT.2020', output_gamut_compress: { algorithm: 'off' }, scan_film: true, film_cache: false },
     scanner: scanner === 'none' ? { model: 'narrowband', narrowband: NARROWBAND, optics_um: SCANNER_OPTICS_UM.none, unsharp_mask: [0, 0] } : {
       model: 'frontier', optics_um: SCANNER_OPTICS_UM[scanner], black_correction: false, white_correction: false, unsharp_mask: [0, 0],
@@ -56,8 +60,8 @@ function params(film, scanner, auto, seed, w, h) {
 }
 
 /** Exposure and scanner setup on the clip's first frame, then held: measured again on each frame, the picture would breathe. */
-function measure(eng, frame, film, scanner) {
-  const set = (auto) => eng.update(JSON.stringify(params(film, scanner, auto, null, frame.w, frame.h)));
+function measure(eng, frame, look) {
+  const { film, scanner } = look, set = (auto) => eng.update(JSON.stringify(params(look, auto, null, frame.w, frame.h)));
   set([0, 0, 0, 0]);
   const { rgb, w, h } = jpegThumb(frame);
   const ev = Math.max(AUTO_EV[0], Math.min(AUTO_EV[1], Math.round(eng.auto_exposure_ev(rgb.slice(), w, h) * 10) / 10));
@@ -124,7 +128,8 @@ async function pickFrames(track) {
   return out;
 }
 
-async function develop(film, scanner, signal) {
+async function develop(look, signal) {
+  const { film, scanner, gauge } = look;
   const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack();
   if (!track) throw new Error('In questo file non trovo un video');
@@ -164,13 +169,13 @@ async function develop(film, scanner, signal) {
       for (let y = 0, k = stripRows(w); y < h; y += k) sf.set_frame_rows(0, data.subarray(y * w * 4, Math.min(h, y + k) * w * 4), y);
       if (!set) {
         const frame = { data, w, h, p3: true };
-        set = measure(eng, frame, film, scanner);
+        set = measure(eng, frame, look);
         uniform = inputUniform(w, h, 'p3', 0, 0, w, h, 1, lens, 2 ** set.ev, 0, 0, IDENTITY, 0, 0, 0, FULL, [0, 0, 0, 0], { w, h }, null, gritOf(frame));
         pack = packParams(set.inv);
         view.hidden = false; $('bar').hidden = false;
       }
       const b = now();
-      eng.update(JSON.stringify(params(film, scanner, set.auto, (n * 0x9e3779b1) >>> 0, w, h)));   // every frame of film has its own grain
+      eng.update(JSON.stringify(params(look, set.auto, (n * 0x9e3779b1) >>> 0, w, h)));   // every frame of film has its own grain
       sf.use_frame();
       await eng.process_frame(INPUT_WGSL, uniform, DISPLAY_GAIN_LUT, w, h, OUTPUT_WGSL, pack, bytes);
       const c = now();
@@ -187,7 +192,7 @@ async function develop(film, scanner, signal) {
   } catch (e) { await out.cancel().catch(() => {}); throw e; } finally { eng.free(); sf.free_frame(0); input.dispose?.(); }
   const sec = (now() - t0) / 1000, k = Math.max(2, n >> 2), avg = (x) => x.reduce((p, q) => p + q, 0) / x.length, f = (v) => Math.round(v);
   const report = [
-    `${filmOf(film).short} · ${scanner} · ${w}×${h} · ${n} fotogrammi`,
+    `${filmOf(film).short} · ${scanner} · ${GAUGES.find(([mm]) => mm === gauge)?.[1] ?? gauge} · ${w}×${h} · ${n} fotogrammi`,
     `Un fotogramma: ${f(avg(T.totale.slice(1)))} ms in media`,
     `  lettura ${f(median(T.lettura))} · sviluppo ${f(median(T.sviluppo))} · scrittura ${f(median(T.scrittura))}`,
     `All'inizio ${f(avg(T.totale.slice(1, k + 1)))} ms, alla fine ${f(avg(T.totale.slice(-k)))} ms`,
@@ -202,17 +207,17 @@ async function develop(film, scanner, signal) {
 const enable = (on) => { $('pick').disabled = !on; $('pickLabel').classList.toggle('off', !on); };
 let url = '', made = null, again = false;
 $('pick').onchange = () => { file = $('pick').files[0] ?? file; $('pick').value = ''; run(); };
-/** Another film or scanner: the same clip again with it, in place of the one being developed. */
-$('film').onchange = $('scanner').onchange = () => { if (busy) { again = true; stop.abort(new Error('cambiato')); } else run(); };
+/** Another film, gauge or scanner: the same clip again with it, in place of the one being developed. */
+$('film').onchange = $('scanner').onchange = $('gauge').onchange = () => { if (busy) { again = true; stop.abort(new Error('cambiato')); } else run(); };
 async function run() {
   if (!file || busy) return;
   busy = true; enable(false); stop = new AbortController(); notes.length = 0;
   for (const id of ['out', 'save', 'report', 'copy']) $(id).hidden = true;
   $('out').removeAttribute('src'); URL.revokeObjectURL(url); made = null; $('stop').hidden = false; $('bar').value = 0;
-  say(`Apro il video: ${filmOf($('film').value).short}, scanner ${$('scanner').selectedOptions[0].text}…`);
+  say(`Apro il video: ${filmOf($('film').value).short}, ${$('gauge').selectedOptions[0].text}, scanner ${$('scanner').selectedOptions[0].text}…`);
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
-    const r = await develop($('film').value, $('scanner').value, stop.signal);
+    const r = await develop({ film: $('film').value, scanner: $('scanner').value, gauge: +$('gauge').value }, stop.signal);
     made = new File([r.blob], `${file.name.replace(/\.[^.]+$/, '')}_film.mp4`, { type: 'video/mp4' });
     url = URL.createObjectURL(made); $('out').src = url; $('report').textContent = r.report;
     for (const id of ['out', 'save', 'report', 'copy']) $(id).hidden = false;
@@ -230,7 +235,12 @@ $('save').onclick = () => {
 };
 $('copy').onclick = () => navigator.clipboard.writeText($('report').textContent).then(() => { $('copy').textContent = 'Copiati'; }, () => { $('copy').textContent = 'Seleziona il testo a mano'; });
 
-for (const f of FILMS) $('film').add(new Option(f.name, f.id));
+for (const [label, films] of [['Da cinepresa', CINE_FILMS], ['Da fotografia', FILMS]]) {
+  const g = document.createElement('optgroup'); g.label = label;
+  g.append(...films.map((f) => new Option(f.name, f.id))); $('film').append(g);
+}
+for (const [mm, name] of GAUGES) $('gauge').add(new Option(name, mm));
+$('gauge').value = GAUGE_DEFAULT;
 $('film').value = store.get('fcf_film') || FILM_DEFAULT; if (!$('film').value) $('film').value = FILM_DEFAULT;
 $('scanner').value = store.get('fcf_scanner') || 'none'; if (!$('scanner').value) $('scanner').value = 'none';
 (async () => {

@@ -3,7 +3,7 @@
 // github.com/andreavolpato/spektrafilm src/spektrafilm/data/profiles @ 3bb2c2d, 2026-06-07; profile format 0.3.2 like Gold 200's,
 // whose file is byte for byte the same there; CC BY-SA 4.0).
 // Left out: the slides (Ektachrome, Kodachrome, Velvia, Provia: a positive is not inverted, the scanners here read negatives),
-// the cine stocks (Vision3, Vericolor: not what a Frontier / Noritsu lab scans) and Portra 800's push profiles (a development
+// the cine stocks (Vision3, Vericolor: not what a Frontier / Noritsu lab scans; the video trial has two, CINE_FILMS) and Portra 800's push profiles (a development
 // choice, not a stock).
 // Not from there (6.5, eval/newfilms/README.md): the black-and-white stocks and Phoenix 200, built from their makers' data sheets, and
 // Sun-kissed, which has none and borrows Gold's profile (`profile`).
@@ -57,7 +57,14 @@ export const FILMS = [
   { id: 'ilford_fp4', name: 'Ilford FP4 Plus', short: 'FP4 Plus', tag: 'fp4', grain: { area: 0.58, cloud: 1.7, bw: true }, scatter: [[0.2, 3.5], [0.72, 0.72, 0.72]], iso: 125 },
   { id: 'ilford_delta_3200', name: 'Ilford Delta 3200', short: 'Delta 3200', tag: 'delta3200', grain: { area: 6.6, cloud: 2.6, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 3200 },
 ];
-const BY_ID = new Map(FILMS.map((f) => [f.id, f]));
+/** Home and cinema movie stocks, for video alone (web/video.js; user 2026-12-28); never in the app's list. spektrafilm's profiles too, same source. Their grain and
+ * scatter are the like Portra's (160 for 50D, 400 for 250D): estimates. No character: no real scans to fit. The tungsten ones (200T, 500T) are out: the engine
+ * has no tungsten illuminant and would read them as daylight films. */
+export const CINE_FILMS = [
+  { id: 'kodak_vision3_50d', name: 'Kodak Vision3 50D', short: 'Vision3 50D', tag: 'v50d', grain: { area: 0.0581, cloud: 2.5 }, scatter: [[2.37, 7.54], [0.75, 0.4, 0.55]], iso: 50 },
+  { id: 'kodak_vision3_250d', name: 'Kodak Vision3 250D', short: 'Vision3 250D', tag: 'v250d', grain: { area: 0.0741, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 250 },
+];
+const BY_ID = new Map([...FILMS, ...CINE_FILMS].map((f) => [f.id, f]));
 // The fitted characters (engine FilmCharacter fields; density units): from eval/character fit_cp.py (Kodaks, X-Tra), fit_pairs.py (C200), see eval/V4.md;
 // Pro 400H from fit_abs.py on its own charts (0 EV), tested on -1 / +1 / +2 EV and on photos (eval/frontier_cp/README.md "The Fujis' own fit"; there too
 // why the same fit of C200 and X-Tra is not here). Its tint on Nessuno stays the photos' (eval/xtra/README.md). `toe` (the R / B layers falling at another
