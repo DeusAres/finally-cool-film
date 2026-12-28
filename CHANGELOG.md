@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.1**: **Video: l'anteprima che si muove non è più sfocata.** (segnalato: "è normale così tanta sfocatura?")
+  - Era preparata a 640 px e lo schermo la ingrandiva 2,4 volte. Ora è grande come il fotogramma fermo, con la stessa nitidezza e la stessa grana. Parte un po' dopo, perché i fotogrammi si rileggono invece di tenerne una copia in memoria.
+  - Il video finito non cambia: era già nitido.
 - **v8.0**: **I video entrano nell'app.** (richiesta: "uguale a quello che abbiamo sulla nostra app per le foto")
   - Un video si apre come una foto e si sistema prima, con gli stessi comandi: pellicola, ritaglio, formato, rotazione, luce, colori, effetti. Al posto della foto ferma gira un pezzetto del video; si ferma mentre tocchi qualcosa e poi riparte.
   - Tre comandi solo suoi. Formato (Super 8, 16 mm, 35 mm cinema, 35 mm foto) cambia grana, lente, forma del quadro e velocità; Usura fa ballare il quadro, tremare la luce e aggiunge polvere e graffi; Punto sceglie il momento che vedi.

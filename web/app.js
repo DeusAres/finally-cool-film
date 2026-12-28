@@ -1447,11 +1447,11 @@ async function developFrame(s, pv, run, n, px, leak) {
   drawMarks(px, w, h, f.marks);
 }
 
-// The preview runs (user, 2026-12-28: "invece di una foto statica in anteprima, è quella piccola anteprima"): REEL_N small frames from the open one on, round and
-// round. Any render stops it (the still frame answers a finger at once) and it starts again REEL_REST_MS after the last; one frame alone while the crop is edited.
-const REEL_N = 12, REEL_PX = 640, REEL_REST_MS = 450;   // choices: half a second of film, the bands' preview size (PEEK_PX), between two steps of a slider
+// The preview runs (user, 2026-12-28: "invece di una foto statica in anteprima, è quella piccola anteprima"): REEL_N frames from the open one on, as large as it is (at
+// 640 px, a phone's screen drew them 2.4 times larger: "così tanta sfocatura", user, 2026-12-28), round and round. Any render stops it (the still frame answers a finger at once) and it starts again REEL_REST_MS after the last; one frame alone while the crop is edited.
+const REEL_N = 12, REEL_REST_MS = 450;   // choices: half a second of film (the developed ones held: ~75 MB at 1440 x 1080; the clip's own are read again each time, not kept), between two steps of a slider
 const reel = (() => {
-  let timer = 0, turn = 0, src = null, shots = [], my = 0, reading = null, up = false;   // up: on screen, or coming; src: the clip's own small frames, { p, key, frames }
+  let timer = 0, turn = 0, shots = [], my = 0, reading = null, up = false;   // up: on screen, or coming
   const c = reelLayer.getContext('2d', { colorSpace: OUT_SPACE });
   const may = () => gpu && onMovie() && photo.after && !cropUI.editing() && !showingBefore && document.visibilityState === 'visible';
   const seen = () => !document.body.matches('.u2roll, .lblib');   // not behind the roll's sheet or the Libreria
@@ -1464,27 +1464,22 @@ const reel = (() => {
     timer = 0;
     if (!may()) return;
     if (!idle() || !seen()) { soon(); return; }
-    const run = ++my, p = photo, live = () => run === my && photo === p && may(), fps = p.phone.fps, key = `${p.at}|${p.rot}|${fps}`;
+    const run = ++my, p = photo, live = () => run === my && photo === p && may(), { fps } = p.phone;
     try {
-      if (src?.p !== p || src.key !== key) {
-        src = null;
-        const { openClip, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(p.file, log), got = [];
-        if (!live()) return;
-        const ac = reading = new AbortController();
-        await readFrames(clip, pickFrames(clip, fps, p.at, REEL_N), Math.min(1, REEL_PX / Math.max(clip.w, clip.h)), p.rot, ac.signal, async (x) => { got.push(pixelsOf(x)); });
-        src = { p, key, frames: got };
-      }
-      if (!live() || !src.frames.length) return;
-      const s = movieShot(), { w, h } = src.frames[0], film = runOf(s, w, h, src.frames.length), next = [];
-      for (const [n, pv] of src.frames.entries()) {
+      const { openClip, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(p.file, log);
+      if (!live()) return;
+      const s = movieShot(), list = pickFrames(clip, fps, p.at, REEL_N), next = [], ac = reading = new AbortController();
+      let film = null;
+      await readFrames(clip, list, Math.min(1, Math.max(p.preview.w, p.preview.h) / Math.max(clip.w, clip.h)), p.rot, ac.signal, async (x, n) => {
         while (live() && (!idle() || peek.waits())) await sleep(20);
-        if (!live()) return;
+        if (!live()) return;   // stopped: the signal ends the reading
+        const pv = pixelsOf(x); film ??= runOf(s, pv.w, pv.h, list.length);
         const img = new ImageData(film.w, film.h, { colorSpace: OUT_SPACE });
         rendering = true;   // held as by a render, as developThumb
         try { await developFrame(s, pv, film, n, img.data, { amount: 1, n: 0 }); } finally { rendering = false; if (dirty) render(); }
         next.push(img);
-      }
-      if (!live()) return;
+      });
+      if (!live() || !next.length) return;
       hide(); shots = next;
       let i = 0;
       const step = () => { if (seen()) put(shots[i++ % shots.length]); };
@@ -1494,10 +1489,10 @@ const reel = (() => {
       if (live()) log(`reel: ${e?.message || e}`);
     }
   }
-  function soon() { clearTimeout(timer); if (src?.p !== photo) src = null; if (onMovie()) timer = setTimeout(start, REEL_REST_MS); }
+  function soon() { clearTimeout(timer); if (onMovie()) timer = setTimeout(start, REEL_REST_MS); }
   function stop() { my++; clearTimeout(timer); reading?.abort(new Error('altra anteprima')); hide(); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(); else stop(); });
-  return { soon, clear, stop, /** An export begins: its frames' memory back. */ drop() { stop(); src = null; }, /** One of the export's frames. */ show(img) { if (!may()) return; clearInterval(turn); put(img); } };
+  return { soon, clear, stop, /** One of the export's frames. */ show(img) { if (!may()) return; clearInterval(turn); put(img); } };
 })();
 $('gauge').addEventListener('input', gaugeMoved, true);
 $('wear').addEventListener('input', () => { reel.stop(); reel.soon(); });
@@ -1512,7 +1507,7 @@ async function exportMovie(deliver) {
   await landed();
   if (!photo || exporting || loadingPhoto) return;
   exporting = true; lockExport(true); setBusy('export video', true);
-  reel.drop(); frames.clear();   // minutes of work: nothing kept beside it
+  reel.stop(); frames.clear();   // minutes of work: nothing kept beside it
   let out = null, left = false;
   const leaves = () => { left ||= document.visibilityState === 'hidden'; };
   document.addEventListener('visibilitychange', leaves);
