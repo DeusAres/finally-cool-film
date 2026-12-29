@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.2**: **Video in 35 mm cinema: niente più immagine storta e tagliata in diagonale.** (segnalato con uno screenshot e il video)
+  - Con certe larghezze di ritaglio Safari leggeva male le righe del fotogramma, e ognuna scivolava di 2 px rispetto a quella sopra. Con un video 4K succedeva sempre in 35 mm cinema. Ora la larghezza è sempre una che Safari legge giusta.
+  - I video sviluppati con quel difetto vanno rifatti.
 - **v8.1**: **Video: l'anteprima che si muove non è più sfocata.** (segnalato: "è normale così tanta sfocatura?")
   - Era preparata a 640 px e lo schermo la ingrandiva 2,4 volte. Ora è grande come il fotogramma fermo, con la stessa nitidezza e la stessa grana. Parte un po' dopo, perché i fotogrammi si rileggono invece di tenerne una copia in memoria.
   - Il video finito non cambia: era già nitido.

@@ -34,7 +34,7 @@ import { attachTips, tipText } from './lib/tips.js';
 import { initUI2, lookOf, MAT_IDS } from './lib/ui2.js';
 import { initPeek } from './lib/peek.js';
 import { awake, developRoll } from './lib/roll.js';
-import { CINE_BASE, GAUGES, WEAR_FULL, drawMarks, isMovie, leakAt, momentStep, wearOf } from './lib/cine.js';
+import { CINE_BASE, GAUGES, STRIDE, WEAR_FULL, drawMarks, isMovie, leakAt, momentStep, wearOf } from './lib/cine.js';
 import { initLibrary } from './lib/library.js';
 import { initResume } from './lib/resume.js';
 import { initRoll } from './lib/rollview.js';
@@ -1431,10 +1431,10 @@ async function seekMovie(show = true) {
 const seeds = (p, n) => (p.grainSeed + Math.imul(n + 1, 0x9e3779b1)) >>> 0;   // every frame of film has its own grain
 /** The shot of the running film: the photo as it is now, since another Formato or Punto chosen during an export changes the one on screen, and Usura, which only it reads. */
 const movieShot = (u, crop) => ({ ...shot(u, crop), photo: { ...photo }, wear: +$('wear').value * WEAR_FULL });
-/** How the shot `s`'s film goes through the camera, its frames read at W x H: { w, h (even: the video's), frames: n of them, each with its place and its wear }. */
+/** How the shot `s`'s film goes through the camera, its frames read at W x H: { w, h (the video's: even, w a multiple of STRIDE), frames: n of them, each with its place and its wear }. */
 function runOf(s, W, H, n) {
-  const o = outFrame(W, H, s.crop), g = s.photo.phone, { wear } = s, k = Math.max(o.w, o.h) / (g.mm * 1000), even = (v) => 2 * Math.floor(v / 2);
-  const { reach } = wearOf(g, wear, 0, 1, 1, k), w = even(o.w - 2 * reach), h = even(o.h - 2 * reach), gate = wearOf(g, wear, s.photo.grainSeed, w, h, k);   // room for the gate's play inside the crop
+  const o = outFrame(W, H, s.crop), g = s.photo.phone, { wear } = s, k = Math.max(o.w, o.h) / (g.mm * 1000), down = (v, n) => n * Math.floor(v / n);
+  const { reach } = wearOf(g, wear, 0, 1, 1, k), w = down(o.w - 2 * reach, STRIDE), h = down(o.h - 2 * reach, 2), gate = wearOf(g, wear, s.photo.grainSeed, w, h, k);   // room for the gate's play inside the crop
   return { w, h, frames: Array.from({ length: n }, () => { const f = gate.next(); return { ...f, crop: { x: (o.ox + reach + f.dx) / W, y: (o.oy + reach + f.dy) / H, w: w / W, h: h / H } }; }) };
 }
 /** Frame `n` of the run, its pixels in `pv` (as a preview), developed into `px` (RGBA). `leak`: leakAt's. */

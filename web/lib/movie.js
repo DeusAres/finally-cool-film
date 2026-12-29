@@ -5,6 +5,7 @@ import { openSdrSource, pickSdrCodec, CS709, VUI709 } from '../vendor/fcv/app/li
 import { colorPlan } from '../vendor/fcv/app/lib/colorinfo.js';
 import { patchHvcC } from '../vendor/fcv/app/lib/hevc-vui.js';
 import { newMade } from './catalog.js';
+import { STRIDE } from './cine.js';
 
 export const SHORT_SIDE = 1080;   // the finished video's, px
 const BITRATE = 40e6;        // of a whole 1920 x 1080 (a smaller cut: its share). The grain is new in every frame and the encoder throws it away first. Left of it in a
@@ -48,7 +49,7 @@ export function pickFrames({ times }, fps, at = 0, most = Infinity) {
 }
 /** The clip's frames of `list` at `scale` of its size, turned by `turn` quarters more: (its canvas, n) to `each`, one at a time. */
 export async function readFrames(clip, list, scale, turn, signal, each) {
-  const even = (v) => 2 * Math.round(v * scale / 2), cw = even(clip.src.width), ch = even(clip.src.height), rot = clip.rot + turn & 3, [w, h] = rot & 1 ? [ch, cw] : [cw, ch];
+  const cw = STRIDE * Math.floor(clip.src.width * scale / STRIDE + 1e-6), ch = 2 * Math.round(clip.src.height * scale / 2), rot = clip.rot + turn & 3, [w, h] = rot & 1 ? [ch, cw] : [cw, ch];
   const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { colorSpace: 'display-p3', willReadFrequently: true });
   let n = 0;
   for await (const vf of clip.src.frames(list, null, signal, { width: cw, height: ch })) {

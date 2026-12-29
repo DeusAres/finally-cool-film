@@ -64,6 +64,16 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
   await develop(); await p.waitForFunction(() => /^Esportato/.test(document.getElementById('status').textContent) && document.getElementById('u2share'), null, { timeout: 40000 }).catch(() => {}); f = await offered(); ok('Super 8: 18 frames in a second', f.n === 18 && f.step === 56 && Math.abs(f.sound - 1) < 0.05, JSON.stringify(f)); ok('one file on the disk', (await files()).length === 1, await files());
   await closed();
 
+  // no padded row at any width a crop asks for: Safari reads them as if there were none, and the picture slides (cine.js STRIDE)
+  const rows = await p.evaluate(async (b64) => {
+    const VF = VideoFrame, seen = []; window.VideoFrame = new Proxy(VF, { construct: (T, a) => { if (a[1]?.layout) seen.push([a[1].codedWidth, a[1].layout[0].stride]); return new T(...a); } });
+    try {
+      const m = await import('./lib/movie.js'), f = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'r.mov'), k = await m.openClip(f, () => {});
+      for (const s of [1, 0.99, 0.97, 0.9, 0.52]) await m.readFrames(k, m.pickFrames(k, 24, 0, 1), s, 0, null, async () => {});
+    } finally { window.VideoFrame = VF; }
+    return seen;
+  }, clip.buffer.toString('base64')); ok('rows with no padding', rows.length >= 5 && rows.every(([w, s]) => w === s), JSON.stringify(rows));
+
   // what does not open leaves the video in hand; a photo after it has nothing of it
   await reel(true); const video = await hash('view'); await p.setInputFiles('#pick', { ...clip, name: 'rotto.mov', buffer: clip.buffer.subarray(0, 9000) }); await says(/^Errore/, 10000).catch(() => {}); ok('a broken video says so', /non si apre/.test(await p.textContent('#status')), await p.textContent('#status')); ok('the one before is still there', await hash('view') === video && await p.evaluate(() => !document.getElementById('export').disabled));
   await p.setInputFiles('#pick', photo); await p.waitForFunction(() => !document.body.classList.contains('movie')); await settled(); await p.waitForTimeout(700); ok('a photo after a video: a plain photo', await hash('view') === plain && await reel(false, 100), `${await hash('view')} ${plain}`);

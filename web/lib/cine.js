@@ -101,3 +101,7 @@ export function leakAt(t, length, seed) {
   const n = Math.floor(t / LEAK_EVERY_S), R = rng(seed + n * 7919), f = (t - n * LEAK_EVERY_S - R() * (LEAK_EVERY_S - LEAK_S)) / LEAK_S;
   return { amount: f > 0 && f < 1 ? Math.sin(Math.PI * f) ** 2 : 0, n: n + 2 };
 }
+
+// The width frames are read and written at is a multiple of this, px. The converter pads its rows to it (vendor/fcv nv12Stride) and says so in the frame's
+// layout; Safari does not listen: at 1998 px (35 mm cinema from a 4K clip) every row slid by 2 (the user's iPhone, 2026-12-29). No padding, nothing to slide.
+export const STRIDE = 4;
