@@ -92,23 +92,22 @@ const FILED_RAMP = 2.5 * PX12;         // mm: the carrier sits above the film, a
 
 // grezzo: a frame Kodak published on Instagram (user's reference, 2026-12-28: "una simile poco più curata, con stessi effetti di sfocatura. Un poco di
 // luce che entra pochissima in modo diverso e tilt leggerissimo randomico"), measured on its screenshot at 42 px a mm. mm of black, the film's ends
-// [toothed, plain] and its long sides [by the holes, thin]: there 0.40, 0.93, 0.62, 0.17; the third wider, so that the holes just show, the last
-// so that the tilt never breaks it.
-const ROUGH_ENDS = [0.45, 0.93], ROUGH_SIDES = [0.72, 0.27];
-const ROUGH_TILT = [0.1, 0.3];         // degrees, either way: the opening against the picture. Visual ("leggerissimo")
-const ROUGH_TOOTH = [0.045, 0.02];     // mm: the toothed end's bites, ~1 and ~0.3 mm long (0.026 rms there; here ~2/3 of it, "poco più curata")
+// [toothed, plain] and its long sides: there 0.40, 0.93, 0.62, 0.17. 8.3 (user, 2026-12-29: "troppo grezzo e largo in alcuni punti"): the wide ones
+// drawn in and the file finer, still four different sides; the last wide enough that the tilt never breaks it. The holes no longer show: the black stops short of them.
+const ROUGH_ENDS = [0.36, 0.56], ROUGH_SIDES = [0.45, 0.25];
+const ROUGH_TILT = [0.08, 0.2];         // degrees, either way: the opening against the picture. Visual ("leggerissimo")
+const ROUGH_TOOTH = [0.024, 0.01];     // mm: the toothed end's bites, ~1 and ~0.3 mm long (0.026 rms there; here ~1/3 of it: 2/3 was still too rough)
 const ROUGH_WAVE = [0.02, 0.006];      // mm: the other sides', over ~5 and ~0.4 mm (0.005-0.01 rms there)
-const ROUGH_NOTCH = { high: [0.18, 0.3], long: [4.5, 6.5], at: [0.35, 0.6], step: 0.08, cut: [[0.3, 0.45], [0.5, 0.9]] };   // mm, mm, share of the end: the raised piece (0.33 high, 6 long, at 0.49 there), a lower
+const ROUGH_NOTCH = { high: [0.07, 0.12], long: [4.5, 6.5], at: [0.35, 0.6], step: 0.04, cut: [[0.3, 0.45], [0.5, 0.9]] };   // mm, mm, share of the end: the raised piece (0.33 high, 6 long, at 0.49 there: a lump at a phone's size), a lower
                                        // step beside it, how gradual its two ends are (mm: a steeper one is out of the soft edge's reach and looks cut)
 const ROUGH_GATE = 0.12;               // mm: the picture's soft edge (10-90 % over 0.07 mm there, six times the other styles')
 const ROUGH_RAMP = [0.1, 0.24];        // mm: the opening's, sharper and softer along it (0.07 to 0.22 mm there)
 const ROUGH_ROUND = 0.35;              // mm, its corners' radius (~0.3 there)
-const ROUGH_REACH = 1.45;              // mm: the canvas's margin: the widest black, its notch, tilt and soft edge
+const ROUGH_REACH = 0.8;               // mm: the canvas's margin: the widest black, its notch, tilt and soft edge
 // The light: warm (LEAK's first steps) in two or three places of the opening's edge, dying in the black, and from one of them a breath of it over the
 // picture. All visual: "pochissima", every frame its own.
 const SEEP = { places: [2, 3], step: [2.4, 4.2], long: [2.5, 7], reach: [0.12, 0.35] };   // how many; steps of LEAK; mm along; mm in
 const VEIL = { peak: [0.1, 0.22], long: [4, 9], reach: [1.2, 3.2] }, VEIL_REACH = 7;   // coverage, mm along, mm in; nothing further in
-const ROUGH_HOLE = { glow: [26, 66, 50], strength: 0.75, reach: 0.09 };   // the holes' light in the black beside them: green there. Colour, share, mm
 
 // intera: 135 film (ISO 1007), mm.
 const RAIL = 5.5;                      // film edge to picture: (35 - 24) / 2
@@ -300,7 +299,7 @@ function filedOpening(R, g) {
 }
 
 /**
- * The rough opening (grezzo): each side's own black (which end is toothed, which side lies by the holes: the seed's), the whole turned a hair, and
+ * The rough opening (grezzo): each side's own black (which end is toothed, which side is the thin one: the seed's), the whole turned a hair, and
  * its light on ~0.1 mm grids (P.step): `seep` in the black (steps of LEAK), `veil` over the picture (coverage).
  */
 function roughOpening(R, g) {
@@ -339,7 +338,7 @@ function roughOpening(R, g) {
     for (const p of lit) { const q = ((p.e < 2 ? ym : xm) - p.at) / p.long; seep = Math.max(seep, p.step * Math.exp(-q * q - Math.max(0, past[p.e] / u) / (p.reach * bend))); }
     F.seep[k] = seep;
   }
-  return { rect, ramp: 0, soft: F, holes: punch(R, u, [-RAIL + PERF_EDGE, S / u + RAIL - PERF_EDGE], lenL, GAP) };
+  return { rect, ramp: 0, soft: F };
 }
 
 // ---------- colours ----------
@@ -725,14 +724,9 @@ function shadeLimato(F, x, y, cx, cy, out, o) {
 }
 
 function shadeGrezzo(F, x, y, cx, cy, out, o) {
-  const { rect, soft, holes } = F.filed, c = F.c, black = inside(rectDist(rect, x, y), slowAt(soft, soft.ramp, x, y));
+  const { rect, soft } = F.filed, c = F.c, black = inside(rectDist(rect, x, y), slowAt(soft, soft.ramp, x, y));
   if (black <= 0) { c[0] = c[1] = c[2] = 0; put(out, o, c, 0); return; }
   rebateInto(F.P, c, x, y, cx, cy);
-  const ym = (y - F.MS) / F.u, i = ym < 0 ? 0 : 1, xm = (x - F.ML) / F.u, h = (ym < 0 || y > F.MS + F.S) && holeAt(holes, i, xm);
-  if (h) {
-    const near = ROUGH_HOLE.strength * Math.exp(-Math.max(0, holeDist(h, xm, ym)) / ROUGH_HOLE.reach);
-    for (let k = 0; k < 3; k++) c[k] += ((F.P.mono ? ROUGH_HOLE.glow[1] : ROUGH_HOLE.glow[k]) - c[k]) * near;
-  }
   lightInto(F.P, c, slowAt(soft, soft.seep, x, y), cx, cy);
   const pic = pictureCover(F, x, y);
   if (pic > 0) {   // on the picture: the breath of light, the black over it where the gate's edge is

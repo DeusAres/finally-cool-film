@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.3**: **Cornice Limato grezzo: più sottile e più curata.** (segnalato: "troppo grezzo e largo in alcuni punti")
+  - I lati larghi sono quasi dimezzati (il più largo da 0,93 a 0,56 mm sulla pellicola), i denti e il gradino sono più bassi della metà, l'inclinazione è più leggera. I quattro lati restano diversi e i confini sfocati come prima.
+  - La luce dei fori non si intravede più: ora il nero si ferma prima.
 - **v8.2**: **Video in 35 mm cinema: niente più immagine storta e tagliata in diagonale.** (segnalato con uno screenshot e il video)
   - Con certe larghezze di ritaglio Safari leggeva male le righe del fotogramma, e ognuna scivolava di 2 px rispetto a quella sopra. Con un video 4K succedeva sempre in 35 mm cinema. Ora la larghezza è sempre una che Safari legge giusta.
   - I video sviluppati con quel difetto vanno rifatti.
