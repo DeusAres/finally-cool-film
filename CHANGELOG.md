@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.11**: **Le diapositive: Ektachrome 100 e Kodachrome 64.**
+  - Sono tra le pellicole da cinepresa, per foto e video. Una diapositiva è già un positivo: niente stampa e niente scanner di laboratorio, si guarda proiettata (**Proiettore**).
+  - **Ektachrome 100**: limpida, blu profondi. **Kodachrome 64**: calda, rossi e tramonti pieni.
+  - Escono più scure delle altre e con i neri fondi: una diapositiva si espone per non bruciare le luci. Se serve, si schiarisce con **Esposizione**.
+  - Luminosità, Magenta e Giallo muovono solo i toni medi: il nero e il bianco restano fermi.
+  - I colori vengono dai dati delle pellicole, non da diapositive vere a confronto; quelli di Kodachrome, fuori produzione, sono segnati come stima.
 - **v8.10**: **Auto dello scanner più svelto sulle foto difficili.**
   - Le foto che chiedevano più prove ne fanno circa un quarto in meno (in media da 25 a 18), con lo stesso risparmio di tempo. Misurato qui, non su iPhone.
   - I valori scelti sono gli stessi: identici in 168 prove su 168 (28 foto, Frontier e Noritsu, tre pellicole).
