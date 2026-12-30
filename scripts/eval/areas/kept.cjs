@@ -5,6 +5,7 @@
 const { chromium } = (() => { for (const m of ['playwright', '/opt/node-tools/node_modules/playwright', '/opt/node22/lib/node_modules/playwright']) { try { return require(m); } catch (e) { /* next */ } } throw new Error('playwright not found'); })();
 const [baseUrl, photo] = process.argv.slice(2), fs = require('fs');
 const PHONE = { viewport: { width: 393, height: 659 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }, DESK = { viewport: { width: 1440, height: 900 } };
+const INDIGO = require('path').join(__dirname, '../../../samples/indigo/IDG_20261008_160856_907');
 const SLOW_MS = 700;   // a profile's fetch on a slow network: longer than the taps below, shorter than the app's patience (app.js PROFILE_GRACE)
 let bad = 0, done = 0;
 const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(`  ${name}: ${seen}`); } };
@@ -132,6 +133,14 @@ const val = (id) => document.getElementById(id).value;
       const says = await p.evaluate(() => document.getElementById('u2pill').textContent); ok(`a Sony raw (${type || 'no type'}): which one, what to do`, /Sony \(ARW\).*DNG/.test(says), says);
     }
     await p.context().close();
+  };
+  const tiff = async () => {   // Indigo's DNG under a TIFF's name or type (8.13): developed as the raw it is; a developed TIFF is not taken for one
+    const u = await open(PHONE), { p } = u, dng = fs.readFileSync(INDIGO), log = () => p.evaluate(() => (localStorage.getItem('fcf_log') || '').split('\n').filter((l) => / raw \d+x\d+/.test(l)).length);
+    for (const [name, mimeType] of [['IDG_1.tiff', 'image/tiff'], ['IDG_2', 'image/tiff'], ['IDG_3.TIF', '']]) {
+      const n = await log(); await p.setInputFiles('#pick', { name, mimeType, buffer: dng }); await p.waitForTimeout(400); await u.quiet(); ok(`Indigo's DNG as ${name} (${mimeType || 'no type'}): a raw`, await log() === n + 1, await p.evaluate(() => document.getElementById('status').textContent));
+    }
+    const n = await log(), one = Buffer.from('49492a000800000001000001030001000000010000000000000000', 'hex'); await p.setInputFiles('#pick', { name: 'sviluppata.tiff', mimeType: 'image/tiff', buffer: one }); await p.waitForTimeout(800);
+    ok('a developed TIFF is not read as a raw', await log() === n && !/raw/i.test(await p.evaluate(() => document.getElementById('u2pill').textContent)), await p.evaluate(() => document.getElementById('u2pill').textContent)); await p.context().close();
   };
   const roll = async () => {   // photos picked together: each file is the one it gives alone, a broken one is named, the first photo comes back as it was, and a page closed before Salva still has them
     const c = await browser.newContext({ ...PHONE, serviceWorkers: 'block' }), dir = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'roll-')), at = (n, data) => { const f = `${dir}/${n}`; fs.writeFileSync(f, data); return f; };   // on the disk: one date, one grain
@@ -263,7 +272,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await Promise.all([opening(), sheet(), seen(), phoneLens(), cine()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await tiff(); await Promise.all([opening(), sheet(), seen(), phoneLens(), cine()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

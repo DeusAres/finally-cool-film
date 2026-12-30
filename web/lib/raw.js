@@ -22,9 +22,22 @@ const FOREIGN = { arw: 'Sony (ARW)', sr2: 'Sony (SR2)', cr2: 'Canon (CR2)', cr3:
 /** The maker of a raw the app cannot open, by the file's name; undefined for any other file. */
 export const foreignRaw = (name = '') => FOREIGN[/\.(\w+)$/.exec(name.toLowerCase())?.[1]];
 
-/** True for a DNG, an Olympus ORF or a Nikon NEF (by name/type, or a TIFF / ORF header when the name says nothing). */
+/** Whether a file that says it is a TIFF is a DNG inside: its first directory has a DNGVersion tag. */
+async function holdsDNG(file) {
+  const read = async (at, n) => new DataView(await file.slice(at, at + n).arrayBuffer()), head = await read(0, 8);
+  if (head.byteLength < 8 || tiffMagic(new Uint8Array(head.buffer)) !== 42) return false;
+  const le = head.getUint8(0) === 0x49, at = head.getUint32(4, le), n = await read(at, 2);
+  if (n.byteLength < 2) return false;
+  const tags = await read(at + 2, 12 * n.getUint16(0, le));
+  for (let o = 0; o + 12 <= tags.byteLength; o += 12) if (tags.getUint16(o, le) === 50706) return true;
+  return false;
+}
+
+/** True for a DNG, an Olympus ORF or a Nikon NEF (by name/type, or a TIFF / ORF header when the name says nothing). A TIFF by name or type is asked what
+ * it holds: Indigo's DNGs come as .tiff too (user, 2026-12-30); a developed picture is not a raw, and opens where the browser reads TIFFs (Safari). */
 export async function isRaw(file) {
   if (/\.(dng|orf|nef)$/i.test(file.name || '') || /dng|orf|nef/i.test(file.type || '')) return true;
+  if (/\.tiff?$/i.test(file.name || '') || /tiff/i.test(file.type || '')) return holdsDNG(file);
   if (file.type && file.type !== 'application/octet-stream') return false;
   return tiffMagic(new Uint8Array(await file.slice(0, 4).arrayBuffer())) !== 0;
 }

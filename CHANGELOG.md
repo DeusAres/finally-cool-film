@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.13**: **I DNG di Indigo si aprono anche quando arrivano come TIFF.**
+  - Un file `.tiff` (o dichiarato TIFF dal telefono) viene guardato dentro: se è un DNG si sviluppa come raw, con tutta la sua luce, uguale al file DNG.
+  - Un TIFF vero, già sviluppato, resta un'immagine normale: si apre solo se il browser legge i TIFF.
 - **v8.12**: **Auto dello scanner: non si inceppa più.**
   - Una foto aperta su una pellicola da cinepresa, una diapositiva o Nessuno si teneva i valori di Auto della foto prima; tornando a Frontier o Noritsu, Auto era acceso ma non la guardava più. Ora riceve i suoi.
   - Se dopo Auto muovi un comando a mano, un tocco su Auto rifà il calcolo. Prima lo spegneva soltanto, e sulla foto non cambiava niente.

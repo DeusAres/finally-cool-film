@@ -80,7 +80,7 @@ AREAS = {
     'export': (re.compile(r'^(web/index\.html|web/app\.js|web/lib/(ui2|pill|motion|picture|cropui|tilt|hypertone|filmframe|leak|phonelens|dust|encoder|library|viewport|roll|rollview)\.js|'
                           r'scripts/eval/areas/export\.cjs)$'),
                'the exported file: the same from Ritaglia, untouched by what moves meanwhile, offered as what it is (~1 min)'),
-    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|motion|picture|library|films|phonelens|exif|presets|resume|catalog|roll|rollview|filmbands)\.js|scripts/eval/areas/kept\.cjs)$'),
+    'kept': (re.compile(r'^(web/app\.js|web/lib/(ui2|pill|motion|picture|library|films|phonelens|exif|raw|presets|resume|catalog|roll|rollview|filmbands)\.js|scripts/eval/areas/kept\.cjs)$'),
              'nothing asked for is lost on a slow network or a slow render: a stock, a preset, a slider, an unsaved file, the last photo or roll on a phone (~90 s)'),
     'memory': (re.compile(r'^(web/app\.js|web/pkg/.*|web/lib/(common|raw|lens-gpu)\.js|scripts/eval/areas/memory\.cjs)$'),
                'opens, turns, sliders, exports destroy no big GPU buffer, and hold only the known ones (~50 s)'),
