@@ -117,7 +117,7 @@ const u32 = (...n) => { const d = new DataView(new ArrayBuffer(4 * n.length)); n
 const text = (t) => new TextEncoder().encode(t);
 async function box(type, ...parts) { const body = await new Blob(parts).arrayBuffer(); return new Blob([u32(body.byteLength + 8), type, body]); }
 /** The `meta` box Apple's Photos reads (QuickTime File Format, "Metadata"): the keys, then a UTF-8 text each. Mediabunny drops keys such as these, or puts them
- * in moov/udta, where the iPhone does not look (finally-compress-video, docs/research/10). */
+ * in moov/udta, where the iPhone may not look (not verified on one: finally-compress-video, docs/research/10); a camera's own are in moov/meta, as here. */
 async function metaBox(tags) {
   const names = await Promise.all(tags.map(([k]) => box('mdta', text(k))));
   const items = await Promise.all(tags.map(async ([, v], i) => box(u32(i + 1), await box('data', u32(1, 0), text(v)))));
@@ -177,7 +177,7 @@ export async function openWriter(clip, w, h, fps, name, log) {
       const sample = new MB.VideoSample(toFrame(px, w, h, lut, nv, at, Math.round(1e6 / fps)));
       try { await enc.add(sample); } finally { sample.close(); }
     },
-    async close() { await out.finalize(); await made?.keep(); return made ? made.handle.getFile() : new Blob([target.buffer.slice(0, moov.at), u32(moov.size + meta.length), target.buffer.slice(moov.at + 4), meta]); },
+    async close() { await out.finalize(); await made?.keep(); return made ? made.handle.getFile() : new Blob([new Uint8Array(target.buffer, 0, moov.at), u32(moov.size + meta.length), new Uint8Array(target.buffer, moov.at + 4), meta]); },
     cancel,
   };
 }
