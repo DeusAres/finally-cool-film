@@ -65,6 +65,12 @@ const val = (id) => document.getElementById(id).value;
     await p.setInputFiles('#pick', file('b.jpg')); await settle(); const b = await said(); ok('and does it on the next photo', /^(Su questa foto ho |Questa foto era già a posto)/.test(b), b);
     await p.evaluate(() => { const e = document.getElementById('matRatio'); e.value = '0.5625'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(500);
     const r = await p.evaluate(() => [document.getElementById('matLayer').getBoundingClientRect().bottom, document.querySelector('#u2').getBoundingClientRect().top].map(Math.round)); ok('a 9:16 sheet is seen whole above the panel', r[0] <= r[1] + 1, r.join());
+    // a key moved by hand (8.12): Auto looks again at a tap; and it does not stay on the next photo, opened on a stock no lab reads, nor stop Auto when a lab reads it
+    const byHand = async () => { await p.evaluate(() => { const e = document.getElementById('labD'); e.value = '2'; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }); await settle(); }, k = await keys(); await byHand();
+    const tapAuto = async () => { await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=scan]'); await p.click('.u2pkauto .u2sauto'); await settle(); await p.click('#u2pkdone'); await p.waitForTimeout(400); };
+    await tapAuto(); ok('a tap after a key moved by hand: Auto\'s keys again', await keys() === k, `${await keys()}, not ${k}`);
+    await byHand(); await u.stock('kodak_vision3_250d'); await settle(); await p.setInputFiles('#pick', file('c.jpg')); await settle(); ok('a photo opened on a movie stock has not the keys of the one before', await keys() === '0,0,0,0,0,0', await keys());
+    await u.stock('kodak_gold_200'); await settle(); ok('and has its own from Auto on a photo film', await keys() === k, `${await keys()}, not ${k}`);
     await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=scan]'); await p.click('.u2pkauto .u2sauto'); await settle(); ok('off, its keys go back to 0', await keys() === '0,0,0,0,0,0', await keys()); await p.context().close();
   };
   const cine = async () => {   // a movie stock is printed (Cinema) or read alone, a choice of its own; the lab scanner chosen is there again with a photo film: by hand, by Annulla / Ripeti, from a preset, after a reload

@@ -1207,7 +1207,7 @@ async function runAuto(fresh = false) {
   photo.opened.v.ev ??= $('ev').value;
   log(`auto: ev ${a.ev} (meter ${a.meterEv})`);
   prepareScanner();
-  if (fresh && scanAutoOn()) { await scanKeys(); for (const id of AUTO_KEYS) photo.opened.v[id] = $(id).value; }
+  if (fresh && scanAutoOn()) { if (labScan()) await scanKeys(); else setKeys(null); for (const id of AUTO_KEYS) photo.opened.v[id] = $(id).value; }
   await render();
 }
 
@@ -1255,10 +1255,10 @@ async function withScanAuto(change) {
   await change();
   if (mine && labScan() && !loadingPhoto) { await scanKeys(); await render(); ui2?.redraw(); }
 }
-/** The switch: on, this photo's keys at once; off, they go back to 0 unless moved by hand since. */
+/** The switch: on, this photo's keys at once; off, they go back to 0. Moved by hand since, a tap looks for them again: off would show nothing. */
 const toggleScanAuto = () => edit(async () => {
-  const on = !scanAutoOn(); store.set('fcf_scanAuto', on ? '1' : '0');
-  if (on) await scanKeys(); else if (keysAreAuto()) setKeys(null);
+  const on = !scanAutoOn() || !keysAreAuto(); store.set('fcf_scanAuto', on ? '1' : '0');
+  if (on) await scanKeys(); else setKeys(null);
   await render(); ui2?.redraw();
 });
 

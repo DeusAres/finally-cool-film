@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.12**: **Auto dello scanner: non si inceppa più.**
+  - Una foto aperta su una pellicola da cinepresa, una diapositiva o Nessuno si teneva i valori di Auto della foto prima; tornando a Frontier o Noritsu, Auto era acceso ma non la guardava più. Ora riceve i suoi.
+  - Se dopo Auto muovi un comando a mano, un tocco su Auto rifà il calcolo. Prima lo spegneva soltanto, e sulla foto non cambiava niente.
 - **v8.11**: **Le diapositive: Ektachrome 100 e Kodachrome 64.**
   - Sono tra le pellicole da cinepresa, per foto e video. Una diapositiva è già un positivo: niente stampa e niente scanner di laboratorio, si guarda proiettata (**Proiettore**).
   - **Ektachrome 100**: limpida, blu profondi. **Kodachrome 64**: calda, rossi e tramonti pieni.
