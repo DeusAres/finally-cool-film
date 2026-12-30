@@ -475,7 +475,7 @@ pub fn frontier_output_matrix(output_color_space: &str) -> [[f64; 3]; 3] {
     mul(&to_out, &mul(&adapt, &colorspace::SRGB_TO_XYZ_F64))
 }
 
-fn output_colorspace_from_xyz_f64(name: &str) -> [[f64; 3]; 3] {
+pub fn output_colorspace_from_xyz_f64(name: &str) -> [[f64; 3]; 3] {
     match name {
         "sRGB" => colorspace::XYZ_TO_SRGB_F64,
         "Display P3" => colorspace::XYZ_TO_DISPLAY_P3_F64,

@@ -11,6 +11,7 @@ pub mod params;
 pub mod pipeline;
 pub mod print_morph;
 pub mod profile;
+pub mod projection;
 pub mod spectral_service;
 pub mod stages;
 pub mod vfs;

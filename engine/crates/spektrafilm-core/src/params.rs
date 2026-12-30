@@ -191,6 +191,29 @@ pub struct ScannerParams {
     /// `model = "narrowband"`: the negative read in three narrow bands (see `crate::narrowband`).
     #[serde(default)]
     pub narrowband: NarrowbandParams,
+    /// `model = "projection"`: the negative printed on the pipeline's print film and projected (see `crate::projection`).
+    #[serde(default)]
+    pub projection: ProjectionParams,
+}
+
+/// The grader's side of a projection print.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectionParams {
+    /// The scene's level (EV about 0.18) the printer lights are set on, printed as a neutral grey of light `aim_y`.
+    pub aim_ev: f64,
+    /// Light of that grey on the screen, the clear print = 1.
+    pub aim_y: f64,
+    /// Added to the lights, log10 of the exposure per layer of the print (R, G, B): + = more dye of the layer (cyan, magenta, yellow).
+    pub lights: [f64; 3],
+    /// Stray light of the projection, share of the white.
+    pub flare: f64,
+}
+
+impl Default for ProjectionParams {
+    fn default() -> Self {
+        Self { aim_ev: 0.0, aim_y: 0.18, lights: [0.0; 3], flare: 0.0 }
+    }
 }
 
 /// Bands of the narrowband scan (nm). Default: the RGB LEDs of the reference scans in the gold200
@@ -231,6 +254,7 @@ impl Default for ScannerParams {
             model: None,
             frontier: FrontierParams::default(),
             narrowband: NarrowbandParams::default(),
+            projection: ProjectionParams::default(),
         }
     }
 }

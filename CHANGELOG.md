@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.6**: **Pellicole da cinema: ora si vedono come al cinema.** (proposto dopo la domanda dell'utente: "ha senso lo scanner con le pellicole da cinepresa?")
+  - Con Vision3 50D e 250D la pagina Scanner ha due voci: **Cinema** (quella di partenza) e Nessuno. Cinema stampa il negativo sulla pellicola da proiezione Kodak 2383 e la proietta: neri pieni, luci pulite, cieli meno carichi, pelle calda. Vale per i video e per le foto.
+  - Le luci della stampatrice si regolano da sole su ogni foto o video, come farebbe il tecnico del laboratorio. Luminosità, Magenta e Giallo le spostano a mano.
+  - Un fotogramma di video costa quanto prima. Frontier e Noritsu non compaiono più con queste pellicole, che non leggevano comunque.
+  - Foto, video e preset già salvati con una Vision3 restano com'erano, con Nessuno.
 - **v8.5**: **Scanner: Tono ombre rifatto.** (seguito della 8.4)
   - **Soft** apre il dettaglio delle ombre e il nero resta nero. Prima aggiungeva grigio a tutta la foto e la velava.
   - **Hard** approfondisce le ombre senza tagliarle: a Hard 5 la parte in nero pieno passa in media dal 15 al 4 % della foto (otto foto di prova).

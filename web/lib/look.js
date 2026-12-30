@@ -171,6 +171,13 @@ export const LENS_BLUR_UM = 4;
  * grain alike (engine ScannerParams optics_um). Measured on the grain of the same negatives on both machines (eval/grain/README.md): the
  * Noritsu's is as fine as its pixels, the Frontier's falls off as through this. */
 export const SCANNER_OPTICS_UM = { frontier: 6.7, noritsu: 0, none: 0 };
+/** A movie negative printed and projected (engine ProjectionParams). LIGHT_KEY: a step of Magenta / Giallo, log10 of the printer's light: 30 of them do to a
+ * mid grey what they do on Nessuno (about 0.33 of density, over the print's slope of ~3); about 4.5 of a lab's printer points, 0.025 each. FLARE: the
+ * stray light of a cinema, share of the white: the 2383's black alone (L* 0.5) reads as a hole on a phone. A choice, by eye: not measured. */
+const LIGHT_KEY = 0.0037, FLARE = 0.003;
+/** The print's keys: `auto`: [the level (EV) that prints as mid grey, the light's cast on each layer] (app.js printLights). Luminosità moves the light
+ * that grey is printed at, as on Nessuno; a layer with more of the printer's light has more dye, so + (verde, blu) is less of it. */
+export const printKeys = (u, [aim_ev, r, g, b]) => ({ aim_ev, aim_y: 0.18 * 2 ** (u.nbBright * LAB_D_EV), lights: [r, g - u.mshift * LIGHT_KEY, b - u.yshift * LIGHT_KEY], flare: FLARE });
 /** What the stocks' grain shares (engine GrainParams); each stock's own crystals and dye clouds: films.js `grain`. How it runs along
  * the tones, fitted on real scans (eval/grain/README.md): in colour a few fast crystals carry the shadows and the mids (a fifth of the
  * density, saturating early); silver has one population whose noise grows with the density (variance ~ D, Siedentopf). layer_coupling:

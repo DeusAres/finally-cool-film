@@ -162,6 +162,8 @@ pub struct Pipeline {
     frontier: Option<Arc<FrontierRuntime>>,
     /// Narrowband scan LUT (scan_film on a negative with `scanner.model="narrowband"`) and its key.
     narrowband: Option<Arc<(crate::frontier::FrontierLut, String)>>,
+    /// Projection print LUT (scan_film on a negative with `scanner.model="projection"`) and its key.
+    projection: Option<Arc<(crate::frontier::FrontierLut, String)>>,
     /// Which construction this is (a process-wide count; `with_params` keeps it): part of `film_stage_key`, so two engines
     /// never share a cached film stage.
     instance: u64,
@@ -206,6 +208,7 @@ impl Pipeline {
         self.params = params;
         self.refresh_frontier();
         self.refresh_narrowband();
+        self.refresh_projection();
         self
     }
 
@@ -220,9 +223,9 @@ impl Pipeline {
             && params.scanner.model.as_deref() == Some("frontier")
     }
 
-    /// The scan LUT the scan stage uses instead of the spectral scan: the Frontier's or the narrowband scan's.
+    /// The scan LUT the scan stage uses instead of the spectral scan: the Frontier's, the narrowband scan's or the projection print's.
     fn scan_lut(&self) -> Option<&crate::frontier::FrontierLut> {
-        self.frontier.as_deref().map(|f| f.lut()).or(self.narrowband.as_deref().map(|n| &n.0))
+        self.frontier.as_deref().map(|f| f.lut()).or(self.narrowband.as_deref().or(self.projection.as_deref()).map(|n| &n.0))
     }
 
     /// Everything the film stage (input → exposure → halation → density → DIR → grain) depends on, hashed: the params with
@@ -258,7 +261,7 @@ impl Pipeline {
 
     /// Whether the scan stage uses a scan LUT (without building the Frontier's).
     fn has_scan_lut(&self) -> bool {
-        self.frontier.is_some() || self.narrowband.is_some()
+        self.scan_lut().is_some()
     }
 
     /// (Re)build the narrowband scan LUT when `scanner.model = "narrowband"` and its inputs changed (with the film-type setup,
@@ -285,6 +288,25 @@ impl Pipeline {
             crate::narrowband::scan_lut(&self.film, nb, dmin, dmax, steps)
         };
         self.narrowband = Some(Arc::new((lut, key)));
+    }
+
+    /// (Re)build the projection print's LUT when `scanner.model = "projection"` and its inputs changed.
+    fn refresh_projection(&mut self) {
+        let p = &self.params;
+        if !(p.io.scan_film && self.film.is_negative() && p.scanner.model.as_deref() == Some("projection")) {
+            self.projection = None;
+            return;
+        }
+        let keys = &p.scanner.projection;
+        let development = (&p.film_render.dir_couplers, p.film_render.density_curve_gamma, &p.io.input_color_space, &p.io.output_color_space);
+        let key = serde_json::to_string(&(keys, p.film_render.grain.density_min, p.settings.lut_resolution, development)).unwrap_or_default();
+        if self.projection.as_ref().is_some_and(|n| n.1 == key) {
+            return;
+        }
+        let (dmin, dmax) = stages::scanning::scanner_lut_bounds(&self.film, p);
+        let grey = self.grey_ramp_cmy(p, &[keys.aim_ev])[0];
+        self.projection = crate::projection::Printer::new(&self.film, &self.print, &p.io.output_color_space)
+            .map(|printer| Arc::new((crate::projection::scan_lut(&printer, keys, grey, dmin, dmax, p.settings.lut_resolution as usize), key)));
     }
 
     /// Developed film density of a uniform grey (0.18 x 2^ev, no grain, the given development) at each of `evs`: the stock's
@@ -435,6 +457,7 @@ impl Pipeline {
             output_gamut,
             frontier: None,
             narrowband: None,
+            projection: None,
             instance: next_instance(),
         }
     }
@@ -715,10 +738,12 @@ impl Pipeline {
             output_gamut,
             frontier: None,
             narrowband: None,
+            projection: None,
             instance: next_instance(),
         };
         pipeline.refresh_frontier();
         pipeline.refresh_narrowband();
+        pipeline.refresh_projection();
         Ok(pipeline)
     }
 

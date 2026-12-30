@@ -92,8 +92,9 @@ fn merge(dst: &mut Value, src: Value) {
 }
 
 /// App params + `overrides` (a JSON file's content, or `{}`) on the engine defaults.
-/// `overrides["film"]` (optional): the stock's profile name, Gold 200 without it.
+/// `overrides["film"]` (optional): the stock's profile name, Gold 200 without it; `overrides["paper"]`: the print's (the app: films.js `paperOf`).
 pub fn build(mut overrides: Value, data_dir: &Path) -> Result<EngineRenderer, String> {
+    let paper = overrides.as_object_mut().and_then(|o| o.remove("paper"));
     let film = overrides.as_object_mut().and_then(|o| o.remove("film"));
     let film = film.as_ref().and_then(Value::as_str).unwrap_or(FILM);
     let mut params = serde_json::to_value(RuntimeParams::default()).map_err(|e| e.to_string())?;
@@ -105,7 +106,7 @@ pub fn build(mut overrides: Value, data_dir: &Path) -> Result<EngineRenderer, St
         return Err("the harness measures sRGB or BT.2020 primaries with the sRGB transfer (io.output_color_space)".into());
     }
     let film = profile::load_profile_by_name(data_dir, film).map_err(|e| e.to_string())?;
-    let print = profile::load_profile_by_name(data_dir, PAPER).map_err(|e| e.to_string())?;
+    let print = profile::load_profile_by_name(data_dir, paper.as_ref().and_then(Value::as_str).unwrap_or(PAPER)).map_err(|e| e.to_string())?;
     let pipeline = Pipeline::new_with_spectral(film, print, params, data_dir)?;
     Ok(EngineRenderer(pipeline))
 }

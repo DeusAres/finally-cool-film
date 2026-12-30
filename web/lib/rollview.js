@@ -24,7 +24,7 @@ const KEYS = [['ev', 'Esposizione'], ['temp', 'Temperatura']];
 const json = JSON.stringify;
 const filmIn = (st) => filmOf(st.film).id;
 /** `st` with stock `id` (a state without one is Gold 200's: app.js UI2_SNAPSHOT). */
-const withFilm = (st, id) => { const { film: _, ...rest } = st; return id === FILM_DEFAULT ? rest : { ...rest, film: id }; };
+const withFilm = (st, id, cineScan = st.cineScan) => { const { film: _, cineScan: __, ...rest } = st; return { ...rest, ...(id === FILM_DEFAULT ? {} : { film: id }), ...(filmOf(id).cine && cineScan ? { cineScan } : {}) }; };
 
 /** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), whileOpening(fn, held), autoOn(): the
  * scanner's Auto is on, exporting(): an export runs, grow(img, from, here), grown(), shrink(to): between a cell and
@@ -78,7 +78,7 @@ export function initRoll(api) {
     ui.place(cur, n, seen(), movies(), !!it && isMovie(it.file));
     if (!it) return;
     const mixed = (of) => new Set(items.map((x) => shown(x).state).filter(Boolean).map(of)).size > 1, whose = `${wordOf(it)} ${cur + 1}`;
-    ui.lookBar(q('.u2rec'), { film: mixed(filmIn) && whose, scan: mixed((st) => scannerFor(filmIn(st), st.scanner)) && whose });
+    ui.lookBar(q('.u2rec'), { film: mixed(filmIn) && whose, scan: mixed((st) => scannerFor(filmIn(st), st.scanner, st.cineScan)) && whose });
     q('.u2pt b').textContent = `${isMovie(it.file) ? 'Video' : 'Foto'} ${cur + 1}`;
     for (const [id] of KEYS) {
       const k = q(`[data-id=${id}]`), v = id === 'ev' ? evOf(it) : shown(it).state?.v[id];
@@ -177,8 +177,8 @@ export function initRoll(api) {
   function append(files) {
     if (!live) return start([...items.map((it) => it.file), ...files]);
     const had = new Set(items.map((it) => `${it.file.name}|${it.file.size}`)), more = files.filter((f) => !had.has(`${f.name}|${f.size}`)).map(itemOf);
-    const { film, scanner, v } = api.now().state;
-    items = [...items, ...more]; settle(more, { ...withFilm(live.hist[0], filmOf(film).id), scanner, v });
+    const { film, scanner, cineScan, v } = api.now().state;
+    items = [...items, ...more]; settle(more, { ...withFilm(live.hist[0], filmOf(film).id), scanner, ...(cineScan ? { cineScan } : {}), v });
     paint(); soon(); keep();
     if (more.length < files.length) ui.note(more.length ? `Aggiunte ${more.length}: le altre c’erano già` : 'C’erano già');
     return more;
@@ -222,11 +222,12 @@ export function initRoll(api) {
   /** What changed between the edit states `from` and `to` of the photo in hand, on those that had the same as it (`all`: on every one). */
   function spread(from, to, all = false) {
     const auto = api.autoOn(), keys = Object.keys(to.v).filter((id) => id !== 'ev' && !same(from.v[id], to.v[id]) && !(auto && AUTO_KEYS.includes(id)));
-    const filmed = filmIn(from) !== filmIn(to), scanned = from.scanner !== to.scanner;
+    const filmed = filmIn(from) !== filmIn(to), scanned = from.scanner !== to.scanner, cined = !filmed && from.cineScan !== to.cineScan;
     return each((st, it) => {
       let next = st;
       const set = (x) => { next = { ...next, ...x }; };
-      if (filmed && (all || filmIn(st) === filmIn(from))) next = withFilm(next, filmIn(to));
+      if (filmed && (all || filmIn(st) === filmIn(from))) next = withFilm(next, filmIn(to), to.cineScan);
+      if (cined && filmIn(next) === filmIn(to) && (all || next.cineScan === from.cineScan)) set({ cineScan: to.cineScan });
       if (scanned && (all || st.scanner === from.scanner)) set({ scanner: to.scanner });
       const v = Object.fromEntries(keys.filter((id) => all || same(valueIn(st, id), from.v[id])).map((id) => [id, to.v[id]]));
       if (Object.keys(v).length) set({ v: { ...next.v, ...v } });

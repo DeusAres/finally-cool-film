@@ -14,7 +14,8 @@ const makerOf = (id) => { const m = filmOf(id).name.split(' ')[0]; return MAKERS
 const STOCKS = MAKERS.flatMap((m) => FILMS.filter((f) => makerOf(f.id) === m));
 export const STOCK_IDS = STOCKS.map((f) => f.id);
 // The scanners as bands: colours of ours, away from the films' (a choice); their words are theirs in short (tips.js scanNone..)
-const SCAN_BANDS = [['scanNone', 'Nessuno', 'Solo la pellicola', '#dfe2e4'], ['scanFrontier', 'Frontier', 'Più contrasto', '#a9c3d4'], ['scanNoritsu', 'Noritsu', 'Ombre calde, colori pieni', '#dcb98f']];
+const SCAN_BANDS = [['scanNone', 'Nessuno', 'Solo la pellicola', '#dfe2e4'], ['scanFrontier', 'Frontier', 'Più contrasto', '#a9c3d4'], ['scanNoritsu', 'Noritsu', 'Ombre calde, colori pieni', '#dcb98f'],
+  ['scanPrint', 'Cinema', 'Stampata e proiettata', '#d9a3a0']];
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 const LONG = 12;   // letters: a longer name (Sun-kissed 400) is set smaller when open, beside its words and the tick
@@ -178,13 +179,13 @@ export function syncLookBar(bar, film, scanner, whose = {}) {
 }
 
 /** The whole picker. Phone: the makers and Fatto in `bar`, the pages in `body` and their names under them; desktop: the two tabs in `bar`, the bands (or the
- * presets) and the scanner in `body`. `api`: { film: { value, choose }, scan: { value, choose }: as bandList's; aim({ film } or { scan } or null), hold(on);
+ * presets) and the scanner in `body`. `api`: { film: { value, choose }, scan: { items(): the ids of its bands, value, choose }: as bandList's; aim({ film } or { scan } or null), hold(on);
  * scanner(host), presets(host): draw that part in `host`, now; page(id): the page in sight; done() }. Returns { show(page), sync(), aimed(), settle(): a wheel still turning stops }. */
 export function filmPicker(bar, body, api) {
   bar.innerHTML = `<div class="u2seg" role="tablist"></div><b class="u2pkt"></b><button class="u2ib u2pri" id="u2pkdone">Fatto</button>`;
   body.insertAdjacentHTML('beforeend', '<div class="u2pklist"></div><div class="u2pkscan"></div><div class="u2pktabs"><div class="u2seg" role="tablist" aria-label="Look"></div></div>');
   const list = body.querySelector('.u2pklist'), under = body.querySelector('.u2pkscan'), top = bar.firstElementChild, tabs = body.querySelector('.u2pktabs .u2seg');
-  let page = null, films = null, scans = null, desk = null;   // desk: which of the two is drawn
+  let page = null, films = null, scans = null, scansFor = '', desk = null;   // desk: which of the two is drawn
   const tab = (id, name) => `<button role="tab" data-tab="${id}">${name}</button>`;
   const light = (seg, id) => seg.querySelectorAll('button').forEach((b) => { const on = b.dataset.tab === id; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
   const maker = () => light(top, makerOf(films.at()));
@@ -196,11 +197,18 @@ export function filmPicker(bar, body, api) {
     top.innerHTML = MAKERS.map((m) => tab(m, m)).join(''); tabs.innerHTML = PAGES.map((t) => tab(...t)).join('');
     list.innerHTML = '<div data-page="films" class="u2bands"></div><div data-page="scan" class="u2pkscans"><div class="u2bands"></div><div class="u2pkauto"></div></div><div data-page="presets" class="u2pkpre"></div>';
     films = filmWheel(host('films'), { ...api.film, aim: aimFilm, hold: api.hold });
-    const box = host('scan').firstElementChild; box.setAttribute('aria-label', 'Scanner');
-    scans = bandList(box, { ...api.scan, items: SCAN_BANDS.map(scanBand), aim: aimScan, hold: api.hold });
+    scansFor = '';
+  }
+  /** The scanners' bands: those of the stock in hand (a movie one has its own). */
+  function scanList() {
+    const ids = api.scan.items();
+    if (scansFor === ids.join()) return;
+    scansFor = ids.join();
+    const box = document.createElement('div'); box.className = 'u2bands'; box.setAttribute('aria-label', 'Scanner'); host('scan').firstElementChild.replaceWith(box);
+    scans = bandList(box, { ...api.scan, items: SCAN_BANDS.filter(([b]) => ids.includes(b)).map(scanBand), aim: aimScan, hold: api.hold });
   }
   function draw(id) {   // what a page shows now
-    if (id === 'films') { films.mark(); maker(); } else if (id === 'scan') { scans.mark(); api.scanner(host('scan').lastElementChild); } else api.presets(host('presets'));
+    if (id === 'films') { films.mark(); maker(); } else if (id === 'scan') { scanList(); scans.mark(); api.scanner(host('scan').lastElementChild); } else api.presets(host('presets'));
   }
   function turned(id) {   // to page `id`
     if (id === page) return;

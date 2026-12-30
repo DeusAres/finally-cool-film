@@ -27,7 +27,7 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // layer (R, G, B) takes of the wide one. Fitted on the data sheets' MTF, eval/mtf/README.md; no sheet publishes one for Gold, Ultramax (from the
 // real charts' edges, against Portra 400's), the Ilfords, Phoenix and Sun-kissed (a like stock's: estimates).
 // interimage: the share of Gold's interimage effect the film has (none given: 1).
-// cine: a movie camera's stock (user, 2026-12-28: for videos, and for photos too): no photo lab's scanner ever read it (scannerFor below). The grain and the
+// cine: a movie camera's stock (user, 2026-12-28: for videos, and for photos too): no photo lab's scanner ever read it (readersOf below). The grain and the
 // scatter of the two are the like Portra's (160's for 50D, 400's for 250D), and they have no character: estimates, no real scans to fit.
 // iso: the box speed (ISO, as each stock is named), what a film camera's meter is set to: app.js cameraEv.
 // character: the stock's own rendering as real lab scans show it, relative to Gold 200 (engine FilmCharacter: contrast and
@@ -167,9 +167,15 @@ const blueEased = (matrix = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]) => matrix.map(([r
   const blue = b + (c === 2 ? 1 : 0);
   return [r, g + BLUE_EASE * blue, b - BLUE_EASE * blue];
 });
-/** The scanner stock `id` is read with when `chosen` is the one asked for: a movie stock's is always 'none'. The choice stays as it is (the edit states, the
- * presets and the store hold it), so it is there again with the next photo film. */
-export const scannerFor = (id, chosen) => (filmOf(id).cine ? 'none' : chosen);
+/** How stock `id` can be read, first to last: a photo film alone or by a lab's scanner; a movie's, that no photo lab ever scanned, alone or printed
+ * on Kodak 2383 and projected (engine projection.rs). */
+export const readersOf = (id) => (filmOf(id).cine ? ['none', 'print'] : ['none', 'frontier', 'noritsu']);
+/** What stock `id` is read with: the lab scanner chosen for the photo films, `cineScan` for the movie ones. Two choices, each kept while the other is in
+ * use (the edit states, the presets and the store hold both). A state from before the print (8.6) has no `cineScan`: 'none', as it was. */
+export const scannerFor = (id, chosen, cineScan = 'none') => (filmOf(id).cine ? cineScan : chosen);
+/** The print film of stock `id`'s engine: the movie stocks' 2383. The others' is never printed on (the scanner reads the negative), but the engine needs one. */
+export const paperOf = (id) => (filmOf(id).cine ? 'kodak_2383' : PAPER);
+export const PAPER = 'kodak_portra_endura';
 /** What the interface shows of stock `id`: its FILM_CARD, the group (kind: 'color' / 'bw'), the ISO, the name without the ISO (under) and the grain's step (step: 1, fine, .. GRAIN_STEPS). */
 export const filmCard = (id) => {
   const { id: key, short, name, iso, grain: { bw } } = filmOf(id), kind = bw ? 'bw' : 'color', { grain, ...card } = FILM_CARD[key];

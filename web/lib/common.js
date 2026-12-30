@@ -2,17 +2,16 @@
 import init, * as sf from '../pkg/spektrafilm_wasm.js';
 import { LIN8, P3_TO_REC2020, displayGain } from './color.js';
 import { stripRows, turnRows } from './util.js';
-import { FILM_DEFAULT, profilePath } from './films.js';
+import { FILM_DEFAULT, PAPER, paperOf, profilePath } from './films.js';
 import { INPUT_WGSL } from './lens-gpu.js';
 import { OUTPUT_WGSL } from './output.js';
 
-export { sf };
+export { sf, PAPER };
 
-export const PAPER = 'kodak_portra_endura';
 // Fetched at boot: the default stock's profile (the other stocks' when chosen, loadFilm), the paper, the spectral LUT.
 const DATA_FILES = [
   profilePath(FILM_DEFAULT),
-  'profiles/kodak_portra_endura.json',
+  `profiles/${PAPER}.json`,
   'luts/spectral_upsampling/irradiance_xy_tc.f16p',
   'filters/neutral_print_filters.json',
 ];
@@ -79,7 +78,7 @@ function registerData(p) {
   return registered.get(p);
 }
 /** Make stock `id`'s profile visible to the engine (fetched the first time; after bootEngine). */
-export const loadFilm = (id) => registerData(profilePath(id));
+export const loadFilm = (id) => Promise.all([registerData(profilePath(id)), registerData(`profiles/${paperOf(id)}.json`)]);
 
 /** One engine render: the GPU chain (async) or the CPU path, always a promise. */
 export const run = (eng, { rgb, w, h }, gpu) => (gpu ? eng.process_gpu(rgb, w, h) : Promise.resolve(eng.process(rgb, w, h)));

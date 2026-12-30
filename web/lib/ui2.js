@@ -53,12 +53,14 @@ const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner
 /** The look of a snapshot (or of a preset: the same shape), what a preset saves and Libreria's Copia takes (user 2026-12-06:
  * "copia tutto quello che salverebbe un preset"): { film, scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn.
  * The stock always: a snapshot without one is Gold 200's (app.js UI2_SNAPSHOT), so is a preset saved before the stocks (5.0),
- * tuned on it. No scanner with a movie stock, which has none (films.js scannerFor): the photo's own choice waits for the next photo film. */
-export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(s.scanner && !filmOf(s.film).cine ? { scanner: s.scanner } : {}),
+ * tuned on it. A movie stock's scanner is its own (films.js scannerFor): the photo films' choice waits for the next of them. */
+export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(filmOf(s.film).cine ? { cineScan: s.cineScan ?? 'none' } : s.scanner ? { scanner: s.scanner } : {}),
   v: Object.fromEntries(PRESET_IDS.map((id) => [id, s.v?.[id]]).filter(([, v]) => v !== undefined)) });
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Short names for the strip (the full label, from the row, is the big slider's title).
-const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu'];
+const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu', 'scanPrint'];
+/** Those the stock in hand can be read with: the page hides the others (app.js showScanner). */
+const scans = () => SCANS.filter((b) => $(b) && !$(b).hidden);
 const SHORT = { gauge: 'Formato', wear: 'Usura', moment: 'Punto', stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temperat.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
@@ -433,10 +435,10 @@ export function initUI2(api) {
   const canvases = {};   // phone: each wheel's canvas, kept: a pane is written anew at every edit
   function sliderPane(id) {
     if (id === 'scan') {
-      const on = (b) => $(b).getAttribute('aria-checked') === 'true', cur = SCANS.filter($).find(on);
+      const on = (b) => $(b).getAttribute('aria-checked') === 'true', cur = scans().find(on);
       return `<div class="u2tool" data-id="scan"><div class="u2top"><span class="u2name">Scanner</span></div>
-      <div class="u2seg" role="radiogroup" aria-label="Scanner">${SCANS.filter($).map((b) => `<button role="radio" aria-checked="${on(b)}" data-scan="${b}" class="${on(b) ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div>
-      <div class="u2sayrow"><button class="u2sauto" aria-pressed="${api.scanAuto.on()}"${cur === 'scanNone' ? ' disabled' : ''}>Auto</button><p class="u2say">${api.scanAuto.applied() && cur !== 'scanNone' ? scanSaid() : tipText(filmOf($('stock').value).cine ? 'scanCine' : cur) || ''}</p></div></div>`;
+      <div class="u2seg" role="radiogroup" aria-label="Scanner">${scans().map((b) => `<button role="radio" aria-checked="${on(b)}" data-scan="${b}" class="${on(b) ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div>
+      <div class="u2sayrow"><button class="u2sauto" aria-pressed="${api.scanAuto.on()}"${labNow() ? '' : ' disabled'}>Auto</button><p class="u2say">${api.scanAuto.applied() && labNow() ? scanSaid() : tipText(cur) || ''}</p></div></div>`;
     }
     const el = $(id), name = labelOf(id);
     // the tool's own button, between the steps
@@ -450,21 +452,22 @@ export function initUI2(api) {
         <button class="u2step" data-step="-1" aria-label="${name}: ${stepSays(id, -1)[1]}">${svg(stepSays(id, -1)[0])}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: ${stepSays(id, 1)[1]}">${svg(stepSays(id, 1)[0])}</button>
         <button class="u2reset" aria-label="Azzera ${name}" title="Azzera"${modified(id) ? '' : ' disabled'}>${svg('reset')}<span>Azzera</span></button></div></div>`;
   }
-  const SCAN_KIND = { scanNone: 'none', scanFrontier: 'frontier', scanNoritsu: 'noritsu' };
-  const SCANNER_NAME = { none: 'Nessuno', frontier: 'Frontier', noritsu: 'Noritsu' };
+  const SCAN_KIND = { scanNone: 'none', scanFrontier: 'frontier', scanNoritsu: 'noritsu', scanPrint: 'print' };
+  const SCANNER_NAME = { none: 'Nessuno', frontier: 'Frontier', noritsu: 'Noritsu', print: 'Cinema' };
+  const labNow = () => ['frontier', 'noritsu'].includes(scannerNow());   // Auto turns a lab's keys: the others have none
   const scannerNow = () => SCAN_KIND[SCANS.find((b) => $(b)?.getAttribute('aria-checked') === 'true')] || 'none';
   /** The photo has preset `p`'s look now. */
   function wears(p) {
     const now = lookOf(api.snapshot()), look = lookOf(p);
-    return look.film === now.film && (!look.scanner || look.scanner === now.scanner) && Object.entries(look.v).every(([id, v]) => String(now.v[id]) === String(v));
+    return look.film === now.film && look.cineScan === now.cineScan && (!look.scanner || look.scanner === now.scanner) && Object.entries(look.v).every(([id, v]) => String(now.v[id]) === String(v));
   }
   function presetsPane() {
     const list = loadPresets();
     return `<div class="u2pre"><div class="u2pnew"><input type="text" class="u2pname" placeholder="Nome del preset" maxlength="40" enterkeyhint="done" aria-label="Nome del preset">
       <button class="u2psave">Salva questo look</button></div>
       <div class="u2plist">${list.length ? list.map((p, i) => {
-    const film = filmCard(p.film), on = wears(p);
-    return `<div class="u2pitem${on ? ' on' : ''}" style="--label:${film.label}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><span><b>${esc(p.name)}</b><small>${esc(filmOf(p.film).short)}${p.scanner ? ` · ${SCANNER_NAME[p.scanner] ?? ''}` : ''}</small></span>${on ? svg('check') : ''}</button>
+    const film = filmCard(p.film), on = wears(p), scan = SCANNER_NAME[scannerFor(p.film, p.scanner, p.cineScan)];
+    return `<div class="u2pitem${on ? ' on' : ''}" style="--label:${film.label}"><button class="u2papply" data-i="${i}" aria-pressed="${on}"><span><b>${esc(p.name)}</b><small>${esc(filmOf(p.film).short)}${scan ? ` · ${scan}` : ''}</small></span>${on ? svg('check') : ''}</button>
         <button class="u2pdel" data-i="${i}" aria-label="Elimina ${esc(p.name)}">${svg('trash')}</button></div>`;
   }).join('')
         : '<div class="u2pempty">Un preset è un look da riusare: pellicola, scanner, effetti, bordo e cornice. Regola, dai un nome e salva.</div>'}</div></div>`;
@@ -525,7 +528,7 @@ export function initUI2(api) {
       haptic(); pill.developing();
       await api.landed();   // a turn on its way is part of the state the look is laid on
       const look = lookOf(p), snap = api.snapshot();
-      await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, v: { ...snap.v, ...look.v } });
+      await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, cineScan: look.cineScan, v: { ...snap.v, ...look.v } });
       commit();
       redrawPresets();   // the one worn is marked
     });
@@ -662,10 +665,10 @@ export function initUI2(api) {
   let forSheet = null;   // a choice made in it may still be landing after Fatto (a film takes a render): { sheet: every photo's, not only the opened one's }; null: nothing on its way
   const picker = filmPicker(document.querySelector('.u2pkbar'), $('u2pk'), {
     film: { value: () => $('stock').value, choose: chooseFilm },
-    scan: { value: () => SCANS.find((b) => $(b).getAttribute('aria-checked') === 'true'), choose: chooseScan },
+    scan: { items: scans, value: () => SCANS.find((b) => $(b).getAttribute('aria-checked') === 'true'), choose: chooseScan },
     done: () => closePicker(), hold: (on) => api.peek.hold(on),
-    aim: (x) => api.peek.aim({ film: x?.film ?? $('stock').value, scanner: x?.scan ? scannerFor($('stock').value, SCAN_KIND[x.scan]) : api.scannerWith(x?.film ?? $('stock').value) }),
-    page: (id) => api.peek.open(() => (id === 'films' ? STOCK_IDS.map((film) => ({ film, scanner: api.scannerWith(film) })) : id === 'scan' ? SCANS.map((b) => ({ film: $('stock').value, scanner: scannerFor($('stock').value, SCAN_KIND[b]) })) : [])),
+    aim: (x) => api.peek.aim({ film: x?.film ?? $('stock').value, scanner: x?.scan ? SCAN_KIND[x.scan] : api.scannerWith(x?.film ?? $('stock').value) }),
+    page: (id) => api.peek.open(() => (id === 'films' ? STOCK_IDS.map((film) => ({ film, scanner: api.scannerWith(film) })) : id === 'scan' ? scans().map((b) => ({ film: $('stock').value, scanner: SCAN_KIND[b] })) : [])),
     scanner: (host) => { host.innerHTML = sliderPane('scan'); wireOne(host.firstElementChild, 'scan'); },
     presets: (host) => { const typed = host.querySelector('.u2pname')?.value ?? '', y = host.querySelector('.u2plist')?.scrollTop ?? 0; host.innerHTML = presetsPane(); wirePresets(host); host.querySelector('.u2pname').value = typed; host.querySelector('.u2plist').scrollTop = y; },
   });
@@ -675,8 +678,8 @@ export function initUI2(api) {
     if (!tools.hidden) pill.developing();
     syncDock();
   }
-  /** Likewise for a scanner: its own button of the page applies it, or says why not (app.js). */
-  function chooseScan(b) { const kind = SCAN_KIND[b]; $(b).click(); haptic(); if (scannerFor($('stock').value, kind) === kind) pill.developing(); }
+  /** Likewise for a scanner: its own button of the page applies it. */
+  function chooseScan(b) { $(b).click(); haptic(); pill.developing(); }
   // the roll's other photos, from the picker: the two arrows on the photo, or a finger across it
   $('stage').insertAdjacentHTML('beforeend', `<button class="u2pkgo prev overlay" aria-label="Foto prima">${svg('left')}</button><button class="u2pkgo next overlay" aria-label="Foto dopo">${svg('right')}</button>`);
   const pkGo = [...document.querySelectorAll('.u2pkgo')], another = (d) => { picker.settle(); roll.go(d); };
@@ -826,7 +829,7 @@ export function initUI2(api) {
     const cell = (t, name, value, mod = false) => `<button class="u2cell${mod ? ' mod' : ''}" data-go="${t}"><small>${name}</small><b>${esc(value)}</b></button>`;
     const cells = (ids) => ids.map((t) => cell(t, TR_NAMES[t] || CELL[t] || labelOf(t), says(t), isMod(t))).join('');
     const part = (name, html, extra = '') => `<h3>${name}${extra}</h3><div class="u2cells">${html}</div>`;
-    const worn = loadPresets().find(wears), sauto = scannerNow() === 'none' ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`;
+    const worn = loadPresets().find(wears), sauto = !labNow() ? '' : `<button class="u2sauto" aria-pressed="${api.scanAuto.on()}">Auto</button>`;
     const [grid, tilt, ...others] = trTools();
     sheet('Tutti i comandi', `${api.movie() ? part('Cinepresa', cells(toolsOf('cine'))) : ''}${part('Base', cell('stock', 'Pellicola', filmOf($('stock').value).short) + cells(toolsOf('base')) + cell('presets', 'Preset', worn?.name ?? 'nessuno'))}
       ${part('Scanner', cell('scan', 'Scanner', SCANNER_NAME[scannerNow()]) + cells(toolsOf('scanner').filter((id) => id !== 'scan')), sauto)}

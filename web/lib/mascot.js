@@ -99,11 +99,11 @@ export function fitAgainst(s, ref) {
 
 const SHORT_OF = { labSat: 'Saturazione', vibrance: 'Vividezza', temp: 'Temperatura' };
 
-/** The first advice for statistics `s` (analyse), or null. `scanner`: 'none' | 'frontier' | 'noritsu'; `has(id)`: the tool
+/** The first advice for statistics `s` (analyse), or null. `scanner`: 'none' | 'print' | 'frontier' | 'noritsu'; `has(id)`: the tool
  * is shown; `ref`: the statistics of the same frame as this scanner gives it with every slider at its default, or null;
  * `modified(id)`: moved from its default. Advice: { key, text, tool }. */
 export function advise(s, scanner, has, ref = null, modified = () => false, bw = false) {
-  const lab = scanner !== 'none', pct = (v) => `${v < 10 ? num(v, 1) : Math.round(v)}%`;
+  const lab = scanner === 'frontier' || scanner === 'noritsu', pct = (v) => `${v < 10 ? num(v, 1) : Math.round(v)}%`;
   const pick = (...ids) => ids.find((id) => has(id)) || null;
   const bright = lab ? pick('labD', 'ev') : pick('nbBright', 'ev'), brightName = bright === 'labD' ? 'Densità' : bright === 'nbBright' ? 'Luminosità' : 'Esposizione';
   if (s.whitePct > WHITE_CLIP_PCT) {
@@ -198,7 +198,7 @@ const CSS = `
 const BRIEF = { white: 'Bianchi bruciati', black: 'Neri chiusi', dark: 'Un po’ scura', light: 'Molto chiara', cast: 'I colori virano', sat: 'Colori fuori misura' };
 
 /** The mascot in `stage` (the photo's container). host: { brief(): the button its advice is told in, instead of here (rollview.js: a canvas for it, a
- * line; undefined: nowhere now, null: here), scanner(): 'none'|'frontier'|'noritsu', bw(): a black-and-white film, has(id), openTool(id),
+ * line; undefined: nowhere now, null: here), scanner(): 'none'|'print'|'frontier'|'noritsu', bw(): a black-and-white film, has(id), openTool(id),
  * name(id): the tool's short name, modified(id), renderDefault(key): Promise of the frame as the scanner shown gives it with
  * every slider at its default (ImageData; null when `key` is no longer what is shown) }.
  * Returns { update(img, look): analyse a newly rendered frame (debounced; look: { key: what its default render depends on,
