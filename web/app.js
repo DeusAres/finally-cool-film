@@ -412,7 +412,8 @@ const htOn = ({ u, scanner, photo }) => scanner === 'frontier' && !onMovie(photo
 /** photo.hyper: the Hyper Tone map of the output frame (lib/hypertone.js): built from the thumb at HYPER_THUMB_PX once per photo
  * and scanner density (photo.hyperBase, whose `areas` are the costly part), then turned and cropped like the render, a cheap
  * resample of the smooth map, so a Raddrizza drag or a crop does not rebuild it. */
-function syncHyperMap({ u, crop, photo, auto }) {
+function syncHyperMap(s) {
+  const { u, crop, photo, auto } = s;
   // The thumb as the scanner renders it, as on the machine (Hypertone dodges the scanned image): Auto's exposure + baseline (v4 has
   // no exposure slider) and the AutoSetup's density key (EV). Without the key a dark backlit frame that AutoSetup lifts by 2 EV
   // left its sky outside the map's dead zone: Hyper Tone luci 5 did nothing while the sky lost its blue (sunset, measured).
