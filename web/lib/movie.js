@@ -5,6 +5,7 @@ import { openSdrSource, pickSdrCodec, CS709, VUI709 } from '../vendor/fcv/app/li
 import { colorPlan } from '../vendor/fcv/app/lib/colorinfo.js';
 import { patchHvcC } from '../vendor/fcv/app/lib/hevc-vui.js';
 import { newMade } from './catalog.js';
+import { MARKER } from './exif.js';
 import { STRIDE } from './cine.js';
 
 export const SHORT_SIDE = 1080;   // the finished video's, px
@@ -14,7 +15,7 @@ const KEY_S = 2;             // a key frame every 2 s (a choice)
 
 const CLIPS = 2;               // kept open, each with up to 8 MB of its file read (mediabunny's own cache): the one on screen and one a thumbnail is made of
 const clips = new Map();       // File -> its clip (a promise), the last used at the end
-/** The clip of `file`: { times (µs), seconds, w, h (upright), src, rot, tracks, sound }. */
+/** The clip of `file`: { times (µs), seconds, w, h (upright), src, rot, tracks, sound, tags (tagsOf) }. */
 export function openClip(file, log) {
   const c = clips.get(file) ?? readClip(file, log).catch((e) => { clips.delete(file); throw unreadable(e, log); });
   clips.delete(file); clips.set(file, c);
@@ -33,9 +34,9 @@ async function readClip(file, log) {
   for await (const p of new MB.EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true })) if (p.timestamp >= 0) times.push(Math.round(p.timestamp * 1e6));
   times.sort((a, b) => a - b);
   const src = await openSdrSource({ MB, track, log: (t) => log(`video: ${t}`), plan: colorPlan('sdr', await track.getColorSpace()) }), rot = track.rotation / 90;
-  const tracks = await input.getAudioTracks();
+  const tracks = await input.getAudioTracks(), tags = tagsOf(await input.getMetadataTags().catch(() => ({})), file);
   // sound: 'yes', its AAC track (an iPhone's spatial one beside it is not for a browser), copied as it is; 'other': only of a kind that is not copied; 'none'
-  return { times, src, rot, tracks, sound: tracks.some((t) => t.codec === 'aac') ? 'yes' : tracks.length ? 'other' : 'none', seconds: (times.at(-1) - times[0]) / 1e6, w: rot & 1 ? src.height : src.width, h: rot & 1 ? src.width : src.height };
+  return { times, src, rot, tracks, tags, sound: tracks.some((t) => t.codec === 'aac') ? 'yes' : tracks.length ? 'other' : 'none', seconds: (times.at(-1) - times[0]) / 1e6, w: rot & 1 ? src.height : src.width, h: rot & 1 ? src.width : src.height };
 }
 /** The source frames nearest to each tick of `fps`, from the share `at` of the clip: [{ ts, dur, at }] in µs, at most `most`. A slower clip keeps its own. */
 export function pickFrames({ times }, fps, at = 0, most = Infinity) {
@@ -103,24 +104,49 @@ function toFrame(px, w, h, lut, nv, timestamp, duration) {
   return new VideoFrame(nv, { format: 'NV12', codedWidth: w, codedHeight: h, timestamp, duration, colorSpace: CS709 });
 }
 
+// ---------- when, where and with what it was shot ----------
+const QT = 'com.apple.quicktime.', KEPT = ['creationdate', 'location.ISO6709', 'make', 'model'];   // what a saved photo keeps too (exif.js); the date has its time zone
+/** What the finished video keeps of the shot video's: { when (a Date), keys: [[name, text]] }. Without the camera's own date, the file's. */
+function tagsOf({ raw = {}, creationTime }, file) {
+  const keys = KEPT.map((k) => [QT + k, raw[QT + k]]).filter(([, v]) => typeof v === 'string' && v);
+  const shot = new Date(keys[0]?.[0] === `${QT}creationdate` ? keys[0][1].replace(/([+-]\d\d)(\d\d)$/, '$1:$2') : NaN), when = +shot ? shot : creationTime ?? new Date(file.lastModified);
+  if (!+shot) keys.unshift([`${QT}creationdate`, `${when.toISOString().slice(0, 19)}Z`]);
+  return { when, keys: [...keys.filter(([k], i) => !i || k !== `${QT}creationdate`), [`${QT}software`, MARKER]] };
+}
+const u32 = (...n) => { const d = new DataView(new ArrayBuffer(4 * n.length)); n.forEach((v, i) => d.setUint32(4 * i, v)); return new Uint8Array(d.buffer); };
+const text = (t) => new TextEncoder().encode(t);
+async function box(type, ...parts) { const body = await new Blob(parts).arrayBuffer(); return new Blob([u32(body.byteLength + 8), type, body]); }
+/** The `meta` box Apple's Photos reads (QuickTime File Format, "Metadata"): the keys, then a UTF-8 text each. Mediabunny drops keys such as these, or puts them
+ * in moov/udta, where the iPhone does not look (finally-compress-video, docs/research/10). */
+async function metaBox(tags) {
+  const names = await Promise.all(tags.map(([k]) => box('mdta', text(k))));
+  const items = await Promise.all(tags.map(async ([, v], i) => box(u32(i + 1), await box('data', u32(1, 0), text(v)))));
+  return new Uint8Array(await (await box('meta', await box('hdlr', u32(0, 0), 'mdta', u32(0, 0, 0), new Uint8Array(1)), await box('keys', u32(0, tags.length), ...names), await box('ilst', ...items))).arrayBuffer());
+}
+
 // ---------- the finished file ----------
 const IN_MEMORY = 150e6;   // bytes: a browser without a private folder (a private window) keeps the file in memory, up to half a minute of it (a choice: past it an iPhone's page is closed)
 /** An MP4 being written (w, h even) to be saved as `name`, with the clip's own sound as it is (its AAC track). */
 export async function openWriter(clip, w, h, fps, name, log) {
-  let made = null, target;
+  let made = null, target, moov = null;   // moov: the index, the last box of the file: { at, size }
+  const meta = await metaBox(clip.tags.keys);
   const bitrate = Math.round(BITRATE * Math.max(0.4, w * h / (1920 * 1080)));
   const need = clip.seconds * bitrate / 8, disk = await navigator.storage?.estimate?.().catch(() => null), room = `servono circa ${Math.ceil(need / 1e8) / 10} GB liberi per questo video`;
   if (disk?.quota && disk.quota - disk.usage < need) throw new Error(`Non c’è spazio: ${room}`);
   try {
     made = await newMade(name);
-    target = new MB.StreamTarget(await made.handle.createWritable(), { chunked: true, chunkSize: 2 ** 22 });   // 4 MB at a time (a choice)
+    const to = await made.handle.createWritable();
+    target = new MB.StreamTarget(new WritableStream({
+      write: (c) => to.write(c), abort: (e) => to.abort(e),
+      async close() { if (moov) { await to.write({ type: 'write', position: moov.at + moov.size, data: meta }); await to.write({ type: 'write', position: moov.at, data: u32(moov.size + meta.length) }); } await to.close(); },
+    }), { chunked: true, chunkSize: 2 ** 22 });   // 4 MB at a time (a choice)
   } catch (e) {
     await made?.drop(); made = null;
     log(`video: no disk (${e?.message || e}), kept in memory`);
     if (need > IN_MEMORY) throw new Error(`Qui non c’è spazio (è una finestra privata?): ${room}`);
     target = new MB.BufferTarget();
   }
-  const codec = await pickSdrCodec(w, h, fps), out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target });
+  const codec = await pickSdrCodec(w, h, fps), out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false, onMoov: (data, at) => { moov = { at, size: data.length }; } }), target });
   const cancel = async () => { await out.cancel().catch(() => {}); await made?.drop(); };
   const enc = new MB.VideoSampleSource({ codec: codec.kind, bitrate, keyFrameInterval: KEY_S, latencyMode: 'quality',
     onEncodedPacket: (_, meta) => {   // Safari's encoder does not say the colour (finally-compress-video): BT.709 in the container and in the stream
@@ -128,7 +154,7 @@ export async function openWriter(clip, w, h, fps, name, log) {
       c.colorSpace = CS709;
       if (codec.kind === 'hevc') try { c.description = patchHvcC(new Uint8Array(c.description), VUI709); } catch (e) { log(`video: VUI ${e.message}`); }
     } });
-  out.addVideoTrack(enc, { frameRate: fps });
+  out.addVideoTrack(enc, { frameRate: fps }); out.setMetadataTags({ creationTime: clip.tags.when });
   let sound = null;
   for (const t of clip.tracks) if (!sound && t.codec === 'aac') sound = { config: await t.getDecoderConfig(), packets: new MB.EncodedPacketSink(t).packets(), to: new MB.EncodedAudioPacketSource('aac') };
   if (sound) out.addAudioTrack(sound.to); else log('video: no AAC sound');
@@ -151,7 +177,7 @@ export async function openWriter(clip, w, h, fps, name, log) {
       const sample = new MB.VideoSample(toFrame(px, w, h, lut, nv, at, Math.round(1e6 / fps)));
       try { await enc.add(sample); } finally { sample.close(); }
     },
-    async close() { await out.finalize(); await made?.keep(); return made ? made.handle.getFile() : new Blob([target.buffer]); },
+    async close() { await out.finalize(); await made?.keep(); return made ? made.handle.getFile() : new Blob([target.buffer.slice(0, moov.at), u32(moov.size + meta.length), target.buffer.slice(moov.at + 4), meta]); },
     cancel,
   };
 }

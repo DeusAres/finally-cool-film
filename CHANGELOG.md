@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.7**: **Video: quello salvato tiene data, luogo e telefono della ripresa.**
+  - Prima portava la data in cui lo sviluppavi e nessun luogo, quindi in Foto finiva lontano dagli altri scatti di quel giorno. Ora ha data, ora con fuso, posizione e modello del telefono dell'originale, come le foto.
+  - Se l'originale non ha la data della fotocamera si usa quella del file. Il luogo c'è solo se c'era nell'originale.
+  - I video già salvati non cambiano: vanno sviluppati di nuovo.
 - **v8.6**: **Pellicole da cinema: ora si vedono come al cinema.** (proposto dopo la domanda dell'utente: "ha senso lo scanner con le pellicole da cinepresa?")
   - Con Vision3 50D e 250D la pagina Scanner ha due voci: **Cinema** (quella di partenza) e Nessuno. Cinema stampa il negativo sulla pellicola da proiezione Kodak 2383 e la proietta: neri pieni, luci pulite, cieli meno carichi, pelle calda. Vale per i video e per le foto.
   - Le luci della stampatrice si regolano da sole su ogni foto o video, come farebbe il tecnico del laboratorio. Luminosità, Magenta e Giallo le spostano a mano.

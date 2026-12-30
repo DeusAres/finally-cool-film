@@ -3,7 +3,8 @@
 // nothing that was finished, and a photo after it is a plain photo. Not the look.
 //   node scripts/eval/areas/movie.cjs <baseUrl> <photo>
 // movie_clip.mov, 1 s of ffmpeg's own pattern and tone: ffmpeg -f lavfi -i testsrc2=size=256x144:rate=30:duration=1 -f lavfi -i sine=frequency=500:duration=1
-//   -c:v libx264 -g 15 -crf 28 -pix_fmt yuv420p -c:a aac -b:a 48k movie_clip.mov
+//   -c:v libx264 -g 15 -crf 28 -pix_fmt yuv420p -c:a aac -b:a 48k -movflags use_metadata_tags
+//   and -metadata for the four com.apple.quicktime keys an iPhone writes: creationdate, location.ISO6709 (a round one, nobody's), make, model
 const { chromium } = (() => { for (const m of ['playwright', '/opt/node-tools/node_modules/playwright', '/opt/node22/lib/node_modules/playwright']) { try { return require(m); } catch (e) { /* next */ } } throw new Error('playwright not found'); })();
 const [baseUrl, photo] = process.argv.slice(2), fs = require('fs'), path = require('path');
 const clip = { name: 'clip.mov', mimeType: 'video/quicktime', buffer: fs.readFileSync(path.join(__dirname, 'movie_clip.mov')) };
@@ -28,10 +29,11 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
     await p.click('#u2share');
     return p.evaluate(async () => {
       const MB = await import('./vendor/fcv/vendor/mediabunny-1.65.1.min.mjs'), f = window.shared;
+      const lastOf = async (f, at = 0, end = f.size) => { let t = ''; while (at < end) { const d = new DataView(await f.slice(at, at + 16).arrayBuffer()), n = d.getUint32(0); t = String.fromCharCode(...new Uint8Array(d.buffer, 4, 4)); const size = n === 1 ? Number(d.getBigUint64(8)) : n; if (t === 'moov') return `moov ${at + size - end} ${await lastOf(f, at + 8, at + size)}`; at += size; } return `${t} ${at - end}`; };
       try {
         const i = new MB.Input({ source: new MB.BlobSource(f), formats: MB.ALL_FORMATS }), v = await i.getPrimaryVideoTrack(), a = await i.getPrimaryAudioTrack(), ts = [];
         for await (const k of new MB.EncodedPacketSink(v).packets()) ts.push(k.timestamp);
-        return { name: f.name, n: ts.length, size: `${v.displayWidth}x${v.displayHeight}`, step: Math.round(1000 * (ts.at(-1) - ts[0]) / (ts.length - 1)), end: await v.computeDuration(), first: ts[0], sound: a ? await a.computeDuration() : 0 };
+        return { name: f.name, n: ts.length, size: `${v.displayWidth}x${v.displayHeight}`, step: Math.round(1000 * (ts.at(-1) - ts[0]) / (ts.length - 1)), end: await v.computeDuration(), first: ts[0], sound: a ? await a.computeDuration() : 0, tags: await i.getMetadataTags(), last: await lastOf(f) };
       } catch (e) { return { name: String(e) }; }
     });
   };
@@ -58,7 +60,10 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
   // Ferma with the same tap, nothing left on the disk; then the whole file
   await sheet(); await p.evaluate(() => { document.getElementById('u2full').click(); document.getElementById('u2stop').click(); }); await says(/^Fermato/, 15000).catch(() => {}); ok('stopped before it began', /^Fermato/.test(await p.textContent('#status')), await p.textContent('#status')); ok('no file left', !(await files()).length, await files());
   await develop(); await p.waitForSelector('#u2share', { timeout: 40000 }).catch(() => {}); let f = await offered();
-  ok('16 mm: 24 frames in a second', f.n === 24 && f.step === 42 && f.first === 0 && Math.abs(f.end - 1) < 0.02, JSON.stringify(f)); ok('its sound beside it', Math.abs(f.sound - 1) < 0.05, f.sound); ok('its size: the crop, less the gate’s play', /^1[89]\dx14\d$/.test(f.size), f.size);
+  ok('16 mm: 24 frames in a second', f.n === 24 && f.step === 42 && f.first === 0 && Math.abs(f.end - 1) < 0.02, JSON.stringify(f)); ok('its sound beside it', Math.abs(f.sound - 1) < 0.05, f.sound);
+  const tag = (k) => f.tags?.raw?.[`com.apple.quicktime.${k}`]; ok('when, where and with what it was shot', tag('creationdate') === '2026-07-14T18:05:09+0200' && +new Date(f.tags.creationTime) === Date.UTC(2026, 6, 14, 16, 5, 9) && tag('location.ISO6709') === '+41.9000+012.5000+020.000/' && tag('model') === 'iPhone 15', JSON.stringify(f.tags));
+  ok('where Apple looks: moov/meta, the last box, whole', f.last === 'moov 0 meta 0', f.last);
+  ok('its size: the crop, less the gate’s play', /^1[89]\dx14\d$/.test(f.size), f.size);
   // the next one stopped half way leaves the first whole; finished, it takes its place
   await closed(); await move('gauge', 0); await p.waitForTimeout(400); await settled(); await develop(); await says(/fotogramma [5-9]\//); await p.click('#u2stop'); await says(/^Fermato/, 10000); await closed(); await sheet(); const again = await offered(); ok('another one stopped: the finished one is still whole', again.n === 24, JSON.stringify(again));
   await develop(); await p.waitForFunction(() => /^Esportato/.test(document.getElementById('status').textContent) && document.getElementById('u2share'), null, { timeout: 40000 }).catch(() => {}); f = await offered(); ok('Super 8: 18 frames in a second', f.n === 18 && f.step === 56 && Math.abs(f.sound - 1) < 0.05, JSON.stringify(f)); ok('one file on the disk', (await files()).length === 1, await files());
