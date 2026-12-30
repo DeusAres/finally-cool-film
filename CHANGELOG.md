@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.10**: **Auto dello scanner più svelto sulle foto difficili.**
+  - Le foto che chiedevano più prove ne fanno circa un quarto in meno (in media da 25 a 18), con lo stesso risparmio di tempo. Misurato qui, non su iPhone.
+  - I valori scelti sono gli stessi: identici in 168 prove su 168 (28 foto, Frontier e Noritsu, tre pellicole).
 - **v8.9**: **Video: polvere e graffi da pellicola vera (Usura).**
   - Prima erano briciole e peletti troppo piccoli, che sul telefono non si vedevano. Ora granelli, scaglie e fibre hanno le forme e le misure della polvere delle foto, presa da scansioni vere.
   - Con **Cinema** metà dello sporco è chiaro (stava sul negativo) e metà scuro (sta sulla copia proiettata); con gli altri scanner è tutto chiaro.
