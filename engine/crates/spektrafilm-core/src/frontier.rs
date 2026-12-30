@@ -17,18 +17,17 @@
 //!    (identity), R and B get the least-squares slope against G through the
 //!    mid-grey point, so grey is neutral at mid-scale and in slope; the curvature
 //!    left over along the scale is the film's.
-//! 4. **Keys.** `D'_c += (density + auto.d) * d_per_ev - (cmy_c + auto.c_c + balance_c)`, `balance` being the
+//! 4. **Keys.** `D'_c += auto.d * d_per_ev - (cmy_c + auto.c_c + balance_c)`, `balance` being the
 //!    stock's film-type balance (`model.balance_cmy`), a fixed offset AutoSetup does not touch.
-//!    `d_per_ev` is the grey-ramp G density change per EV at mid-scale, so the
-//!    density key is an exposure compensation. A positive C/M/Y key adds that
+//!    `d_per_ev` is the grey-ramp G density change per EV at mid-scale. The density key is an exposure compensation in the
+//!    same unit, whole at the pivot and fading to nothing at the print's black and white (`Exposure`). A positive C/M/Y key adds that
 //!    colour, i.e. lowers the density of its complementary channel (R/G/B).
 //! 5. **Gradation.** `x = 0.5 + (D'_c - d_ref) / range_density`, clamped to
 //!    0..1, then a sigmoid `1/(1+exp(-a (x-m)))` rescaled to 0..1 (`m` solved so x = 0.5 gives
-//!    `mid_grey_out`; the contrast key remaps x on the pixel's mean density, highlights locked,
-//!    the channel gaps scaled with it, see `Tone`), a C1 soft
+//!    `mid_grey_out`), a C1 soft
 //!    shoulder above `shoulder_start` (plus the highlights key: up, a smooth output bump above mid grey; down, a softer
 //!    sigmoid above mid grey),
-//!    black/white points, and `black_lift` (same for R, G, B). The output is
+//!    black/white points, the contrast key on the pixel's mean level (`Tone`), and `black_lift` (same for R, G, B). The output is
 //!    sRGB-encoded.
 //!    Above mid grey the dimmer channels are pulled towards their mid-slope level so
 //!    bright saturated colours keep their chroma (greys unchanged).
@@ -78,24 +77,22 @@ const SOFT_FULL: f64 = 0.29;
 /// exponential approach, slope a / (1 - e^-a/2) at mid grey): the steepness stays this much above that limit (a margin for
 /// the solve, not a look choice; reached only by keys below about -0.6, past the app's Soft).
 const SOFT_FLOOR: f64 = 1.02;
-/// Contrast key: mid-grey slope factor `1 + SLOPE_UP c` (c > 0) / `1 + SLOPE_DOWN c` (c < 0).
-const SLOPE_UP: f64 = 1.9;
-const SLOPE_DOWN: f64 = 0.85;
-/// Contrast key shape constants (mid/shadow bulge, toe lift); `TOE_SLOPE` below is
-/// the toe slope (d out / d base-out at black) the shadows keep.
-const MID_BULGE_UP: f64 = 0.45;
-const MID_BULGE_DOWN: f64 = 0.8;
-const SHADOW_BULGE: f64 = 0.7;
-const TOE_LIFT: f64 = 1.2;
-const TOE_SLOPE: f64 = 0.85;
-/// Contrast is applied to the pixel's mean density (`Tone`), the channel gaps are scaled by the tone
-/// slope there, but never below `1 + GAP_FLOOR (k - 1)` when the contrast is up (a harder print is
-/// more saturated also where the highlight lock compresses the tones).
-const GAP_FLOOR: f64 = 0.15;
-/// Max |d ln gap / dx|: below 3 every output channel stays non-decreasing in its own density
-/// (d x'_c / d x_c >= T'/3 + gap (2/3 - 2 L/9), with |x_c - mean| <= 2/3).
-const GAP_LIPSCHITZ: f64 = 2.5;
-const TONE_N: usize = 256;
+/// The tone the density and contrast keys turn about: sRGB-encoded level 0.5 (L* 53, print density 0.67), a little over mid grey, inside the
+/// 0.5-0.7 Fuji's US6101273A gives for its range compression (about skin). Chosen there by measure: on 8 raws the frame's mean L* moves least
+/// between Soft 2 and Hard 5 (+0.4 .. -0.3; at density 0.6, L* 57: +0.9 .. -0.8).
+const PIVOT: f64 = 0.5;
+/// How fast the density key fades towards black and white: `room^EXPOSURE_FADE`. Fading to nothing at both ends is Fuji's (EP0691627B1, a
+/// gradation correction, medical examples); the power is a choice: on 8 raws a plain shift at -3 steps put 7.4 % more of the frame under L* 3, one
+/// that fades 1.2 %, with the same move at the middle and the same texture in the lights. The app's +-9 steps stay increasing (slope >= 0.27).
+const EXPOSURE_FADE: i32 = 3;
+/// How fast the contrast key fades towards black and white: `room^(GRAD_FADE (1 + c))`, a harder key nearer the pivot, a softer one wider. A choice on
+/// 8 raws: Hard 5 keeps the clouds' and the deep shadows' texture, Soft 2 is as soft as before 8.4 (at 2 Soft 3 went milky).
+const GRAD_FADE: f64 = 2.5;
+/// The channel gaps' gain with the contrast key, `(1 + c)^GRAD_GAP`: a harder print is more saturated. The value keeps the chroma the key
+/// had before 8.4 (Soft 2 x0.94, Hard 2 x1.04, Hard 5 x1.08 on 8 raws; before 0.93, 1.06, 1.07). One gain at every level: hues stay, every channel stays increasing.
+const GRAD_GAP: f64 = 0.25;
+/// Contrast key limits within which the print stays increasing (the app's go from -0.5 to 0.83).
+const GRAD_LIMITS: (f64, f64) = (-1.0, 1.5);
 /// Whites key: max shift of the normalized density (`WHITES_SHIFT`), acting from `WHITES_REACH`
 /// below the shoulder knee up to the top of the range.
 const WHITES_SHIFT: f64 = 0.12;
@@ -528,15 +525,11 @@ impl FrontierBase {
     pub fn stage(&self, keys: &FrontierParams) -> Stage {
         let m = &self.model;
         let mut shift = [0.0f64; 3];
-        let dens_ev = keys.density as f64 + keys.auto[0] as f64;
         for c in 0..3 {
             // a black-and-white film: no cast to take out and no colour balance of the machine, only the operator's CMY (a toning)
             let machine = if self.mono { 0.0 } else { keys.auto[1 + c] as f64 + m.balance_cmy[c] };
-            shift[c] = dens_ev * self.d_per_ev - (keys.cmy[c] as f64 + machine);
+            shift[c] = keys.auto[0] as f64 * self.d_per_ev - (keys.cmy[c] as f64 + machine);
         }
-        let c = keys.contrast as f64;
-        // mid-slope factor: x(1 + SLOPE_UP c) up to ~2.8 at +1, down to 0.2 at -1
-        let a = m.gradation_a * if c > 0.0 { 1.0 + SLOPE_UP * c } else { 1.0 + SLOPE_DOWN * c };
         // Highlights key (-1..+1, + = brighter, more open: a smooth bump on the output; - = a softer sigmoid), both above mid
         // grey only, so mid grey and shadows keep the model curve. Exactly the model curve at 0.
         let h = (keys.highlight as f64).clamp(-1.0, 1.0);
@@ -546,7 +539,8 @@ impl FrontierBase {
             range: m.range_density.max(1e-6),
             shift,
             curve: Gradation::solve(m.gradation_a, sh, m).with_highlight(h.max(0.0)).with_soft((-h).max(0.0)),
-            tone: Tone::new(a / m.gradation_a, m, keys.debug_contrast_mode),
+            exposure: Exposure::new(keys.density as f64 * self.d_per_ev / m.range_density.max(1e-6), m),
+            tone: Tone::new(keys.contrast as f64),
             lift: keys.black_lift.clamp(-1.0, 1.0) as f64 * m.black_lift_max,
             mid_slope: {
                 let g = Gradation::solve(m.gradation_a, m.shoulder_sharpness, m);
@@ -599,11 +593,7 @@ pub struct Gradation {
     /// sigmoid at x = 0 and x = 1 (rescale to 0..1)
     s0: f64,
     s1: f64,
-    /// Contrast-free sigmoid (a, m, s0, s1) the highlights stay locked to; `lock` is
-    /// false when the contrast is 0 (the curve is then the plain sigmoid).
-    lock: bool,
-    k: f64,
-    /// normalized sigmoid level at x = 0.5 (mid grey); the blend is 1 up to here
+    /// Normalized sigmoid level at x = 0.5 (mid grey), where the highlights key starts (set by `with_highlight`).
     ya: f64,
     /// Highlights key: alternative shoulder (knee, sharpness, its white normalization) blended in
     /// above mid grey; `hl_on` is false at 0 (the curve is then untouched).
@@ -672,8 +662,6 @@ impl Gradation {
             shoulder_one: 1.0,
             s0: 1.0 / (1.0 + (a * m_mid).exp()),
             s1: 1.0 / (1.0 + (-a * (1.0 - m_mid)).exp()),
-            lock: false,
-            k: 1.0,
             ya: 0.0,
             hl_on: false,
             hl: 0.0,
@@ -696,54 +684,6 @@ impl Gradation {
             }
         }
         Self::new(a, 0.5 * (lo + hi), sh, p)
-    }
-
-    /// Contrast acts on mids and shadows only: `a` is the contrast-steepened slope, `a0` the
-    /// contrast-free one. Mid grey stays put, and from mid grey up to the shoulder knee the
-    /// curve blends C1-smoothly (smoothstep) back into the unchanged contrast-free sigmoid,
-    /// so the output at and above `shoulder_start` does not depend on contrast.
-    fn solve_locked(a: f64, a0: f64, sh: f64, p: &FrontierModelParams) -> Self {
-        let mut g = Self::solve(a0, sh, p);
-        let k = (a / a0).clamp(0.15, 2.9);
-        if k == 1.0 {
-            return g;
-        }
-        g.ya = g.pre(0.5);
-        g.lock = true;
-        g.k = k;
-        g
-    }
-
-    /// Monotone Hermite remap of the contrast-free pre-shoulder output `y`: identity at 0, at
-    /// mid grey (`ya`, slope `k`) and from the shoulder knee up (slope 1), so only shadows and mids move.
-    fn remap(&self, y: f64) -> f64 {
-        let (ya, ys, k) = (self.ya, self.ys, self.k);
-        if y >= ys || y <= 0.0 {
-            return y;
-        }
-        // knots: black, half way to mid grey, mid grey (slope k), half way to the knee, the knee.
-        // Between them the curve bulges by `(k - 1) lam (y - ya)` so the mid-slope change is paid
-        // back towards both ends.
-        let lam = if k > 1.0 { MID_BULGE_UP } else { MID_BULGE_DOWN };
-        let xs = [0.0, 0.5 * ya, ya, ya + 0.5 * (ys - ya), ys];
-        let mut vs = xs;
-        for i in 1..4 {
-            vs[i] = xs[i] + (k - 1.0) * lam * (xs[i] - ya) * if i < 2 && k > 1.0 { SHADOW_BULGE } else { 1.0 };
-        }
-        let sec = |i: usize| (vs[i + 1] - vs[i]) / (xs[i + 1] - xs[i]);
-        let mut ms = [0.0; 5];
-        ms[2] = k;
-        ms[4] = 1.0;
-        for i in [1usize, 3] {
-            let (a, b) = (sec(i - 1), sec(i));
-            ms[i] = if a > 0.0 && b > 0.0 { 2.0 * a * b / (a + b) } else { 0.0 };
-        }
-        ms[0] = (if k > 1.0 { TOE_SLOPE } else { 1.0 + (1.0 - k) * TOE_LIFT }).min(3.0 * sec(0));
-        let i = if y <= xs[1] { 0 } else if y <= xs[2] { 1 } else if y <= xs[3] { 2 } else { 3 };
-        let w = xs[i + 1] - xs[i];
-        let t = (y - xs[i]) / w;
-        let (t2, t3) = (t * t, t * t * t);
-        (2.0 * t3 - 3.0 * t2 + 1.0) * vs[i] + (t3 - 2.0 * t2 + t) * w * ms[i] + (-2.0 * t3 + 3.0 * t2) * vs[i + 1] + (t3 - t2) * w * ms[i + 1]
     }
 
     fn shoulder(&self, y: f64) -> f64 {
@@ -784,14 +724,10 @@ impl Gradation {
         self
     }
 
-    /// Curve before the shoulder (sigmoid, contrast-locked), normalized 0..1.
+    /// Curve before the shoulder (sigmoid), normalized 0..1.
     fn pre(&self, x: f64) -> f64 {
         let s = |x: f64| 1.0 / (1.0 + (-self.a * (x - self.m)).exp());
-        let mut y = (s(x) - self.s0) / (self.s1 - self.s0);
-        if self.lock {
-            y = self.remap(y);
-        }
-        y
+        (s(x) - self.s0) / (self.s1 - self.s0)
     }
 
     /// x at which the sigmoid reaches the shoulder knee (`shoulder_start`).
@@ -801,6 +737,16 @@ impl Gradation {
         for _ in 0..50 {
             let mid = 0.5 * (lo + hi);
             if (s(mid) - self.s0) / (self.s1 - self.s0) < self.ys { lo = mid } else { hi = mid }
+        }
+        0.5 * (lo + hi)
+    }
+
+    /// x at which the curve reaches the output `y`.
+    fn x_at(&self, y: f64) -> f64 {
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        for _ in 0..50 {
+            let mid = 0.5 * (lo + hi);
+            if self.curve(mid) < y { lo = mid } else { hi = mid }
         }
         0.5 * (lo + hi)
     }
@@ -876,6 +822,8 @@ pub struct Stage {
     mid_slope: f64,
     /// Linear sRGB (the model's working primaries) -> linear output primaries.
     out: [[f64; 3]; 3],
+    /// Density key (None at 0).
+    exposure: Option<Exposure>,
     /// Contrast key (None at 0).
     tone: Option<Tone>,
     /// Whites key and the normalized density where it starts.
@@ -891,77 +839,61 @@ fn whites_shift(w: f64, x0: f64, xm: f64) -> f64 {
     w * WHITES_SHIFT * if w < 0.0 { s } else { 4.0 * s * (1.0 - t) }
 }
 
-/// Contrast key as a remap of the normalized density, `T = curve0^-1 . curve_locked`: the locked
-/// contrast curve expressed on the contrast-free one. It is applied to the pixel's mean density and
-/// the channels keep their gaps (scaled by `gap`), so the hue of light colours survives the highlight
-/// lock (per channel, a blue sky's dim R moved while its G/B were locked: the sky went pale).
+/// The room `v` (0..1) has around `pivot`: 1 there, 0 at the two ends, smooth. The keys fade with its powers.
+fn room(v: f64, pivot: f64) -> f64 {
+    let u = (v - pivot) / if v > pivot { 1.0 - pivot } else { pivot };
+    (1.0 - u * u).max(0.0)
+}
+
+/// Density key on the normalized density `x`: the print's longer or shorter exposure, `x + shift room(x)^EXPOSURE_FADE`, so black stays black and
+/// white keeps what is left of its texture. One shift for the three channels, from the pixel's mean: hue kept, greys neutral.
+#[derive(Clone, Copy, Debug)]
+struct Exposure {
+    shift: f64,
+    /// `PIVOT` as a normalized density of the machine's curve
+    pivot: f64,
+}
+
+impl Exposure {
+    fn new(shift: f64, m: &FrontierModelParams) -> Option<Self> {
+        (shift != 0.0).then(|| Self { shift, pivot: Gradation::solve(m.gradation_a, m.shoulder_sharpness, m).x_at(PIVOT) })
+    }
+
+    fn at(&self, x: f64) -> f64 {
+        x + self.shift * room(x, self.pivot).powi(EXPOSURE_FADE)
+    }
+
+    fn apply(&self, x: [f64; 3]) -> [f64; 3] {
+        let m = (x[0] + x[1] + x[2]) / 3.0;
+        let d = self.at(m) - m;
+        x.map(|v| (v + d).clamp(0.0, 1.0))
+    }
+}
+
+/// Contrast key on the print's encoded level `y`: `y + c (y - PIVOT) room(y)^n`, slope `1 + c` at the pivot, black and white fixed. It is applied to
+/// the pixel's mean level and the channels keep their gaps, scaled by `gap` (per channel, a blue sky's hue turned).
 #[derive(Clone, Copy, Debug)]
 struct Tone {
-    t: [f64; TONE_N + 1],
-    /// ln of the channel gap gain at the nodes (Lipschitz-limited, see `GAP_LIPSCHITZ`)
-    lg: [f64; TONE_N + 1],
+    c: f64,
+    fade: f64,
+    gap: f64,
 }
 
 impl Tone {
-    /// `mode` (debug v3): 0 = highlight-locked curve (v2), 1 = free steeper sigmoid,
-    /// 2 = rational density remap about mid grey `u -> k u / (1 + (k^1.5 - 1) |u|^1.5)^(1/1.5)` (ends fixed),
-    /// 3 = 0 below mid grey (shadow toe kept) and 2 above.
-    fn new(k: f64, m: &FrontierModelParams, mode: u32) -> Option<Self> {
-        let sh = m.shoulder_sharpness;
-        let g0 = Gradation::solve(m.gradation_a, sh, m);
-        let gk = Gradation::solve_locked(m.gradation_a * k, m.gradation_a, sh, m);
-        if !gk.lock {
-            return None;
-        }
-        let gf = Gradation::solve(m.gradation_a * gk.k, sh, m);
-        let mut t = [0.0; TONE_N + 1];
-        for (i, v) in t.iter_mut().enumerate() {
-            let x = i as f64 / TONE_N as f64;
-            // mode 3 = mode 0 (toe kept) below mid grey, mode 2 (free) above: both have slope k at x = 0.5
-            if mode == 2 || (mode == 3 && x > 0.5) {
-                let (u, p) = (2.0 * (x - 0.5), 1.5);
-                *v = 0.5 + 0.5 * gk.k * u / (1.0 + (gk.k.powf(p) - 1.0) * u.abs().powf(p)).powf(1.0 / p);
-                continue;
-            }
-            let y = if mode == 1 { gf.curve(x) } else { gk.curve(x) };
-            let (mut lo, mut hi) = (0.0f64, 1.0f64);
-            for _ in 0..40 {
-                let mid = 0.5 * (lo + hi);
-                if g0.curve(mid) < y { lo = mid } else { hi = mid }
-            }
-            *v = 0.5 * (lo + hi);
-        }
-        // gap = the tone slope (floored when the contrast is up), its log made L-Lipschitz (forward
-        // and backward passes): contrast up takes the lower envelope (the narrow mid-grey peak comes
-        // down), contrast down the upper one capped at 1 (the mid-grey dip comes up, the highlights keep their colour)
-        let floor = if gk.k > 1.0 { 1.0 + GAP_FLOOR * (gk.k - 1.0) } else { 0.05 };
-        let mut lg = [0.0; TONE_N + 1];
-        for i in 0..=TONE_N {
-            let (a, b) = (i.saturating_sub(1), (i + 1).min(TONE_N));
-            let d = (t[b] - t[a]) * TONE_N as f64 / (b - a) as f64;
-            lg[i] = d.max(floor).min(3.0).ln();
-        }
-        let step = GAP_LIPSCHITZ / TONE_N as f64;
-        let s = if gk.k > 1.0 { 1.0 } else { -1.0 };
-        for i in 1..=TONE_N {
-            lg[i] = s * (s * lg[i]).min(s * lg[i - 1] + step);
-        }
-        for i in (0..TONE_N).rev() {
-            lg[i] = s * (s * lg[i]).min(s * lg[i + 1] + step);
-        }
-        if gk.k < 1.0 {
-            // a softer print is never more saturated than the standard one
-            lg.iter_mut().for_each(|v| *v = v.min(0.0));
-        }
-        Some(Self { t, lg })
+    fn new(c: f64) -> Option<Self> {
+        let c = c.clamp(GRAD_LIMITS.0, GRAD_LIMITS.1);
+        // under a power of 1 the slope at the ends has no limit
+        (c != 0.0).then(|| Self { c, fade: (GRAD_FADE * (1.0 + c)).max(1.0), gap: (1.0 + c).powf(GRAD_GAP) })
     }
 
-    /// Remapped mean density and the channel gap gain there.
-    fn at(&self, x: f64) -> (f64, f64) {
-        let f = x.clamp(0.0, 1.0) * TONE_N as f64;
-        let i = (f as usize).min(TONE_N - 1);
-        let w = f - i as f64;
-        (self.t[i] + (self.t[i + 1] - self.t[i]) * w, (self.lg[i] + (self.lg[i + 1] - self.lg[i]) * w).exp())
+    fn at(&self, y: f64) -> f64 {
+        y + self.c * (y - PIVOT) * room(y, PIVOT).powf(self.fade)
+    }
+
+    fn apply(&self, y: [f64; 3]) -> [f64; 3] {
+        let m = (y[0] + y[1] + y[2]) / 3.0;
+        let t = self.at(m);
+        y.map(|v| (t + self.gap * (v - m)).clamp(0.0, 1.0))
     }
 }
 
@@ -997,10 +929,8 @@ impl Stage {
             x[c] = 0.5 + (d[c] + self.shift[c] - self.d_ref) / self.range;
         }
         x = x.map(|v| v.clamp(0.0, 1.0));
-        if let Some(tone) = &self.tone {
-            let xm = (x[0] + x[1] + x[2]) / 3.0;
-            let (xt, gap) = tone.at(xm);
-            x = x.map(|v| (xt + gap * (v - xm)).clamp(0.0, 1.0));
+        if let Some(exposure) = &self.exposure {
+            x = exposure.apply(x);
         }
         if self.whites != 0.0 {
             // one shift for the three channels (hue kept), from the pixel's mean density; its slope
@@ -1009,8 +939,12 @@ impl Stage {
             x = x.map(|v| (v + d).clamp(0.0, 1.0));
         }
         for c in 0..3 {
-            y[c] = (self.lift + (1.0 - self.lift) * self.curve.curve(x[c])).max(0.0);   // a negative lift clips the deepest tones
+            y[c] = self.curve.curve(x[c]);
         }
+        if let Some(tone) = &self.tone {
+            y = tone.apply(y);
+        }
+        y = y.map(|v| (self.lift + (1.0 - self.lift) * v).max(0.0));   // a negative lift clips the deepest tones
         // Chroma-preserving highlights. The sigmoid and its shoulder flatten the density
         // differences between the channels, so bright saturated colours come out pale.
         // From mid grey up to about the shoulder knee, the channels are pushed towards the
@@ -1707,7 +1641,7 @@ mod tests {
     fn highlight_key_is_monotone_directional_and_identity_at_zero() {
         let p = crate::params::FrontierModelParams::default();
         let mk = |h: f64| {
-            super::Gradation::solve_locked(p.gradation_a, p.gradation_a, p.shoulder_sharpness, &p).with_highlight(h)
+            super::Gradation::solve(p.gradation_a, p.shoulder_sharpness, &p).with_highlight(h)
         };
         let base = mk(0.0);
         for i in 0..=100 {
@@ -1791,60 +1725,64 @@ mod tests {
         assert!(top(&g) > top(&base));
     }
 
+    /// Densità and Gradazione, on every step of the app's sliders (web/lib/look.js) and past them: nothing at 0, black and white where they were, the
+    /// levels in order and each one moving, no jump of slope at the pivot, and texture left everywhere.
     #[test]
-    fn contrast_locks_highlights_and_is_identity_at_zero() {
-        let p = crate::params::FrontierModelParams::default();
-        let base = super::Gradation::solve_locked(p.gradation_a, p.gradation_a, p.shoulder_sharpness, &p);
-        let plain = super::Gradation::solve(p.gradation_a, p.shoulder_sharpness, &p);
-        for i in 0..=100 {
-            let x = i as f64 / 100.0;
-            assert_eq!(base.curve(x).to_bits(), plain.curve(x).to_bits());
-        }
-        for c in [-1.0f64, -0.5, 0.5, 1.0] {
-            let a = (p.gradation_a * (1.0 + c)).max(0.05);
-            let g = super::Gradation::solve_locked(a, p.gradation_a, p.shoulder_sharpness, &p);
-            assert!((g.curve(0.5) - base.curve(0.5)).abs() < 1e-6, "{c} {} {} ys={} ya={}", g.curve(0.5), base.curve(0.5), g.ys, g.ya);
-            let knee = base.knee_x();
-            let mut prev = -1.0;
-            for i in 0..=1000 {
-                let x = i as f64 / 1000.0;
-                let y = g.curve(x);
-                assert!(y >= prev - 1e-12, "not monotonic at c={c} x={x}");
-                prev = y;
-                if x >= knee {
-                    assert!((y - base.curve(x)).abs() < 1e-9, "highlight moved at c={c} x={x}");
-                }
+    fn density_and_contrast_keys_are_smooth_increasing_and_keep_the_ends() {
+        let m = crate::params::FrontierModelParams::default();
+        assert!(super::Tone::new(0.0).is_none() && super::Exposure::new(0.0, &m).is_none());
+        let check = |f: &dyn Fn(f64) -> f64, pivot: f64, least: f64, what: &str| {
+            let h = 1e-4;
+            for i in 0..10000 {
+                let (a, b) = (i as f64 * h, (i + 1) as f64 * h);
+                assert!((f(b) - f(a)) / h >= least, "{what}: slope {} at {a}", (f(b) - f(a)) / h);
             }
-            let slope = |g: &super::Gradation| (g.curve(0.52) - g.curve(0.48)) / 0.04;
-            assert!((slope(&g) - slope(&base)).abs() > 0.1 * slope(&base), "mid slope unchanged at c={c}");
+            assert!(f(0.0).abs() < 1e-12 && (f(1.0) - 1.0).abs() < 1e-12, "{what}: an end moved");
+            let slope = |x: f64| (f(x + 1e-6) - f(x - 1e-6)) / 2e-6;
+            assert!((slope(pivot + 1e-4) - slope(pivot - 1e-4)).abs() < 1e-2, "{what}: a corner at the pivot");
+        };
+        let mut last = f64::NEG_INFINITY;
+        for n in -3..=5 {
+            let c = 0.165 * n as f64;
+            let at = |y: f64| super::Tone::new(c).map_or(y, |t| t.at(y));
+            check(&at, super::PIVOT, 0.45, &format!("contrast {c}"));
+            assert_eq!(at(super::PIVOT), super::PIVOT);
+            let spread = at(0.7) - at(0.37);
+            assert!(spread > last + 0.01, "contrast {c} does not show");
+            last = spread;
+        }
+        for c in [super::GRAD_LIMITS.0, super::GRAD_LIMITS.1] {
+            let t = super::Tone::new(c).unwrap();
+            check(&|y| t.at(y), super::PIVOT, -1e-9, &format!("contrast {c}"));
+        }
+        for n in -9..=9 {
+            // 1/4 EV a step, 0.088 of the range per EV (the v4 Frontier on Gold 200)
+            let e = super::Exposure::new(0.25 * 0.088 * n as f64, &m);
+            let pivot = e.map_or(0.5, |e| e.pivot);
+            check(&|x| e.map_or(x, |e| e.at(x)), pivot, 0.25, &format!("density {n}"));
         }
     }
 
     #[test]
-    fn contrast_tone_keeps_each_channel_monotone() {
-        let p = crate::params::FrontierModelParams::default();
-        for c in [-1.0f64, -0.5, 0.3, 0.5, 1.0] {
-            let k = if c > 0.0 { 1.0 + super::SLOPE_UP * c } else { 1.0 + super::SLOPE_DOWN * c };
-            for mode in [0u32, 2, 3] {
-            let tone = super::Tone::new(k, &p, mode).expect("contrast on");
-            let map = |x: [f64; 3]| {
-                let xm = (x[0] + x[1] + x[2]) / 3.0;
-                let (xt, gap) = tone.at(xm);
-                x.map(|v| xt + gap * (v - xm))
-            };
-            // grey axis = the locked contrast curve's tone, in the contrast-free curve's terms
-            assert!((map([0.5; 3])[0] - 0.5).abs() < 1e-6, "c={c}: mid grey moved");
-            for i in 0..=20 {
-                for j in 0..=20 {
-                    let (a, b) = (i as f64 / 20.0, j as f64 / 20.0);
-                    let mut prev = f64::NEG_INFINITY;
-                    for n in 0..=400 {
-                        let v = map([n as f64 / 400.0, a, b])[0];
-                        assert!(v >= prev - 1e-12, "c={c} mode={mode}: channel fell at x=[{}, {a}, {b}]", n as f64 / 400.0);
-                        prev = v;
+    fn density_and_contrast_keys_keep_greys_hues_and_each_channel_in_order() {
+        let m = crate::params::FrontierModelParams::default();
+        for c in [-0.5, 0.33, 0.83, 1.5] {
+            let (t, e) = (super::Tone::new(c).unwrap(), super::Exposure::new(0.2 * f64::signum(c), &m).unwrap());
+            for (what, map) in [("contrast", &(|v| t.apply(v)) as &dyn Fn([f64; 3]) -> [f64; 3]), ("density", &|v| e.apply(v))] {
+                let g = map([0.6; 3]);
+                assert!(g[0] == g[1] && g[1] == g[2], "{what} {c}: grey tinted");
+                let v = map([0.45, 0.55, 0.6]);
+                assert!(((v[1] - v[0]) / (v[2] - v[1]) - 2.0).abs() < 1e-9, "{what} {c}: hue turned");
+                for i in 0..=20 {
+                    for j in 0..=20 {
+                        let mut prev = f64::NEG_INFINITY;
+                        for n in 0..=400 {
+                            let v = map([n as f64 / 400.0, i as f64 / 20.0, j as f64 / 20.0])[0];
+                            assert!(v >= prev - 1e-12, "{what} {c}: channel fell at {n} {i} {j}");
+                            prev = v;
+                        }
                     }
                 }
-            }
             }
         }
     }

@@ -157,9 +157,7 @@ function renderParams(s, { noGrain = false, region = null } = {}) {
       frontier: {
         cmy: frontierCmy(u),
         ...labKeys(u),
-        // debug_contrast_mode 3: the key's contrast is toe-locked below mid grey and free above it (frontier.rs; the look was
-        // fitted with it).
-        auto, debug_contrast_mode: 3,
+        auto,
         model: { ...labModel(u, scanner === 'noritsu' ? V4_NORITSU : V4_FRONTIER),
                  auto: { neutral_sigma: V4_NEUTRAL_SIGMA, ...(scanner === 'noritsu' ? V4_NORITSU_AUTO : V4_AUTO) } },
       },

@@ -22,15 +22,13 @@ export const HYPER_THUMB_PX = 512;   // the map's source thumb: its resolution i
 // Densità: + = brighter print (v4.13, user: the lab's own sign, + = denser / darker, read backwards), 1/4 EV per step
 // (FrontierParams.density, EV, + = brighter). Nessuno's Luminosità goes the same way and moves the inversion's mid grey by the
 // same step (invert.js; a choice: one step size in the tab).
+// The middle tones move by the step, black and white stay (since 8.4, frontier.rs Exposure). No published step for the SP-3000 or the Noritsu: a
+// choice. Fuji's optical printer (US5001512A) has ~10 % of exposure per step, 0.14 EV; ours stays 0.25, saved photos and presets hold it.
 export const LAB_D_EV = 0.25;
-// Gradazione: about 14 % of mid-tone slope per level in the key (slope x (1 + 1.9 c) up, x (1 + 0.85 c) down, frontier.rs),
-// measured +9..12 % of Normal's L* slope per level on a grey ramp (v4 Frontier, +-0.25 EV at mid grey: 18.2 .. 26.8 .. 32.3 L*/EV
-// for Soft3 .. Normal .. Hard2). Hard3..5 are not on the SP-3000 (user asked for more, 4.32): the same step, slope 1.31 / 1.42 /
-// 1.52 x Normal; white (L* 94.8) and black (1.8) do not move (highlights locked), shadows clip no more (EV below L* 5: 3.4 -> 3.6),
-// the lights pay: slope +1..+2 EV 15.7 -> 9.4 L*/EV at Hard5. The key clamps at k 2.9 (c = 1) and the grey ramp stays monotone up
-// to c ~ 0.85 (dips 0.3 L* from c 0.9; eval/out/gradazione_levels.png).
-export const GRAD_C = [-0.383, -0.271, -0.145, 0, 0.074, 0.157, 0.25, 0.34, 0.43],
-  GRAD_NAMES = ['Soft 3', 'Soft 2', 'Soft 1', 'Normal', 'Hard 1', 'Hard 2', 'Hard 3', 'Hard 4', 'Hard 5'];
+// Gradazione: what a level adds to the middle tones' slope (frontier.rs Tone, about L* 53, black and white still): Soft 3 x0.51 .. Hard 5 x1.83 at the
+// very middle, on a photo's fine detail x0.83 .. x1.09 (8 raws). No published step: a choice, close to the strength of the levels before 8.4 up to
+// Hard 3, less at Hard 4 / 5, which whitened skies and pale walls. Hard3..5 are not on the SP-3000 (user asked for more, 4.32).
+export const GRAD_STEP = 0.165, GRAD_NAMES = ['Soft 3', 'Soft 2', 'Soft 1', 'Normal', 'Hard 1', 'Hard 2', 'Hard 3', 'Hard 4', 'Hard 5'];
 // Tono luci / ombre (Tone Adjustment, one level each way): highlight key +-0.5 (Hard: opener, brighter lights, 4.31 gentler, see
 // frontier.rs HIGHLIGHT_UP; Soft, 4.56: a softer curve above mid grey, lights lower and more separation in the top stops, see
 // frontier.rs SOFT_FULL); the frame's brightness is Densità's (the negative as a whole, the shoulder keeps the whites' detail);
@@ -45,7 +43,7 @@ export const toneName = (v) => (v ? `${v < 0 ? 'Soft' : 'Hard'} ${Math.abs(v)}` 
 // hue_saturation (red / yellow, where skin sits, untouched; greys have no hue).
 export const LAB_SAT = 0.05, LAB_BRIGHT = 0.08;
 export const labKeys = (u) => ({
-  density: u.labD * LAB_D_EV, contrast: GRAD_C[u.labGrad + 3], highlight: u.labHi / TONE_STEPS * TONE_HI,
+  density: u.labD * LAB_D_EV, contrast: u.labGrad * GRAD_STEP, highlight: u.labHi / TONE_STEPS * TONE_HI,
   black_lift: -u.labLo / TONE_STEPS * TONE_LO, saturation: 1 + u.labSat * LAB_SAT,
 });
 export const labModel = (u, model) => (u.labBright === 0 ? model

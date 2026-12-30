@@ -241,11 +241,11 @@ impl Default for ScannerParams {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FrontierParams {
-    /// Brightness key in EV, + = brighter positive.
+    /// Brightness key in EV of the middle tones, + = brighter positive; black and white stay (frontier.rs `Exposure`).
     pub density: f32,
     /// C, M, Y keys in density units (logD); + = more of that colour.
     pub cmy: [f32; 3],
-    /// Gradation steepness about mid-grey, 0 = standard (`a *= 1 + contrast`).
+    /// Gradation, 0 = standard: the middle tones' slope is multiplied by `1 + contrast`; black and white stay (frontier.rs `Tone`).
     pub contrast: f32,
     /// Colour saturation, 1 = standard.
     pub saturation: f32,
@@ -256,8 +256,6 @@ pub struct FrontierParams {
     /// shoulder knee) on the pixel's mean density; - pulls the brightest tones out of the shoulder
     /// (more detail, lower white), + opens them towards white (white point untouched, no clip).
     pub whites: f32,
-    /// Debug v3 only: contrast curve, 0 = highlight-locked (default), 1 = free sigmoid, 2 = rational remap.
-    pub debug_contrast_mode: u32,
     /// -1..1, raises (lowers, below 0: firmer, crushed shadows) black equally in R, G, B (scanner space, hue-neutral).
     pub black_lift: f32,
     /// AutoSetup result `[density_ev, c, m, y]` (set by the app from
@@ -276,7 +274,6 @@ impl Default for FrontierParams {
             saturation: 1.0,
             highlight: 0.0,
             whites: 0.0,
-            debug_contrast_mode: 0,
             black_lift: 0.0,
             auto: [0.0; 4],
             model: FrontierModelParams::default(),

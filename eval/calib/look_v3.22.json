@@ -47,8 +47,7 @@
     "highlight_neutral": 0.6,
     "saturation_warm": 0,
     "warm_hue_shift": 0
-   },
-   "debug_contrast_mode": 3
+   }
   }
  },
  "film_render": {
