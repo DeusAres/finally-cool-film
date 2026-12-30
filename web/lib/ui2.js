@@ -883,16 +883,14 @@ export function initUI2(api) {
   // --- menu (reset all, the log, classic UI, a waiting update, credits)
   const go2 = (id, icon, title, sub, pri = false) => `<button class="u2go${pri ? ' u2gopri' : ''}" id="${id}">${svg(icon)}<span><b>${title}</b><i>${sub}</i></span></button>`;
   $('u2menu').onclick = () => {
-    const update = $('ver').classList.contains('update'), line = /^\d+×\d+ · /.test(st.textContent) ? st.textContent : 'tempi e messaggi, utile se qualcosa non va';
+    const update = $('ver').classList.contains('update');
     sheet('Altro', `${update ? go2('u2update', 'redo', 'Aggiorna', 'c’è una versione nuova', true) : ''}
       ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto o video', 'dal computer, anche più insieme')}${go2('u2lib', 'sheet', 'Libreria', 'tutto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto o video', `al posto di ${its('queste', 'questo')}`)}
       <div class="u2ground"><span>Fondo ${its('della foto', 'del video')}</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
       ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : `spento: tocca per vederlo ${its('sulla foto', 'sul video')}`)}
-      ${tools.hidden || DESK.matches ? '' : `${go2('u2copy', 'copy', 'Copia impostazioni', `pellicola, scanner ed effetti di ${its('questa foto', 'questo video')}`)}${clip ? go2('u2paste', 'paste', 'Incolla impostazioni', esc(clip.from)) : ''}${clip && roll?.count() > 1 ? go2('u2pasteall', 'paste', 'Incolla su tutte', 'esposizione e ritaglio restano di ognuna') : ''}`}
-      ${tools.hidden ? '' : go2('u2resetall', 'reset', 'Azzera tutte le modifiche', 'torna alla pellicola com’è')}
-      ${tools.hidden || DESK.matches ? '' : go2('u2clear', 'trash', roll?.count() > 1 ? 'Togli tutte' : `Togli ${its('questa foto', 'questo video')}`, 'gli originali restano dove sono')}
-      ${go2('u2log', 'log', 'Log tecnico', esc(line))}
-      ${go2('u2classic', 'base', 'Interfaccia classica', 'quella di prima (si torna da File)')}
+      ${tools.hidden || DESK.matches ? '' : `<div class="u2ground"><span>Impostazioni${clip ? `<small>${esc(clip.from)}</small>` : ''}</span><div class="u2seg"><button id="u2copy">Copia</button>${clip ? `<button id="u2paste">Incolla</button>${roll?.count() > 1 ? '<button id="u2pasteall">Su tutte</button>' : ''}` : ''}</div></div>`}
+      ${tools.hidden ? '' : `<div class="u2duo">${go2('u2resetall', 'reset', 'Azzera', 'tutte le modifiche')}${DESK.matches ? '' : go2('u2clear', 'trash', roll?.count() > 1 ? 'Togli tutte' : 'Togli', 'non cancella i file')}</div>`}
+      <div class="u2duo">${go2('u2log', 'log', 'Log tecnico', 'tempi e messaggi')}${go2('u2classic', 'base', 'App classica', 'si torna da File')}</div>
       <p class="u2credits">finally cool film ${esc($('ver').textContent.replace(/ · aggiorna.*/, ''))}<br>${document.querySelector('.credits')?.innerHTML || ''}</p>`, (s) => {
       const on = (id, fn) => { const b = s.querySelector('#' + id); if (b) b.onclick = fn; };
       on('u2update', () => $('ver').click());

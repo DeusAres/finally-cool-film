@@ -185,7 +185,8 @@ body:not(.u2desk) .u2allsheet .u2sheet { inset: 0; max-height: none; border-radi
 .u2cell { height: 54px; padding: 0 7px; border: 0; border-radius: 4px; background: var(--key); color: var(--fg); text-align: left; overflow: hidden; }
 .u2cell :is(small, b) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .u2cell small { font-size: 12px; letter-spacing: -.025em; color: var(--muted); } .u2cell b { font-size: 14px; font-weight: 600; letter-spacing: -.02em; margin-top: 2px; } .u2cell.mod b { color: var(--accent); }
 @media (max-width: 374px) { .u2cell { padding: 0 5px; } .u2cell b { font-size: 13px; } }
-.u2ground { margin-top: 10px; } .u2ground > span { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 5px; }
+.u2ground { margin-top: 10px; } .u2ground > span { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 5px; } .u2ground small { margin-left: 8px; font-size: 13px; font-weight: 400; }
+.u2duo { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; } .u2duo .u2go { padding: 11px 12px; gap: 10px; min-width: 0; }
 /* --- the desktop (drawings D2, D3): the header with the film and the scanner, the sheet on the left (library.js), the photo, the controls as a list */
 #u2rec { display: none; } #u2light { display: none; } #u2forlook { display: none; }
 body.u2desk header { height: 68px; padding: 0 20px; gap: 0; } body.u2desk header h1 { flex: none; font-size: 16px; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; margin-right: 26px; } body.u2desk header h1::before { content: ""; width: 28px; height: 28px; background: url(icons/favicon-64.png) center / contain no-repeat; }
