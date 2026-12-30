@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.8**: **Tre nuove pellicole da cinema: Vision3 200T, Vision3 500T e Verita 200D.** (chiesto dall'utente)
+  - **200T e 500T** sono fatte per le lampadine (3200 K). In interni e di notte pelle e bianchi restano naturali, dove una pellicola da giorno diventa arancione; al crepuscolo ombre e cielo vanno sul blu. La 500T ha più grana.
+  - **Verita 200D** è da luce diurna, con un po' più di contrasto della 250D.
+  - Si usano come le altre Vision3: Cinema o Nessuno, su foto e video. Un raw porta la luce misurata allo scatto. Un JPEG o un video è già bilanciato dal telefono, quindi su una T esce neutro: da Temperatura si sposta.
+  - Curve e colori vengono dalle schede Kodak (profili spektrafilm); grana e nitidezza sono stime.
 - **v8.7**: **Video: quello salvato tiene data, luogo e telefono della ripresa.**
   - Prima portava la data in cui lo sviluppavi e nessun luogo, quindi in Foto finiva lontano dagli altri scatti di quel giorno. Ora ha data, ora con fuso, posizione e modello del telefono dell'originale, come le foto.
   - Se l'originale non ha la data della fotocamera si usa quella del file. Il luogo c'è solo se c'era nell'originale.
