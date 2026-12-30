@@ -256,8 +256,8 @@ pub struct FrontierParams {
     /// shoulder knee) on the pixel's mean density; - pulls the brightest tones out of the shoulder
     /// (more detail, lower white), + opens them towards white (white point untouched, no clip).
     pub whites: f32,
-    /// -1..1, raises (lowers, below 0: firmer, crushed shadows) black equally in R, G, B (scanner space, hue-neutral).
-    pub black_lift: f32,
+    /// Shadow key, -1..1: + = lighter shadows, - = deeper; black, mid grey and hue stay (frontier.rs Shadow).
+    pub shadow: f32,
     /// AutoSetup result `[density_ev, c, m, y]` (set by the app from
     /// `Engine.frontier_auto_setup`), same units as `density` and `cmy`.
     pub auto: [f32; 4],
@@ -274,7 +274,7 @@ impl Default for FrontierParams {
             saturation: 1.0,
             highlight: 0.0,
             whites: 0.0,
-            black_lift: 0.0,
+            shadow: 0.0,
             auto: [0.0; 4],
             model: FrontierModelParams::default(),
         }
@@ -361,8 +361,6 @@ pub struct FrontierModelParams {
     /// lands on `white_top`; below `white_top_from` nothing moves (see `Gradation::curve`).
     pub white_top: f64,
     pub white_top_from: f64,
-    /// Encoded black raised by `black_lift = 1` (lowered by as much at -1, the deepest tones clipping at 0).
-    pub black_lift_max: f64,
     /// Saturation about Rec.709 luminance (linear light) at `saturation = 1`.
     pub saturation: f64,
     /// Extra saturation of the cyan-blue hues only (opponent-axis hue 190-270 deg, soft edges, see `blue_weight`):
@@ -427,7 +425,6 @@ impl Default for FrontierModelParams {
             white_point: 0.9908,
             white_top: 0.0,
             white_top_from: 1.0,
-            black_lift_max: 0.25,
             saturation: 1.12,
             saturation_blue: 0.0,
             blue_hue_shift: 0.0,

@@ -27,7 +27,7 @@
 //!    `mid_grey_out`), a C1 soft
 //!    shoulder above `shoulder_start` (plus the highlights key: up, a smooth output bump above mid grey; down, a softer
 //!    sigmoid above mid grey),
-//!    black/white points, the contrast key on the pixel's mean level (`Tone`), and `black_lift` (same for R, G, B). The output is
+//!    black/white points, the contrast key on the pixel's mean level (`Tone`), and the shadow key (`Shadow`). The output is
 //!    sRGB-encoded.
 //!    Above mid grey the dimmer channels are pulled towards their mid-slope level so
 //!    bright saturated colours keep their chroma (greys unchanged).
@@ -93,6 +93,10 @@ const GRAD_FADE: [f64; 3] = [1.25, 2.0, 2.5];
 /// The channel gaps' gain with the contrast key, `(1 + c)^GRAD_GAP`: a harder print is more saturated. The value keeps the chroma the key
 /// had before 8.4 (mean chroma on 8 raws, Soft 2 x0.97, Hard 2 x1.02, Hard 5 x1.02; before 0.99, 1.02, 0.99). One gain at every level: hues stay, every channel stays increasing.
 const GRAD_GAP: f64 = 0.25;
+/// Shadow key: what it adds to the deepest tones' light over the machine's black at the full key, lighter and darker; it dies out at `PIVOT`. Choices
+/// on 8 raws, for the reach of the key before 8.5 (at L* 11, +4 and -3), which added or took the same black from every tone: up, the blacks went
+/// milky; down, 15 % of the frame fell under L* 2 (4 % now, 0.3 at 0).
+const SHADOW_GAIN: (f64, f64) = (1.0, -0.7);
 /// Contrast key limits within which the print stays increasing (the app's go from -0.39 to 0.65).
 const GRAD_LIMITS: (f64, f64) = (-1.0, 1.2);
 /// Whites key: max shift of the normalized density (`WHITES_SHIFT`), acting from `WHITES_REACH`
@@ -544,7 +548,7 @@ impl FrontierBase {
             curve: Gradation::solve(m.gradation_a, sh, m).with_highlight(h.max(0.0)).with_soft((-h).max(0.0)),
             exposure: Exposure::new(keys.density as f64 * self.d_per_ev / m.range_density.max(1e-6), m),
             tone: Tone::new(keys.contrast as f64),
-            lift: keys.black_lift.clamp(-1.0, 1.0) as f64 * m.black_lift_max,
+            shadow: Shadow::new(keys.shadow as f64, m.black_point),
             mid_slope: {
                 let g = Gradation::solve(m.gradation_a, m.shoulder_sharpness, m);
                 (g.curve(0.52) - g.curve(0.48)) / 0.04
@@ -851,7 +855,8 @@ pub struct Stage {
     range: f64,
     shift: [f64; 3],
     curve: Gradation,
-    lift: f64,
+    /// Shadow key (None at 0).
+    shadow: Option<Shadow>,
     sat: f64,
     /// Extra chroma gain on cyan-blue hues (see `FrontierModelParams::saturation_blue`).
     sat_blue: f64,
@@ -956,6 +961,28 @@ impl Tone {
     }
 }
 
+/// Shadow key: a pixel's levels over the machine's black times `1 + gain (1 - y / PIVOT)^2`, `y` their mean, up to `PIVOT`. One factor for the three channels: black stays
+/// black, greys neutral, hue kept, and mid grey and the lights are not touched.
+#[derive(Clone, Copy, Debug)]
+struct Shadow {
+    gain: f64,
+    /// `black_point`: no tone goes under it, and it does not rise
+    black: f64,
+}
+
+impl Shadow {
+    /// `key` -1 (darker) .. 1 (lighter)
+    fn new(key: f64, black: f64) -> Option<Self> {
+        let key = key.clamp(-1.0, 1.0);
+        (key != 0.0).then(|| Self { gain: if key > 0.0 { key * SHADOW_GAIN.0 } else { -key * SHADOW_GAIN.1 }, black })
+    }
+
+    fn apply(&self, y: [f64; 3]) -> [f64; 3] {
+        let v = (1.0 - (y[0] + y[1] + y[2]) / 3.0 / PIVOT).max(0.0);
+        y.map(|c| self.black + (c - self.black) * (1.0 + self.gain * v * v))
+    }
+}
+
 impl Stage {
     /// Final conversion to the output primaries (identity for sRGB output).
     pub fn with_output(mut self, m: [[f64; 3]; 3]) -> Self {
@@ -1004,7 +1031,9 @@ impl Stage {
         if let Some(tone) = &self.tone {
             y = tone.apply(y);
         }
-        y = y.map(|v| (self.lift + (1.0 - self.lift) * v).max(0.0));   // a negative lift clips the deepest tones
+        if let Some(shadow) = &self.shadow {
+            y = shadow.apply(y);
+        }
         // Chroma-preserving highlights. The sigmoid and its shoulder flatten the density
         // differences between the channels, so bright saturated colours come out pale.
         // From mid grey up to about the shoulder knee, the channels are pushed towards the
@@ -1017,11 +1046,11 @@ impl Stage {
             let cap = CHROMA_MAX_STEP * ((1.0 - ym) / 0.2).clamp(0.05, 1.0);
             let mut e = [0.0f64; 3];
             for c in 0..3 {
-                let want = CHROMA_SLOPE_GAIN * self.mid_slope * (1.0 - self.lift) * (x[c] - xm);
+                let want = CHROMA_SLOPE_GAIN * self.mid_slope * (x[c] - xm);
                 // the step fades with the channel's own curve slope (flat top: no step), which
                 // keeps every output channel non-decreasing in its density
                 let h = 0.01;
-                let sl = ((curve((x[c] + h).min(1.0)) - curve((x[c] - h).max(0.0))) * (1.0 - self.lift)
+                let sl = ((curve((x[c] + h).min(1.0)) - curve((x[c] - h).max(0.0)))
                     / (((x[c] + h).min(1.0) - (x[c] - h).max(0.0)).max(1e-9)) / self.mid_slope.max(1e-9))
                 .clamp(0.0, 1.0);
                 e[c] = sl * sl * cap * ((want - (y[c] - ym)) / cap).tanh();
@@ -1830,7 +1859,8 @@ mod tests {
         let m = crate::params::FrontierModelParams::default();
         for c in [-0.5, 0.33, 0.65, 1.2] {
             let (t, e) = (super::Tone::new(c).unwrap(), super::Exposure::new(0.2 * f64::signum(c), &m).unwrap());
-            for (what, map) in [("contrast", &(|v| t.apply(v)) as &dyn Fn([f64; 3]) -> [f64; 3]), ("density", &|v| e.apply(v))] {
+            let s = super::Shadow::new(c, m.black_point).unwrap();
+            for (what, map) in [("contrast", &(|v| t.apply(v)) as &dyn Fn([f64; 3]) -> [f64; 3]), ("density", &|v| e.apply(v)), ("shadow", &|v| s.apply(v))] {
                 let g = map([0.6; 3]);
                 assert!(g[0] == g[1] && g[1] == g[2], "{what} {c}: grey tinted");
                 let v = map([0.45, 0.55, 0.6]);
@@ -2114,7 +2144,7 @@ mod tests {
                 if moved {
                     let k = &mut params.scanner.frontier;
                     (k.density, k.cmy, k.contrast, k.saturation) = (0.4, [0.02, -0.01, 0.03], 0.3, 1.2);
-                    (k.highlight, k.whites, k.black_lift, k.auto) = (-0.5, 0.4, 0.2, [0.1, 0.01, 0.0, -0.01]);
+                    (k.highlight, k.whites, k.shadow, k.auto) = (-0.5, 0.4, 0.2, [0.1, 0.01, 0.0, -0.01]);
                 }
                 let q = p.clone().with_params(params.clone());
                 let fr = q.frontier().unwrap();
@@ -2164,7 +2194,7 @@ mod tests {
             // keys spread over their whole ranges (golden-ratio steps), 0 itself first
             let at = |n: usize, r: f32| if i == 0 { 0.0 } else { r * (2.0 * ((i * n) as f32 * 0.618_034).fract() - 1.0) };
             let mut k = params.scanner.frontier.clone();
-            (k.density, k.contrast, k.highlight, k.black_lift, k.whites) = (at(1, 2.0), at(2, 1.0), at(3, 1.0), at(5, 1.0), at(7, 1.0));
+            (k.density, k.contrast, k.highlight, k.shadow, k.whites) = (at(1, 2.0), at(2, 1.0), at(3, 1.0), at(5, 1.0), at(7, 1.0));
             (k.saturation, k.cmy) = (1.0 + at(11, 0.6), [at(13, 0.1), at(17, 0.1), at(19, 0.1)]);
             let stage = base.stage(&k);
             let got = base.node_table(&stage, dmin, dmax, N);

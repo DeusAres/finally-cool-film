@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.5**: **Scanner: Tono ombre rifatto.** (seguito della 8.4)
+  - **Soft** apre il dettaglio delle ombre e il nero resta nero. Prima aggiungeva grigio a tutta la foto e la velava.
+  - **Hard** approfondisce le ombre senza tagliarle: a Hard 5 la parte in nero pieno passa in media dal 15 al 4 % della foto (otto foto di prova).
+  - Mezzi toni chiari e luci non si muovono più con questo comando. A Normal le foto sono identiche a prima; quelle salvate con Tono ombre mosso, se riaperte, escono un po' diverse.
 - **v8.4**: **Scanner: Densità e Gradazione rifatte, Auto più svelto.** (chiesto dall'utente: algoritmi degli scanner, soprattutto densità e gradazione)
   - **Gradazione**: Hard dà contrasto scurendo le ombre, non sbiancando il cielo. Prima a Hard 5 le luci salivano di 7,2 punti e tutta la foto si schiariva; ora salgono di 4,0 e sulla maggior parte delle foto la luminosità resta quasi ferma. In cambio Hard 5 chiude di più le ombre nelle foto già scure. Lo stacco è quasi lo stesso di prima, Soft anche.
   - **Densità**: in su apre le ombre come prima ma il cielo tiene il colore; in giù le ombre non si chiudono più nel nero (su una foto di scogli il nero passa dal 23,6 al 4,3 % dell'immagine).

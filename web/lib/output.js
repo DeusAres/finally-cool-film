@@ -71,7 +71,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   c = toSRGB(c, soft);
   // Soft floor at black: unchanged a few levels above it, approaching it below (softplus),
   // so the engine's grain, already added, never leaves pure-black specks in the deepest shadows. Black itself
-  // comes from the scanner (frontier.black_lift).
+  // comes from the scanner.
   let k = 2.0 / 255.0; let b = -2.0 * k;          // black maps to itself within 0.3 levels; there is room below it
   let x = (c - b) / k;                         // stable softplus: max(x,0) + log(1 + e^-|x|)
   c = b + k * (max(x, vec3<f32>(0.0)) + log(vec3<f32>(1.0) + exp(-abs(x))));

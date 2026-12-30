@@ -32,11 +32,11 @@ export const GRAD_STEP = 0.13, GRAD_NAMES = ['Soft 3', 'Soft 2', 'Soft 1', 'Norm
 // Tono luci / ombre (Tone Adjustment, one level each way): highlight key +-0.5 (Hard: opener, brighter lights, 4.31 gentler, see
 // frontier.rs HIGHLIGHT_UP; Soft, 4.56: a softer curve above mid grey, lights lower and more separation in the top stops, see
 // frontier.rs SOFT_FULL); the frame's brightness is Densità's (the negative as a whole, the shoulder keeps the whites' detail);
-// black lift +-0.15 of black_lift_max (Soft: lifted blacks; Hard: deeper, the darkest tones clip).
+// the shadows' own key (8.5, frontier.rs Shadow): Soft lighter, Hard deeper, black still black, mid grey and the lights where they were.
 // 4.66 (user 2026-12-06: "staccano troppo tra poco e tanto, almeno 10 punti tra -5 e 5"): TONE_STEPS steps each way up to the
 // same full level (Soft 5 / Hard 5 = the old Soft / Hard); the engine's keys are continuous (frontier.rs: highlight in -1..1,
-// monotone; black_lift linear), so each step is a fifth of the old one. Presets saved before store +-1 (presets.js migrates).
-export const TONE_HI = 0.5, TONE_LO = 0.15, TONE_STEPS = 5;
+// monotone; the shadows' gain linear), so each step is a fifth of the old one. Presets saved before store +-1 (presets.js migrates).
+export const TONE_HI = 0.5, TONE_STEPS = 5;
 export const toneName = (v) => (v ? `${v < 0 ? 'Soft' : 'Hard'} ${Math.abs(v)}` : 'Normal');
 // Saturazione: 5 % per step on the scanner's saturation. Bright (Fujifilm: "saturation of primary colors ... without affecting
 // the saturation of neutral colors or skin tones", IS&T ICIS 2006): +8 % per step on the green, cyan, blue and magenta knots of
@@ -44,7 +44,7 @@ export const toneName = (v) => (v ? `${v < 0 ? 'Soft' : 'Hard'} ${Math.abs(v)}` 
 export const LAB_SAT = 0.05, LAB_BRIGHT = 0.08;
 export const labKeys = (u) => ({
   density: u.labD * LAB_D_EV, contrast: u.labGrad * GRAD_STEP, highlight: u.labHi / TONE_STEPS * TONE_HI,
-  black_lift: -u.labLo / TONE_STEPS * TONE_LO, saturation: 1 + u.labSat * LAB_SAT,
+  shadow: -u.labLo / TONE_STEPS, saturation: 1 + u.labSat * LAB_SAT,
 });
 export const labModel = (u, model) => (u.labBright === 0 ? model
   : { ...model, hue_saturation: model.hue_saturation.map((g, i) => (i >= 2 ? g * (1 + u.labBright * LAB_BRIGHT) : g)) });
