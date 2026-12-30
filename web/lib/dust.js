@@ -41,11 +41,42 @@ const N_SPECKS = 450, N_FIBRES = 8, N_SCRATCHES = 3, N_HAIRLINES = 5;
 // (sizes and counts by eye: a choice); below it the field is the measured one, mark for mark.
 const NEGLECTED = 0.3, N_FLAKES = 70, N_LINT = 12;
 
+const pareto = (R, min, alpha, max) => Math.min(max, min / Math.pow(1 - R(), 1 / alpha));
+/** A grain of dirt's size, its radius, µm: median ~6, 17 % above 12, 2 % above 50 (measured: the head of this file). */
+export const gritUm = (R) => pareto(R, 4, 1.6, 75);
+/** A flake's, big enough to be seen on a phone's screen: median ~40. */
+export const flakeUm = (R) => pareto(R, 28, 2, 130);
+/** A fibre's length, µm: median ~0.3 mm. */
+export const fibreUm = (R) => pareto(R, 200, 1.5, 2500);
+/** Lint caught on a neglected film: its length. */
+export const lintUm = (R) => pareto(R, 700, 1.5, 5000);
+/** The irregular shape of a speck of radius `r`: 1-3 ellipses about its middle. */
+export function speckParts(R, r) {
+  const between = (a, b) => a + (b - a) * R(), parts = [];
+  for (let k = 0, n = 1 + ((R() * 3) | 0); k < n; k++) {
+    parts.push({ dx: between(-0.6, 0.6) * r, dy: between(-0.6, 0.6) * r,
+      rx: r * between(0.4, 0.9), ry: r * between(0.3, 0.8), rot: R() * Math.PI });
+  }
+  return parts;
+}
+/** The path of a fibre `len` µm long from (x, y), heading `a`. Lint: mostly short and curly, thin. Curvature (rad/µm) is a mean-reverting
+ * random walk with the odd tight curl; the step scales with the length so short fibres bend as much as long ones. */
+export function fibrePath(R, len, x, y, a) {
+  const between = (a, b) => a + (b - a) * R(), step = Math.min(20, Math.max(5, len / 40)), n = Math.ceil(len / step), pts = [[x, y]];
+  let curv = between(-0.006, 0.006);
+  for (let k = 0; k < n; k++) {
+    curv += (R() - 0.5) * 0.004; curv *= 0.96;
+    if (R() < 0.03) curv += between(-0.02, 0.02);
+    a += curv * step; x += Math.cos(a) * step; y += Math.sin(a) * step;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
 /** Marks for a frame with the given aspect (long / short side), from `seed`. */
 export function dustField(seed, aspect) {
   const R = rng(seed), L = FRAME_UM, S = FRAME_UM / aspect;
   const between = (a, b) => a + (b - a) * R();
-  const pareto = (min, alpha, max) => Math.min(max, min / Math.pow(1 - R(), 1 / alpha));
   // Rank skewed towards 1 for conspicuous marks (size ≫ ref): they only turn
   // up as the amount rises; small ones keep a uniform rank and come first.
   // `k` > 1 makes a whole class rarer at low amounts (P(rank < a) = a^k for small marks).
@@ -54,38 +85,22 @@ export function dustField(seed, aspect) {
 
   // `rank`: a function, drawn from R where it always was (the order of the draws is the field)
   const speck = (r, rank) => {
-    const soft = R() < 0.25;
-    const parts = [];
-    for (let k = 0, n = 1 + ((R() * 3) | 0); k < n; k++) {
-      parts.push({ dx: between(-0.6, 0.6) * r, dy: between(-0.6, 0.6) * r,
-        rx: r * between(0.4, 0.9), ry: r * between(0.3, 0.8), rot: R() * Math.PI });
-    }
+    const soft = R() < 0.25, parts = speckParts(R, r);
     marks.push({ kind: 'speck', rank: rank(), x: R() * L, y: R() * S, parts, soft,
       alpha: soft ? between(0.15, 0.32) : between(0.5, 0.9), blur: soft ? r * between(0.5, 1.1) : 0 });
   };
   for (let i = 0; i < N_SPECKS; i++) {
-    const r = pareto(4, 1.6, 75);                   // µm radius: median ~6, 17 % above 12, 2 % above 50
+    const r = gritUm(R);
     speck(r, () => rankFor(r, 22));
   }
 
   const fibre = (len, thin, thick, rank) => {
-    // Lint: mostly short and curly, thin. Curvature (rad/µm) is a mean-reverting
-    // random walk with the odd tight curl; the step scales with the length so
-    // short fibres bend as much as long ones.
-    const step = Math.min(20, Math.max(5, len / 40)), n = Math.ceil(len / step);
-    let x = R() * L, y = R() * S, a = R() * Math.PI * 2, curv = between(-0.006, 0.006);
-    const pts = [[x, y]];
-    for (let k = 0; k < n; k++) {
-      curv += (R() - 0.5) * 0.004; curv *= 0.96;
-      if (R() < 0.03) curv += between(-0.02, 0.02);
-      a += curv * step; x += Math.cos(a) * step; y += Math.sin(a) * step;
-      pts.push([x, y]);
-    }
+    const pts = fibrePath(R, len, R() * L, R() * S, R() * Math.PI * 2);
     const soft = R() < 0.35;
     marks.push({ kind: 'fibre', rank: rank(), pts, width: between(thin, thick), soft,
       alpha: soft ? between(0.2, 0.4) : between(0.35, 0.7) });
   };
-  for (let i = 0; i < N_FIBRES; i++) { const len = pareto(200, 1.5, 2500); fibre(len, 4, 9, () => rankFor(len, 500, 2.5)); }
+  for (let i = 0; i < N_FIBRES; i++) { const len = fibreUm(R); fibre(len, 4, 9, () => rankFor(len, 500, 2.5)); }
 
   // 1D smooth noise for profiles along a path: random knots every `k` steps, cosine-interpolated.
   const profile = (n, k) => {
@@ -135,14 +150,14 @@ export function dustField(seed, aspect) {
   }
   for (let i = 0; i < N_HAIRLINES; i++) {
     // Handling scratches: short, any direction, very thin, gently curved, broken.
-    const len = pareto(150, 1.6, 1500);
+    const len = pareto(R, 150, 1.6, 1500);
     marks.push(line(R() * L, R() * S, R() * Math.PI * 2, len, 15, 0.03,
       between(2, 5), between(0.3, 0.55), between(0.2, 0.4), tint(), rankFor(len, 400, 2)));
   }
   // after everything else, so that the measured field stays as it was; evenly over the slider's rest
   const late = () => between(NEGLECTED, 1);
-  for (let i = 0; i < N_FLAKES; i++) speck(pareto(28, 2, 130), late);              // µm radius: median ~40
-  for (let i = 0; i < N_LINT; i++) fibre(pareto(700, 1.5, 5000), 14, 28, late);    // a cotton fibre is 12-20 µm thick (general knowledge, not measured here)
+  for (let i = 0; i < N_FLAKES; i++) speck(flakeUm(R), late);
+  for (let i = 0; i < N_LINT; i++) fibre(lintUm(R), 14, 28, late);    // a cotton fibre is 12-20 µm thick (general knowledge, not measured here)
   return marks;
 }
 

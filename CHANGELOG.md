@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.9**: **Video: polvere e graffi da pellicola vera (Usura).**
+  - Prima erano briciole e peletti troppo piccoli, che sul telefono non si vedevano. Ora granelli, scaglie e fibre hanno le forme e le misure della polvere delle foto, presa da scansioni vere.
+  - Con **Cinema** metà dello sporco è chiaro (stava sul negativo) e metà scuro (sta sulla copia proiettata); con gli altri scanner è tutto chiaro.
+  - Ogni tanto un **pelo resta incastrato nella macchina** e spunta nero da un bordo per qualche secondo: spesso in Super 8, di rado in 35 mm.
+  - Le foto non cambiano. Un video con Usura mossa esce più sporco di prima; a 0 resta pulito.
 - **v8.8**: **Tre nuove pellicole da cinema: Vision3 200T, Vision3 500T e Verita 200D.** (chiesto dall'utente)
   - **200T e 500T** sono fatte per le lampadine (3200 K). In interni e di notte pelle e bianchi restano naturali, dove una pellicola da giorno diventa arancione; al crepuscolo ombre e cielo vanno sul blu. La 500T ha più grana.
   - **Verita 200D** è da luce diurna, con un po' più di contrasto della 250D.

@@ -1455,7 +1455,7 @@ async function developFrame(s, pv, run, n, px, leak) {
   const one = { ...s, u, crop: f.crop, photo: { ...s.photo, preview: pv, grainSeed: seeds(s.photo, n), leakSeed: s.photo.grainSeed } };
   syncEngine(one, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h }, filmCache: false });
   await renderRegion(pv, 0, 0, w, h, new Uint8Array(px.buffer), one);
-  drawMarks(px, w, h, f.marks);
+  drawMarks(px, w, h, f.marks, s.scanner);
 }
 
 // The preview runs (user, 2026-12-28: "invece di una foto statica in anteprima, è quella piccola anteprima"): REEL_N frames from the open one on, as large as it is (at
