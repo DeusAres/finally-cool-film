@@ -13,12 +13,17 @@ const REAL = [[3, 27], [10, 54], [44, 71], [80, 96], [88, 98]];
 const WEIGHT = [1, 1, 0.35, 1, 0.5];
 const OUTSIDE = 10;      // L* outside a limit that costs 1
 const ENOUGH = 0.05;     // cost under which the photo is left alone (one limit missed by ~2 L*): it does not show, and costs one render. By eye
+const GAIN = 1e-3;       // the least a step must take off the cost to be kept
 const MOVE = 0.12;       // cost of a key at its furthest (squared): a key moves only for what shows. By eye on nine photos
 /** The keys, in the order Auto tries them (Hyper Tone first: it brings back the picture's own detail, the print's keys only move tones), and how
  * far it takes them: short of the sliders' ends, where a print shows the hand (Densità +2 washed skies, Gradazione Soft2 went flat). Choices, by
  * eye on nine photos. Hyper Tone is the Frontier's. */
 const KEYS = { htLo: [0, 3], htHi: [0, 3], labLo: [-3, 3], labGrad: [-1, 3], labHi: [-3, 3], labD: [-1, 1] };
 export const AUTO_KEYS = Object.keys(KEYS);
+/** How far (L*) a step's effect may be from the one of the same step seen earlier in the search, with the other keys elsewhere: a part of the effect
+ * `e`, and a fixed part. 96 % of 2085 repeats measured within it (20 photos, 3 stocks, both labs), and the bound it serves asks all five tones to err the
+ * helpful way at once: the keys stayed the same on all of them. A fixed part of 0.1 sends the search elsewhere on 3 of those 120. */
+const drift = (e) => 0.25 * Math.abs(e) + 0.25;
 export const AUTO_PX = 240;   // long side of the trial renders: percentiles of the frame, no detail needed
 
 /** L* (0-100) at QUANTILES of an RGBA display image. */
@@ -43,15 +48,15 @@ export async function scanAuto(measure, { hyper, dim }) {
   const range = { ...KEYS, ...(hyper ? {} : { htLo: [0, 0], htHi: [0, 0] }), ...(dim ? { htLo: [0, 0], labD: [-1, 0] } : {}) }, seen = new Map();
   /** What the keys alone cost, whatever the photo. */
   const moving = (k) => AUTO_KEYS.reduce((a, i) => a + MOVE * (k[i] / Math.max(-KEYS[i][0], KEYS[i][1])) ** 2, 0);
+  const low = (i) => (dim && i < 3 ? 0 : REAL[i][0]), idOf = (k) => AUTO_KEYS.map((i) => k[i]).join();
+  /** The cost of the keys `k` with the tones `t`; `slack`: the least it can be with each tone that far from its `t`. */
+  const costOf = (k, t, slack) => t.reduce((a, v, i) => a + WEIGHT[i] * (Math.max(low(i) - v - (slack?.[i] ?? 0), v - REAL[i][1] - (slack?.[i] ?? 0), 0) / OUTSIDE) ** 2, moving(k));
   const cost = async (k) => {
-    const id = AUTO_KEYS.map((i) => k[i]).join();
-    if (!seen.has(id)) {
-      const t = await measure(k), low = (i) => (dim && i < 3 ? 0 : REAL[i][0]);
-      const off = t.map((v, i) => WEIGHT[i] * (Math.max(low(i) - v, v - REAL[i][1], 0) / OUTSIDE) ** 2);
-      seen.set(id, { t, c: off.reduce((a, b) => a + b, moving(k)) });
-    }
+    const id = idOf(k);
+    if (!seen.has(id)) { const t = await measure(k); seen.set(id, { t, c: costOf(k, t) }); }
     return seen.get(id);
   };
+  const steps = new Map();   // what each step of a key (from its lower value to the next) last did to the tones
   let keys = Object.fromEntries(AUTO_KEYS.map((i) => [i, 0])), best = await cost(keys);
   const from = best.t;
   // key by key, each as far as it still helps, again until a whole round moves none. A photo within the limits costs one render.
@@ -61,8 +66,11 @@ export async function scanAuto(measure, { hyper, dim }) {
       for (let v = keys[i] + d; v >= range[i][0] && v <= range[i][1]; v += d) {
         const k = { ...keys, [i]: v };
         if (moving(k) > best.c) break;   // it cannot win, whatever its picture: no render for it
+        const step = `${i} ${Math.min(v, v - d)}`, did = steps.get(step);
+        if (did && !seen.has(idOf(k)) && costOf(k, best.t.map((t, q) => t + d * did[q]), did.map(drift)) > best.c - GAIN) break;   // nor going by what the step did before
         const r = await cost(k);
-        if (r.c > best.c - 1e-3) break;
+        steps.set(step, r.t.map((t, q) => d * (t - best.t[q])));
+        if (r.c > best.c - GAIN) break;
         keys = k; best = r; moved = true;
       }
     }
