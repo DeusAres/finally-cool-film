@@ -22,7 +22,7 @@ import { allDone, dropDone, dropMade, leftMade } from './catalog.js';
 import { zipWriter } from './zip.js';
 import { clock, howMany, momentWheel } from './cine.js';
 import { MOTION_CSS, enter, leave, swap, pullDown, glow, reflow, reduced } from './motion.js';
-import { FILM_DEFAULT, filmCard, filmOf, scannerFor } from './films.js';
+import { FILM_DEFAULT, choosesCine, filmCard, filmOf, scannerFor } from './films.js';
 import { filmPicker, filmWheel, STOCK_IDS, LOOK_BAR, syncLookBar, BANDS_CSS } from './filmbands.js';
 import { SKIN_CSS, TONES, toneChosen, chooseTone, setTone } from './skin.js';
 
@@ -54,11 +54,11 @@ const PRESET_IDS = [...GROUPS.filter((g) => g.id === 'base' || g.id === 'scanner
  * "copia tutto quello che salverebbe un preset"): { film, scanner, v } with only PRESET_IDS. Never the tilt, the crop or the turn.
  * The stock always: a snapshot without one is Gold 200's (app.js UI2_SNAPSHOT), so is a preset saved before the stocks (5.0),
  * tuned on it. A movie stock's scanner is its own (films.js scannerFor): the photo films' choice waits for the next of them. */
-export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(filmOf(s.film).cine ? { cineScan: s.cineScan ?? 'none' } : s.scanner ? { scanner: s.scanner } : {}),
+export const lookOf = (s) => ({ film: s.film || FILM_DEFAULT, ...(choosesCine(s.film) ? { cineScan: s.cineScan ?? 'none' } : s.scanner ? { scanner: s.scanner } : {}),
   v: Object.fromEntries(PRESET_IDS.map((id) => [id, s.v?.[id]]).filter(([, v]) => v !== undefined)) });
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Short names for the strip (the full label, from the row, is the big slider's title).
-const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu', 'scanPrint'];
+const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu', 'scanPrint', 'scanSlide'];
 /** Those the stock in hand can be read with: the page hides the others (app.js showScanner). */
 const scans = () => SCANS.filter((b) => $(b) && !$(b).hidden);
 const SHORT = { gauge: 'Formato', wear: 'Usura', moment: 'Punto', stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temperat.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
@@ -436,6 +436,7 @@ export function initUI2(api) {
   function sliderPane(id) {
     if (id === 'scan') {
       const on = (b) => $(b).getAttribute('aria-checked') === 'true', cur = scans().find(on);
+      if (scans().length < 2) return `<div class="u2tool" data-id="scan"><div class="u2top"><span class="u2name">${SCANNER_NAME[scannerNow()]}</span></div><div class="u2sayrow"><p class="u2say">${tipText(cur) || ''}</p></div></div>`;   // a slide: nothing to choose
       return `<div class="u2tool" data-id="scan"><div class="u2top"><span class="u2name">Scanner</span></div>
       <div class="u2seg" role="radiogroup" aria-label="Scanner">${scans().map((b) => `<button role="radio" aria-checked="${on(b)}" data-scan="${b}" class="${on(b) ? 'on' : ''}">${$(b).textContent.trim()}</button>`).join('')}</div>
       <div class="u2sayrow"><button class="u2sauto" aria-pressed="${api.scanAuto.on()}"${labNow() ? '' : ' disabled'}>Auto</button><p class="u2say">${api.scanAuto.applied() && labNow() ? scanSaid() : tipText(cur) || ''}</p></div></div>`;
@@ -452,8 +453,8 @@ export function initUI2(api) {
         <button class="u2step" data-step="-1" aria-label="${name}: ${stepSays(id, -1)[1]}">${svg(stepSays(id, -1)[0])}</button>${own}<button class="u2step" data-step="1" aria-label="${name}: ${stepSays(id, 1)[1]}">${svg(stepSays(id, 1)[0])}</button>
         <button class="u2reset" aria-label="Azzera ${name}" title="Azzera"${modified(id) ? '' : ' disabled'}>${svg('reset')}<span>Azzera</span></button></div></div>`;
   }
-  const SCAN_KIND = { scanNone: 'none', scanFrontier: 'frontier', scanNoritsu: 'noritsu', scanPrint: 'print' };
-  const SCANNER_NAME = { none: 'Nessuno', frontier: 'Frontier', noritsu: 'Noritsu', print: 'Cinema' };
+  const SCAN_KIND = { scanNone: 'none', scanFrontier: 'frontier', scanNoritsu: 'noritsu', scanPrint: 'print', scanSlide: 'slide' };
+  const SCANNER_NAME = { none: 'Nessuno', frontier: 'Frontier', noritsu: 'Noritsu', print: 'Cinema', slide: 'Proiettore' };
   const labNow = () => ['frontier', 'noritsu'].includes(scannerNow());   // Auto turns a lab's keys: the others have none
   const scannerNow = () => SCAN_KIND[SCANS.find((b) => $(b)?.getAttribute('aria-checked') === 'true')] || 'none';
   /** The photo has preset `p`'s look now. */

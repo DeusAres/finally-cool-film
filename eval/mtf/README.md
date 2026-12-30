@@ -13,6 +13,7 @@ its own share of the wide one (the red layer lies deepest and is always the soft
 |---|---|
 | Ektar 100, Portra 160 / 400 / 800, Tri-X, T-Max 100 / 400 | Kodak's sheet, per layer |
 | C200, X-Tra 400, Pro 400H | Fuji's sheet: one curve, taken as the green layer's; red and blue at the Portras' ratio (assumed) |
+| Ektachrome 100, Kodachrome 64 | Kodak's E-4000, per layer; E-88 (06/2009), one curve, as Fuji's above |
 | Gold 200, Ultramax 400 | no MTF published. The real charts' edges (../grain/edges.py) against Portra 400's on the same rolls: 0.85 / 0.9 at 20 c/mm on both scanners = a further 4.4 / 3.7 um |
 | HP5, Delta 3200 = Tri-X; FP4 = T-Max 400 | estimates: no sheet; the real charts put them there, but that session's focus varies (T-Max 100 came out softest) |
 | Phoenix, Sun-kissed = Gold | assumed, no data |

@@ -40,8 +40,8 @@ import { initResume } from './lib/resume.js';
 import { initRoll } from './lib/rollview.js';
 import { gritOf } from './lib/grit.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
-import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmLight, filmScatter, filmOf, paperOf, profileOf, readersOf, scannerFor, stockParams } from './lib/films.js';
-import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, printKeys, LENS_BLUR_UM, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
+import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmLight, filmScatter, filmOf, choosesCine, paperOf, profileOf, readersOf, scannerFor, stockParams } from './lib/films.js';
+import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, printKeys, slideKeys, LENS_BLUR_UM, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 const EXPORT_TILE = 1024;         // export tile core size (px)
 // Tile overlap (px): covers halation and the DIR core at 12 MP. The DIR tail (exponential, decay 200 um ≈ 23 px at 12 MP,
@@ -150,8 +150,8 @@ function renderParams(s, { noGrain = false, region = null } = {}) {
     // the bands of the real Gold 200 reference scans, eval/V4.md), inverted in the output pass (lib/invert.js).
     // optics_um: the machine's own softness, on image and grain alike (look.js).
     scanner: neutralScan(scanner) ? { model: 'narrowband', narrowband: NARROWBAND, optics_um: SCANNER_OPTICS_UM.none, unsharp_mask: [0, 0] }
-    // a movie stock's print, projected (engine projection.rs): a positive already, as the labs'
-    : scanner === 'print' ? { model: 'projection', projection: printKeys(u, auto), unsharp_mask: [0, 0] } : {
+    // a movie negative's print or a slide, projected (engine projection.rs): a positive already, as the labs'
+    : scanner === 'print' || scanner === 'slide' ? { model: 'projection', projection: scanner === 'slide' ? slideKeys(u) : printKeys(u, auto), unsharp_mask: [0, 0] } : {
       model: 'frontier', optics_um: SCANNER_OPTICS_UM[scanner], black_correction: false, white_correction: false,
       // always sent: the engine merges updates; the Noritsu has none (they are the Frontier's)
       ...(scanner === 'noritsu' ? { unsharp_mask: [0, 0] }
@@ -498,9 +498,9 @@ const SLIDER_REST_MS = 250;
 // the time (Esposizione 2.7 -> 1.2 s for one drag) at a mean 0.13-0.28/255 from the full table, at most 4.7 (9: 0.8 s, at most 8).
 // At rest, in the loupe and in an export: always the full one, the engine's default.
 const SCAN_TABLE = 17, SCAN_TABLE_LOW = 13;
-const LAB_TABLE = new Set(['ev', 'halation', 'labD', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'mshift', 'yshift']), PRINT_TABLE = new Set(['ev', 'nbBright', 'mshift', 'yshift']);
+const LAB_TABLE = new Set(['ev', 'halation', 'labD', 'labGrad', 'labHi', 'labLo', 'labSat', 'labBright', 'mshift', 'yshift']), PRINT_TABLE = new Set(['ev', 'nbBright', 'mshift', 'yshift']), SLIDE_TABLE = new Set(['nbBright', 'mshift', 'yshift']);
 /** The slider `id` changes the scanner's table ('Nessuno': its bands read a table that only the halation touches). */
-const turnsTable = (id) => (neutralScan() ? id === 'halation' : (labScan() ? LAB_TABLE : PRINT_TABLE).has(id));
+const turnsTable = (id) => (neutralScan() ? id === 'halation' : (labScan() ? LAB_TABLE : scanner === 'slide' ? SLIDE_TABLE : PRINT_TABLE).has(id));
 let sliderMovedAt = 0, sliderMoved = '', sliderRest = 0;
 const sliding = (id = sliderMoved) => sliderMoved === id && performance.now() - sliderMovedAt < SLIDER_REST_MS;
 function sliderInput(id) {
@@ -1266,7 +1266,7 @@ const scanEv = () => +$('ev').value;
  * inversion's anchors, the print's lights, or the Frontier / Noritsu AutoSetup. `turning`: Esposizione is under the finger: between two measured knots, EV_KNOT apart (a measure
  * is ~28 ms of the main thread, and there was one every 0.1 EV); the render at rest measures its own. */
 const EV_KNOT = 0.5;
-const measureScanner = (e, s) => (neutralScan(s.scanner) ? v4Anchors(e, s) : labScan(s.scanner) ? autoSetup(e, s).auto : printLights(e, s));
+const measureScanner = (e, s) => (neutralScan(s.scanner) ? v4Anchors(e, s) : labScan(s.scanner) ? autoSetup(e, s).auto : s.scanner === 'slide' ? NO_AUTO : printLights(e, s));   // a slide is as it was exposed
 // The knots Esposizione will need first, measured at rest, one at a time: its first touch measured two in one go, before its first
 // frame. Kept apart from photo.autoCache, by what they were measured with (the film's own halation is in them, no other slider), and
 // taken only by the drag that asks for one: the same numbers it would measure itself.
@@ -1306,7 +1306,7 @@ function prepareScanner(ev = scanEv(), u = ui(), s = shot(u), turning = false) {
 // ---------- scanner (Scanner tab) ----------
 // 'none': the negative read in narrow bands and inverted neutrally (the film alone); 'frontier': the Frontier SP-3000 model on
 // the same negative; 'noritsu': the same scanner model with a Noritsu's tone, colour
-// and AutoSetup (V4_NORITSU, fitted on real Noritsu scans); 'print': a movie stock's own way (films.js readersOf). Both choices are remembered.
+// and AutoSetup (V4_NORITSU, fitted on real Noritsu scans); 'print': a movie negative's own way, 'slide': a slide's, the only one (films.js readersOf). Both choices are remembered.
 const SCANNERS = ['none', 'frontier', 'noritsu'];
 let scanChoice = SCANNERS.includes(store.get('fcf_scanner')) ? store.get('fcf_scanner') : 'none';
 let cineScan = store.get('fcf_cineScan') === 'none' ? 'none' : 'print';   // a movie stock's: printed, unless Nessuno was chosen
@@ -1343,7 +1343,7 @@ for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener(
   edit(async () => {   // compared once it lands: another photo or stock may be on its way
     const s = b.dataset.scanner;
     if (s === scanner) return;
-    await withScanAuto(() => (filmOf(film).cine ? setScanner(undefined, s) : setScanner(s)));
+    await withScanAuto(() => (choosesCine(film) ? setScanner(undefined, s) : setScanner(s)));
   });
 });
 
@@ -2041,7 +2041,7 @@ $('ui2toggle').addEventListener('click', () => { store.set('fcf_ui2', UI2 ? '0' 
  * chosen (a movie stock has its own, cineScan: scannerFor), the turn. The stock only when it is not Gold 200: a state without one is Gold's (every state saved before 5.0), so those
  * stay equal to a Gold photo's (Libreria's "edited" mark compares them). */
 const UI2_SNAPSHOT = () => ({ v: Object.fromEntries(UI2_IDS().map((id) => [id, $(id).value])), tilt: $('tilt').value, ...cropUI.state(),
-  ...(film !== FILM_DEFAULT ? { film } : {}), scanner: scanChoice, ...(filmOf(film).cine ? { cineScan } : {}), rot: photo?.rot ?? 0,
+  ...(film !== FILM_DEFAULT ? { film } : {}), scanner: scanChoice, ...(choosesCine(film) ? { cineScan } : {}), rot: photo?.rot ?? 0,
   ...(dustAmount() && photo && photo.dustSeed !== dustSeedOf(photo.file) ? { dust: photo.dustSeed } : {}) });   // Mescola's marks, where there are any
 let restoring = null, restoreNext = null;   // the restore under way (a promise), the state asked for since
 /** One restore at a time, the last one asked for wins: two at once (fast undos while a render ran) each worked out their turn from a
@@ -2078,7 +2078,7 @@ async function restoreState(st) {
   const fOk = f === film || await fetchProfile(f);   // without it the stock stays
   if (photo !== p) return;
   // a newer restore or tap while the profile came: its stock is the one that stays (this state's scanner still applies)
-  const cs = filmOf(f).cine ? st.cineScan ?? 'none' : cineScan, moved = st.scanner !== scanChoice || cs !== cineScan;   // a photo film's state says nothing of the movie ones' (scannerFor)
+  const cs = choosesCine(f) ? st.cineScan ?? 'none' : cineScan, moved = st.scanner !== scanChoice || cs !== cineScan;   // a photo film's state says nothing of the movie ones' (scannerFor)
   if (my !== filmSeq) { if (moved) await setScanner(st.scanner, cs); return; }
   if ((fOk && f !== film) || moved) await switchEngine(() => { if (fOk) showFilm(f); showScanner(st.scanner, cs); });
   else { $('stock').value = film; if (photo) render(); }   // the select back from a tap that did not land

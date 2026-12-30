@@ -14,6 +14,7 @@ const TIPS = {
   scanFrontier: 'Come una scansione fatta da un laboratorio con un Frontier: più contrasto, colori un po’ più sobri.',
   scanNoritsu: 'Come una scansione Noritsu: bianchi più aperti, ombre più calde, colori più pieni.',
   scanPrint: 'Come al cinema: il negativo stampato su pellicola da proiezione (Kodak 2383) e proiettato. Neri pieni, colori ricchi, pelle calda.',
+  scanSlide: 'La diapositiva davanti alla lampada, com’è uscita dallo sviluppo: niente stampa né scanner. Per chiara e scura conta l’Esposizione.',
   nbBright: 'Schiarisce o scurisce i toni di mezzo. I bianchi e i neri restano dove sono.',
   labD: 'Come chiedere al laboratorio una stampa più chiara (+) o più scura (−).',
   labGrad: 'Il contrasto della stampa: Soft più morbido, Hard più deciso.',

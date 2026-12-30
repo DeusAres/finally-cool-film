@@ -178,6 +178,11 @@ const LIGHT_KEY = 0.0037, FLARE = 0.003;
 /** The print's keys: `auto`: [the level (EV) that prints as mid grey, the light's cast on each layer] (app.js printLights). Luminosità moves the light
  * that grey is printed at, as on Nessuno; a layer with more of the printer's light has more dye, so + (verde, blu) is less of it. */
 export const printKeys = (u, [aim_ev, r, g, b]) => ({ aim_ev, aim_y: 0.18 * 2 ** (u.nbBright * LAB_D_EV), lights: [r, g - u.mshift * LIGHT_KEY, b - u.yshift * LIGHT_KEY], flare: FLARE });
+/** A projected slide's keys (engine projection.rs slide_lut). Nobody times a slide: at 0 it is as the film took it, exposure and light's cast in it. Luminosità,
+ * Magenta and Giallo then move its middle tones as on a copy, black and clear white still: Luminosità by its step on the other readers, a key of colour by
+ * what 30 of them do to a mid grey there (0.33 of density, LIGHT_KEY's note). FLARE as for the print: the same projection. */
+const SLIDE_KEY = 0.33 / 30;
+export const slideKeys = (u) => ({ aim_y: 0.18 * 2 ** (u.nbBright * LAB_D_EV), lights: [0, -u.mshift * SLIDE_KEY, -u.yshift * SLIDE_KEY], flare: FLARE });
 /** What the stocks' grain shares (engine GrainParams); each stock's own crystals and dye clouds: films.js `grain`. How it runs along
  * the tones, fitted on real scans (eval/grain/README.md): in colour a few fast crystals carry the shadows and the mids (a fifth of the
  * density, saturating early); silver has one population whose noise grows with the density (variance ~ D, Siedentopf). layer_coupling:
@@ -186,4 +191,7 @@ export const printKeys = (u, [aim_ev, r, g, b]) => ({ aim_ev, aim_y: 0.18 * 2 **
  * layer's crystals are bigger than the others', 3 times by area: with equal layers the Noritsu's b* noise came out as strong as its a* (0.62 / 0.58 of L*),
  * where every one of 11 real colour stocks has more b*; 3 gives Gold 0.49 / 0.74, the charts say 0.52 / 0.76. */
 export const GRAIN = { fast_count_frac: 0.0068, fast_od_share: 0.22, fast_k: 4.3, layer_coupling: 0.7, layer_area: [1, 1, 3] };
+/** A slide's: what the first developer left makes the dye, and it took the big fast crystals first, so one population, the slow ones, carries the tones
+ * (the deep shadows aside, where the fast ones never developed: left out). From how the process works, not measured. */
+export const GRAIN_SLIDE = { fast_od_share: 0 };
 export const GRAIN_BW = { fast_od_share: 0, uniformity: [0, 0, 0], layer_area: [1, 1, 1] };

@@ -162,7 +162,7 @@ pub struct Pipeline {
     frontier: Option<Arc<FrontierRuntime>>,
     /// Narrowband scan LUT (scan_film on a negative with `scanner.model="narrowband"`) and its key.
     narrowband: Option<Arc<(crate::frontier::FrontierLut, String)>>,
-    /// Projection print LUT (scan_film on a negative with `scanner.model="projection"`) and its key.
+    /// Projection LUT (scan_film with `scanner.model="projection"`: a negative's print, or a slide) and its key.
     projection: Option<Arc<(crate::frontier::FrontierLut, String)>>,
     /// Which construction this is (a process-wide count; `with_params` keeps it): part of `film_stage_key`, so two engines
     /// never share a cached film stage.
@@ -223,7 +223,7 @@ impl Pipeline {
             && params.scanner.model.as_deref() == Some("frontier")
     }
 
-    /// The scan LUT the scan stage uses instead of the spectral scan: the Frontier's, the narrowband scan's or the projection print's.
+    /// The scan LUT the scan stage uses instead of the spectral scan: the Frontier's, the narrowband scan's or the projection's.
     fn scan_lut(&self) -> Option<&crate::frontier::FrontierLut> {
         self.frontier.as_deref().map(|f| f.lut()).or(self.narrowband.as_deref().or(self.projection.as_deref()).map(|n| &n.0))
     }
@@ -290,10 +290,10 @@ impl Pipeline {
         self.narrowband = Some(Arc::new((lut, key)));
     }
 
-    /// (Re)build the projection print's LUT when `scanner.model = "projection"` and its inputs changed.
+    /// (Re)build the projection's LUT when `scanner.model = "projection"` and its inputs changed.
     fn refresh_projection(&mut self) {
         let p = &self.params;
-        if !(p.io.scan_film && self.film.is_negative() && p.scanner.model.as_deref() == Some("projection")) {
+        if !(p.io.scan_film && p.scanner.model.as_deref() == Some("projection")) {
             self.projection = None;
             return;
         }
@@ -304,9 +304,14 @@ impl Pipeline {
             return;
         }
         let (dmin, dmax) = stages::scanning::scanner_lut_bounds(&self.film, p);
-        let grey = self.grey_ramp_cmy(p, &[keys.aim_ev])[0];
-        self.projection = crate::projection::Printer::new(&self.film, &self.print, &p.io.output_color_space)
-            .map(|printer| Arc::new((crate::projection::scan_lut(&printer, keys, grey, dmin, dmax, p.settings.lut_resolution as usize), key)));
+        let (out, steps) = (&p.io.output_color_space, p.settings.lut_resolution as usize);
+        let lut = if self.film.is_positive() {
+            Some(crate::projection::slide_lut(&self.film, keys, out, dmin, dmax, steps))
+        } else {
+            let grey = self.grey_ramp_cmy(p, &[keys.aim_ev])[0];
+            crate::projection::Printer::new(&self.film, &self.print, out).map(|printer| crate::projection::scan_lut(&printer, keys, grey, dmin, dmax, steps))
+        };
+        self.projection = lut.map(|lut| Arc::new((lut, key)));
     }
 
     /// Developed film density of a uniform grey (0.18 x 2^ev, no grain, the given development) at each of `evs`: the stock's

@@ -206,7 +206,6 @@ mod integration_tests {
     #[test]
     fn positive_slide_film_scan_stays_photographic() {
         let dir = crate::test_data_dir();
-        // the slides' profiles are not in web/data (films.js: a positive is not inverted, the scanners read negatives)
         let Ok(film) = profile::load_profile_by_name(&dir, "kodak_ektachrome_100") else {
             eprintln!("Skipping test: no kodak_ektachrome_100 profile in {}", dir.display());
             return;

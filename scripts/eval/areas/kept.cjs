@@ -79,6 +79,8 @@ const val = (id) => document.getElementById(id).value;
     const bands = await p.evaluate(() => [...document.querySelectorAll('.u2pkscans .u2band')].map((b) => b.dataset.scan).join()); ok('no lab scanner among its own', bands === 'scanNone,scanPrint', bands);
     await p.click('.u2pkscans [data-scan=scanNone]'); await is('read alone', 'vision3_50d none');
     await p.click('#u2pkdone'); await p.waitForTimeout(400); await p.click('#u2undo'); await is('Annulla: its print', 'vision3_50d print'); await p.click('#u2undo'); await is('Annulla: the photo film and its scanner', 'gold_200 frontier'); await p.click('#u2redo'); await is('Ripeti: the movie stock', 'vision3_50d print');
+    await p.click('#u2undo'); await is('Annulla: the photo film again', 'gold_200 frontier'); await u.stock('kodak_ektachrome_100'); await is('a slide: projected', 'ektachrome_100 slide');
+    const one = await p.evaluate(() => [...document.querySelectorAll('[data-scanner]:not([hidden])')].map((b) => b.dataset.scanner).join()); ok('nothing else to choose for a slide', one === 'slide', one);
     await u.stock('kodak_ektar_100'); await is('a photo film again: the scanner is back', 'ektar_100 frontier');
     await p.click('#u2look'); await p.waitForTimeout(400); await p.click('.u2pktabs [data-tab=presets]'); await p.waitForTimeout(500); await p.click('.u2papply'); await is('a preset with a movie stock, from before the print', 'vision3_250d none'); await p.click('#u2pkdone'); await p.waitForTimeout(400);
     await p.reload(); await p.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); await p.setInputFiles('#pick', file('b.jpg')); await is('after a reload', 'vision3_250d none');

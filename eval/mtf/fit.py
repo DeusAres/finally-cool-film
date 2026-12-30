@@ -1,7 +1,7 @@
 """Each stock's emulsion spread (films.js `scatter`: [narrow um, wide um], the wide one's share per layer R G B) from its data sheet's MTF.
 The sheet's curve is the whole film's, so our DIR couplers' adjacency (bench.py without scatter) is divided out first.
-    python3 fit.py            needs what bench.py needs; prints the values and what the engine then gives against the sheet"""
-import numpy as np
+    python3 fit.py [films]    needs what bench.py needs; prints the values and what the engine then gives against the sheet"""
+import sys, numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from scipy.optimize import least_squares
 from bench import bench, FREQ
@@ -15,6 +15,9 @@ SHEET = {
     'kodak_trix_400':   [[1.11, 1.04, .95, .56, N, N]] * 3,        # F-4017
     'kodak_tmax_100':   [[1.12, 1.15, 1.14, 1.00, .78, .64]] * 3,  # F-4016
     'kodak_tmax_400':   [[1.20, 1.22, 1.04, .73, .51, N]] * 3,     # F-4043
+    # the slides (bench.py reads them as they are, no scanner: a positive)
+    'kodak_ektachrome_100': [[.83, .69, .47, .235, .08, N], [.92, .81, .64, .36, .18, N], [.95, .86, .71, .46, .28, N]],    # E-4000
+    'kodak_kodachrome_64': [1.21, .92, .69, .30, .105, N],         # E-88 (06/2009): one curve (visual), as Fuji's below
     # Fuji prints one curve: taken as the green layer's, red and blue at the Portras' mean ratio to green (an assumption)
     'fujifilm_c200':     [1.11, 1.00, .82, .58, .35, .24],         # AF3-0249E
     'fujifilm_xtra_400': [1.11, .98, .81, .57, .34, .225],         # AF3-0217E
@@ -32,6 +35,6 @@ def fit(film):
     return film, s, T, g
 if __name__ == '__main__':
     with ThreadPoolExecutor(4) as ex:
-        for film, s, T, g in ex.map(fit, SHEET):
+        for film, s, T, g in ex.map(fit, sys.argv[1:] or SHEET):
             print(f'{film:18s} um {list(map(float, s[:2]))} wide {list(map(float, s[2:]))}')
-            for c in range(3 if np.ptp(T, 0).max() > 0 else 1): print('   ', 'RGB'[c], *['%4.2f/%4.2f' % (a, b) for a, b in zip(g[c], T[c])])
+            for c in range(3 if np.ptp(np.nan_to_num(T), 0).max() > 0 else 1): print('   ', 'RGB'[c], *['%4.2f/%4.2f' % (a, b) for a, b in zip(g[c], T[c])])

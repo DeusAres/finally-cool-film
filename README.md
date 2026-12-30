@@ -9,7 +9,7 @@ di pellicola → scansione, nel browser via WebAssembly + WebGPU. Focus: Kodak G
 |---|---|
 | `engine/` | motore Rust da [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs) @ `9dd59b0` (GPL-3.0) + patch wasm/WebGPU (`spike/patches/`) + wrapper `spektrafilm-wasm` |
 | `web/` | app: `index.html` (MVP) e `bench.html` (test GPU / diagnostica) |
-| `web/data/` | profili pellicola (Gold 200 e le altre negative, `web/lib/films.js`) / Portra Endura, LUT spettrale, filtri neutri (CC BY-SA 4.0) |
+| `web/data/` | profili pellicola (Gold 200 e le altre, `web/lib/films.js`) / Portra Endura, LUT spettrale, filtri neutri (CC BY-SA 4.0) |
 | `spike/` | report della prova iniziale e patch al motore upstream |
 
 ## App

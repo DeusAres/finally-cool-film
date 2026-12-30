@@ -191,12 +191,13 @@ pub struct ScannerParams {
     /// `model = "narrowband"`: the negative read in three narrow bands (see `crate::narrowband`).
     #[serde(default)]
     pub narrowband: NarrowbandParams,
-    /// `model = "projection"`: the negative printed on the pipeline's print film and projected (see `crate::projection`).
+    /// `model = "projection"`: the negative printed on the pipeline's print film and projected, or a slide projected as it is (see `crate::projection`).
     #[serde(default)]
     pub projection: ProjectionParams,
 }
 
-/// The grader's side of a projection print.
+/// The grader's side of a projection print. On a slide, which nobody times, `aim_ev` does nothing, the others bend its middle tones
+/// (`projection::slide_lut`), and the defaults leave it as it is.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectionParams {

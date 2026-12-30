@@ -4,7 +4,7 @@
 // else is (app.js developThumb).
 // Whose is a change: the film, the scanner or a preset chosen from the sheet are every photo's, but a photo whose own value was already another
 // one keeps it (spread); everything done on the opened photo is that photo's, until "Usa per tutte".
-import { filmOf, scannerFor, FILM_DEFAULT } from './films.js';
+import { choosesCine, scannerFor, FILM_DEFAULT } from './films.js';
 import { AUTO_KEYS } from './scanauto.js';
 import { LENS_IDS } from './phonelens.js';
 import { FORMAT } from './sliders.js';
@@ -24,7 +24,7 @@ const KEYS = [['ev', 'Esposizione'], ['temp', 'Temperatura']];
 const json = JSON.stringify;
 const filmIn = (st) => filmOf(st.film).id;
 /** `st` with stock `id` (a state without one is Gold 200's: app.js UI2_SNAPSHOT). */
-const withFilm = (st, id, cineScan = st.cineScan) => { const { film: _, cineScan: __, ...rest } = st; return { ...rest, ...(id === FILM_DEFAULT ? {} : { film: id }), ...(filmOf(id).cine && cineScan ? { cineScan } : {}) }; };
+const withFilm = (st, id, cineScan = st.cineScan) => { const { film: _, cineScan: __, ...rest } = st; return { ...rest, ...(id === FILM_DEFAULT ? {} : { film: id }), ...(choosesCine(id) && cineScan ? { cineScan } : {}) }; };
 
 /** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), whileOpening(fn, held), autoOn(): the
  * scanner's Auto is on, exporting(): an export runs, grow(img, from, here), grown(), shrink(to): between a cell and
