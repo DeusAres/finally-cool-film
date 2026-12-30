@@ -86,14 +86,15 @@ const PIVOT: f64 = 0.5;
 /// blends a gradation correction, +3 left rocks in shade closed). The power is a choice: on 8 raws a plain shift at -3 steps put 7.4 % more of the
 /// frame under L* 3, one that fades 1.2 %. The app's +-9 steps stay increasing (slope >= 0.27).
 const EXPOSURE_FADE: i32 = 3;
-/// How fast the contrast key fades towards black and white: `room^(GRAD_FADE (1 + c))`, a harder key nearer the pivot, a softer one wider. A choice on
-/// 8 raws: Hard 5 keeps the clouds' and the deep shadows' texture, Soft 2 is as soft as before 8.4 (at 2 Soft 3 went milky).
-const GRAD_FADE: f64 = 2.5;
+/// How fast the contrast key fades towards black and white, powers of `room`: softer; harder, below the pivot; harder, above it. A harder print deepens
+/// the shadows and spares the lights (the sky). A choice on 8 raws, to keep the key's reach on every picture: a power growing with the key held
+/// both ends so still that Hard 5 added nothing on a frame of dark rocks and bright sky (spread of L* +0.3 on one, where Hard 5 before 8.4 gave +2.9).
+const GRAD_FADE: [f64; 3] = [1.25, 2.0, 2.5];
 /// The channel gaps' gain with the contrast key, `(1 + c)^GRAD_GAP`: a harder print is more saturated. The value keeps the chroma the key
-/// had before 8.4 (Soft 2 x0.94, Hard 2 x1.04, Hard 5 x1.08 on 8 raws; before 0.93, 1.06, 1.07). One gain at every level: hues stay, every channel stays increasing.
+/// had before 8.4 (mean chroma on 8 raws, Soft 2 x0.97, Hard 2 x1.02, Hard 5 x1.02; before 0.99, 1.02, 0.99). One gain at every level: hues stay, every channel stays increasing.
 const GRAD_GAP: f64 = 0.25;
-/// Contrast key limits within which the print stays increasing (the app's go from -0.5 to 0.83).
-const GRAD_LIMITS: (f64, f64) = (-1.0, 1.5);
+/// Contrast key limits within which the print stays increasing (the app's go from -0.39 to 0.65).
+const GRAD_LIMITS: (f64, f64) = (-1.0, 1.2);
 /// Whites key: max shift of the normalized density (`WHITES_SHIFT`), acting from `WHITES_REACH`
 /// below the shoulder knee up to the top of the range.
 const WHITES_SHIFT: f64 = 0.12;
@@ -932,19 +933,20 @@ impl Exposure {
 #[derive(Clone, Copy, Debug)]
 struct Tone {
     c: f64,
-    fade: f64,
+    /// `GRAD_FADE` below and above the pivot
+    fade: [f64; 2],
     gap: f64,
 }
 
 impl Tone {
     fn new(c: f64) -> Option<Self> {
         let c = c.clamp(GRAD_LIMITS.0, GRAD_LIMITS.1);
-        // under a power of 1 the slope at the ends has no limit
-        (c != 0.0).then(|| Self { c, fade: (GRAD_FADE * (1.0 + c)).max(1.0), gap: (1.0 + c).powf(GRAD_GAP) })
+        let [soft, shadows, lights] = GRAD_FADE;
+        (c != 0.0).then(|| Self { c, fade: if c < 0.0 { [soft; 2] } else { [shadows, lights] }, gap: (1.0 + c).powf(GRAD_GAP) })
     }
 
     fn at(&self, y: f64) -> f64 {
-        y + self.c * (y - PIVOT) * room(y, PIVOT).powf(self.fade)
+        y + self.c * (y - PIVOT) * room(y, PIVOT).powf(self.fade[(y > PIVOT) as usize])
     }
 
     fn apply(&self, y: [f64; 3]) -> [f64; 3] {
@@ -1800,9 +1802,9 @@ mod tests {
         };
         let mut last = f64::NEG_INFINITY;
         for n in -3..=5 {
-            let c = 0.165 * n as f64;
+            let c = 0.13 * n as f64;
             let at = |y: f64| super::Tone::new(c).map_or(y, |t| t.at(y));
-            check(&at, super::PIVOT, 0.45, &format!("contrast {c}"));
+            check(&at, super::PIVOT, 0.35, &format!("contrast {c}"));
             assert!(at(0.0).abs() < 1e-12 && (at(1.0) - 1.0).abs() < 1e-12, "contrast {c}: an end moved");
             assert_eq!(at(super::PIVOT), super::PIVOT);
             let spread = at(0.7) - at(0.37);
@@ -1826,7 +1828,7 @@ mod tests {
     #[test]
     fn density_and_contrast_keys_keep_greys_hues_and_each_channel_in_order() {
         let m = crate::params::FrontierModelParams::default();
-        for c in [-0.5, 0.33, 0.83, 1.5] {
+        for c in [-0.5, 0.33, 0.65, 1.2] {
             let (t, e) = (super::Tone::new(c).unwrap(), super::Exposure::new(0.2 * f64::signum(c), &m).unwrap());
             for (what, map) in [("contrast", &(|v| t.apply(v)) as &dyn Fn([f64; 3]) -> [f64; 3]), ("density", &|v| e.apply(v))] {
                 let g = map([0.6; 3]);

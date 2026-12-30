@@ -25,10 +25,10 @@ export const HYPER_THUMB_PX = 512;   // the map's source thumb: its resolution i
 // Since 8.4 the end it goes to is spared, up the whites, down the blacks (frontier.rs Exposure). No published step for the SP-3000 or the Noritsu: a
 // choice. Fuji's optical printer (US5001512A) has ~10 % of exposure per step, 0.14 EV; ours stays 0.25, saved photos and presets hold it.
 export const LAB_D_EV = 0.25;
-// Gradazione: what a level adds to the middle tones' slope (frontier.rs Tone, about L* 53, black and white still): Soft 3 x0.51 .. Hard 5 x1.83 at the
-// very middle, on a photo's fine detail x0.83 .. x1.09 (8 raws). No published step: a choice, close to the strength of the levels before 8.4 up to
-// Hard 3, less at Hard 4 / 5, which whitened skies and pale walls. Hard3..5 are not on the SP-3000 (user asked for more, 4.32).
-export const GRAD_STEP = 0.165, GRAD_NAMES = ['Soft 3', 'Soft 2', 'Soft 1', 'Normal', 'Hard 1', 'Hard 2', 'Hard 3', 'Hard 4', 'Hard 5'];
+// Gradazione: what a level adds to the middle tones' slope (frontier.rs Tone, about L* 53, black and white still): Soft 3 x0.61 .. Hard 5 x1.65 at the
+// very middle. No published step: a choice, close to the spread of the levels before 8.4 (whose Hard 4 / 5 whitened skies and pale walls).
+// Hard3..5 are not on the SP-3000 (user asked for more, 4.32).
+export const GRAD_STEP = 0.13, GRAD_NAMES = ['Soft 3', 'Soft 2', 'Soft 1', 'Normal', 'Hard 1', 'Hard 2', 'Hard 3', 'Hard 4', 'Hard 5'];
 // Tono luci / ombre (Tone Adjustment, one level each way): highlight key +-0.5 (Hard: opener, brighter lights, 4.31 gentler, see
 // frontier.rs HIGHLIGHT_UP; Soft, 4.56: a softer curve above mid grey, lights lower and more separation in the top stops, see
 // frontier.rs SOFT_FULL); the frame's brightness is Densità's (the negative as a whole, the shoulder keeps the whites' detail);

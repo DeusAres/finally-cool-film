@@ -3,7 +3,7 @@
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
 - **v8.4**: **Scanner: Densità e Gradazione rifatte, Auto più svelto.** (chiesto dall'utente: algoritmi degli scanner, soprattutto densità e gradazione)
-  - **Gradazione**: Hard dà contrasto senza schiarire la foto e senza sbiancare cielo e muri chiari. Prima a Hard 5 la foto si schiariva; ora la luminosità media quasi non si muove. Hard 4 e 5 sono un po' più dolci di prima.
+  - **Gradazione**: Hard dà contrasto scurendo le ombre, non sbiancando il cielo. Prima a Hard 5 le luci salivano di 7,2 punti e tutta la foto si schiariva; ora salgono di 4,0 e la luminosità resta quasi ferma. Lo stacco è quasi lo stesso di prima, Soft anche.
   - **Densità**: in su apre le ombre come prima ma il cielo tiene il colore; in giù le ombre non si chiudono più nel nero (su una foto di scogli il nero passa dal 23,6 al 4,3 % dell'immagine).
   - Con i due comandi a 0 le foto sono identiche a prima. Quelle salvate con i comandi mossi, se riaperte, escono un po' diverse.
   - **Auto** prova meno combinazioni e sceglie gli stessi valori: su due foto di tre ci mette circa la metà. La tabella dei colori si rifà circa il 17 % più in fretta mentre giri un comando o cambi scanner (misurato qui, non su iPhone).
