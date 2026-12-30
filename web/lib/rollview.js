@@ -28,7 +28,7 @@ const withFilm = (st, id, cineScan = st.cineScan) => { const { film: _, cineScan
 
 /** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), whileOpening(fn, held), autoOn(): the
  * scanner's Auto is on, exporting(): an export runs, grow(img, from, here), grown(), shrink(to): between a cell and
- * the opened photo (app.js), live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
+ * the opened photo (app.js), close(): no photo on screen, forget(): nor in what Riprendi keeps, live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
  * An item: app.js openItem's, and { look: the thumbnail's Blob, src: its URL, of: what it was made with, wide, dead: the file does not open }. */
 export function initRoll(api) {
   const { ui } = api, body = document.body;
@@ -36,7 +36,7 @@ export function initRoll(api) {
     <div class="u2rec">${LOOK_BAR}</div><div class="u2sheetg" role="listbox" aria-label="Foto e video"></div>
     <div class="u2pan"><div class="u2pt"><b></b><button class="u2msc" hidden><canvas></canvas><span></span></button></div>
       <div class="u2keys">${KEYS.map(([id, name]) => `<div><div class="u2kn">${name}</div><div class="u2k3" data-id="${id}"><button data-d="-1" aria-label="${name}: ${stepSays(id, -1)[1]}">${svg(stepSays(id, -1)[0])}</button><b></b><button data-d="1" aria-label="${name}: ${stepSays(id, 1)[1]}">${svg(stepSays(id, 1)[0])}</button></div></div>`).join('')}</div>
-      <div class="u2two"><button class="u2sec" id="u2openit">Apri: tutti i comandi</button><button class="u2sec" id="u2dropit">Togli</button></div></div></section>`);
+      <div class="u2four"><button class="u2sec" id="u2openit" aria-label="Apri: tutti i comandi">Apri</button><button class="u2sec" id="u2copyit" aria-label="Copia le impostazioni">Copia</button><button class="u2sec" id="u2pasteit" aria-label="Incolla le impostazioni">Incolla</button><button class="u2sec" id="u2dropit">Togli</button></div></div></section>`);
   const box = document.getElementById('u2roll'), grid = box.querySelector('.u2sheetg'), q = (s) => box.querySelector(s);
   let items = [], cur = 0, live = null;   // live: the item the engine has, its settings on the controls
   let bringing = 0;                       // the last photo asked for
@@ -85,7 +85,7 @@ export function initRoll(api) {
       k.querySelector('b').textContent = v === null || v === undefined ? '…' : ui.says(id, +v).replace(/ K$/, '');
       k.querySelectorAll('button').forEach((b) => { b.disabled = it !== live; });
     }
-    q('#u2dropit').disabled = n < 2; q('#u2openit').disabled = !!it.dead;
+    q('#u2openit').disabled = !!it.dead; q('#u2copyit').disabled = it !== live; q('#u2pasteit').disabled = it !== live || !ui.clip();
   }
 
   // ---------- one photo at a time ----------
@@ -185,7 +185,8 @@ export function initRoll(api) {
   }
   let gone = [], goneAt = 0;   // taken away one after the other, each while the last one's Annulla was there: it gives them all back
   async function drop() {
-    if (items.length < 2 || held()) return;
+    if (items.length < 2) return clear();
+    if (held()) return;
     if (performance.now() - goneAt > ACTION_MS) gone = [];
     const i = cur, it = items[i];
     if (it === live) { ui.flush(); stow(); }
@@ -196,6 +197,23 @@ export function initRoll(api) {
       gone = []; paint(); keep();
     } });
     await bring(cur); keep();
+  }
+
+  /** Every photo: the welcome again. Annulla brings them back, before those opened meanwhile. */
+  async function clear() {
+    if (!items.length || held()) return;
+    ui.flush(); await api.landed(); stow();
+    const was = { items, cur, all: seen() }, n = items.length;
+    items = []; cur = 0; gone = []; runs.length = alone.length = 0; bringing++;
+    if (!await api.close()) { ({ items, cur } = was); cur = -1; bring(was.cur); return; }
+    api.forget(); hold(null); clearTimeout(timer); clearTimeout(frameTimer);
+    body.classList.remove('u2roll'); ui.screen(); paint();
+    ui.note(n > 1 ? `Via ${howMany(n, movies(was.items))}` : isMovie(was.items[0].file) ? 'Tolto il video' : 'Tolta la foto', { action: 'Annulla', run: () => {
+      if (held()) return;
+      if (live) { ui.flush(); stow(); }
+      items = [...was.items, ...items]; cur = -1;
+      body.classList.toggle('u2roll', was.all && items.length > 1); ui.screen(); bring(was.cur).then(keep);
+    } });
   }
 
   // ---------- one change, every photo ----------
@@ -240,16 +258,27 @@ export function initRoll(api) {
   }
   // the changes given to all from the sheet, so that Annulla there takes them back from all: { by: the photo it was made on, from, to, back }
   const runs = [];
+  let offered = null;   // offer()'s note
+  const alone = [];   // and the changes that stayed on the one photo: Annulla there takes them back from it alone
   const RUNS = 50;   // enough for a sitting (a choice)
   /** ui2.js: the photo in hand went from one edit state to another (`walk`: by Annulla / Ripeti). */
   function step(from, to, walk) {
+    if (walk) { offered?.drop(); offered = null; }   // the change it would give to all is gone
     if (seen() || ui.choosing()) {
       const a = json(from), b = json(to), i = walk ? runs.findLastIndex((r) => r.by === live && r.from === b && r.to === a) : -1;   // (from another photo: the one it was made on changes as well, by spread)
       if (i >= 0) runs.splice(i, 1)[0].back();
+      else if (walk && alone.some((r) => r.by === live && ((r.from === b && r.to === a) || (r.from === a && r.to === b)))) { /* this photo's own */ }
       else if (ui.choosing() || walk) { const back = spread(from, to); if (back.n) { runs.push({ by: live, from: a, to: b, back }); if (runs.length > RUNS) runs.shift(); } else if (!walk) offer(from, to); }
+      else { alone.push({ by: live, from: a, to: b }); if (alone.length > RUNS) alone.shift(); }
     }
     paint(); keep();
   }
+  /** The copied look `look` on every photo but the one in hand (`auto`: with the scanner's Auto, each one's own keys). Returns each()'s back(). */
+  const wearAll = (look, auto) => each((st, it) => {
+    const next = { ...withFilm(st, look.film, look.cineScan), ...(look.scanner ? { scanner: look.scanner } : {}), v: { ...st.v, ...look.v } };
+    it.autoKeys = auto; if (auto) for (const id of AUTO_KEYS) next.v[id] = null;
+    return json(next) === json(st) ? st : next;
+  });
   /** "Usa per tutte": tool `id`'s value (`ids`: with the parts it sets) on every photo; Esposizione as so much over each one's Auto. */
   function forAll(ids) {
     const { state, autoEv } = api.now(), by = +state.v.ev - autoEv;
@@ -267,7 +296,7 @@ export function initRoll(api) {
   /** The film, the scanner and the look changed on the opened photo, offered to the others. */
   function offer(from, to) {
     if (items.length < 2 || json(lookOf(from)) === json(lookOf(to))) return;
-    ui.note(`Cambiato solo su ${isMovie(items[cur].file) ? 'questo video' : 'questa foto'}`, { action: 'Usa per tutte', run: () => { const back = spread(from, to, true); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
+    offered = ui.note(`Cambiato solo su ${isMovie(items[cur].file) ? 'questo video' : 'questa foto'}`, { action: 'Usa per tutte', run: () => { const back = spread(from, to, true); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
   }
 
   // ---------- the thumbnails ----------
@@ -332,10 +361,10 @@ export function initRoll(api) {
   }
 
   for (const k of box.querySelectorAll('.u2k3 button')) k.onclick = () => { ui.step(k.parentElement.dataset.id, +k.dataset.d); paint(); };
-  q('#u2openit').onclick = open; q('#u2dropit').onclick = drop;
+  q('#u2openit').onclick = open; q('#u2dropit').onclick = drop; q('#u2copyit').onclick = () => { ui.copy(); paint(); }; q('#u2pasteit').onclick = ui.paste;
   q('.u2msc').onclick = () => { const t = q('.u2msc').dataset.tool; open(); if (t) ui.openTool(t); };
   [...q('.u2rec').children].forEach((b, i) => { b.onclick = () => ui.openPicker(i ? 'scan' : 'films'); });
-  ui.roll({ sheet, go, step, forAll, offer, append, seen, photos: () => items.length - movies(), dead: () => !!items[cur]?.dead, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
+  ui.roll({ sheet, go, step, forAll, clear, redraw: paint, wearAll, count: () => items.length, name: () => (items.length > 1 ? `${isMovie(items[cur].file) ? 'Video' : 'Foto'} ${cur + 1}` : ''), offer, append, seen, photos: () => items.length - movies(), dead: () => !!items[cur]?.dead, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
   return {
     start, rendered, kept, reopen, cur: () => cur,
     onChange: (fn) => { changed = fn; },

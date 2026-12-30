@@ -75,6 +75,8 @@ const I = {
   fx: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   preset: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/>',
   save: '<path d="M12 5v14M5 12h14"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  paste: '<path d="M9 5H6.500a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 6.500 20h11a1.500 1.500 0 0 0 1.500-1.500v-12A1.500 1.500 0 0 0 17.500 5H15"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 13.500l2.300 2.300L15.500 11.500"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>',
   ev: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
   dens: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor"/>',
@@ -462,6 +464,40 @@ export function initUI2(api) {
     const now = lookOf(api.snapshot()), look = lookOf(p);
     return look.film === now.film && look.cineScan === now.cineScan && (!look.scanner || look.scanner === now.scanner) && Object.entries(look.v).every(([id, v]) => String(now.v[id]) === String(v));
   }
+  /** The look `look` (lookOf) on the photo in hand. `auto`: the scanner's Auto looks for this photo's own keys. */
+  async function wear(look, auto = false) {
+    haptic(); pill.developing();
+    await api.landed();   // a turn on its way is part of the state the look is laid on
+    const snap = api.snapshot(), my = era;
+    await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, cineScan: look.cineScan, v: { ...snap.v, ...look.v } });
+    if (auto && my === era) await api.scanAuto.find();
+    if (my === era) commit();
+  }
+  // Copia / Incolla (user, 2026-12-30), the look a preset would save, from one photo to another, also of another roll: { look, auto: its scanner's keys were Auto's, from }
+  let clip = null;
+  try { clip = JSON.parse(store.get('fcf_clip')); } catch { /* nothing copied */ }
+  function copy() {
+    flush(); haptic();
+    const look = lookOf(half ? hist[at] : api.snapshot()), auto = labNow() && api.scanAuto.applied();
+    clip = { look, auto, from: [roll?.name(), filmOf(look.film).short, SCANNER_NAME[scannerNow()]].filter(Boolean).join(' · ') };
+    store.set('fcf_clip', JSON.stringify(clip));
+    pill.note(`Copiate le impostazioni${roll?.name() ? ` di ${roll.name()}` : ''}`);
+  }
+  const autoClip = () => clip.auto && api.scanAuto.on();
+  async function paste() {
+    if (!clip) return;
+    if (wears(clip.look)) { pill.note(`Le ha già ${its('questa foto', 'questo video')}`); return; }
+    const was = hist[at]; await wear(clip.look, autoClip()); draw(false);
+    if (hist[at] === was) return;
+    if (roll?.count() > 1) roll.offer(was, hist[at]); else pill.note('Impostazioni incollate', { action: 'Annulla', run: () => go(-1) });
+  }
+  async function pasteAll() {
+    const my = era, was = hist[at];
+    if (!wears(clip.look)) { await wear(clip.look, autoClip()); draw(false); }
+    if (my !== era) return;
+    const back = roll.wearAll(clip.look, autoClip()), here = hist[at] !== was;
+    pill.note('Impostazioni incollate su tutte', { action: 'Annulla', run: () => { back(); if (here) go(-1); } });
+  }
   function presetsPane() {
     const list = loadPresets();
     return `<div class="u2pre"><div class="u2pnew"><input type="text" class="u2pname" placeholder="Nome del preset" maxlength="40" enterkeyhint="done" aria-label="Nome del preset">
@@ -526,11 +562,7 @@ export function initUI2(api) {
     pg.querySelectorAll('.u2papply').forEach((b) => b.onclick = async () => {
       const p = loadPresets()[+b.dataset.i];
       if (!p || wears(p)) return;
-      haptic(); pill.developing();
-      await api.landed();   // a turn on its way is part of the state the look is laid on
-      const look = lookOf(p), snap = api.snapshot();
-      await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, cineScan: look.cineScan, v: { ...snap.v, ...look.v } });
-      commit();
+      await wear(lookOf(p));
       redrawPresets();   // the one worn is marked
     });
     pg.querySelectorAll('.u2pdel').forEach((b) => b.onclick = () => { const i = +b.dataset.i, p = loadPresets()[i]; if (!p) return;
@@ -856,7 +888,9 @@ export function initUI2(api) {
       ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto o video', 'dal computer, anche più insieme')}${go2('u2lib', 'sheet', 'Libreria', 'tutto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto o video', `al posto di ${its('queste', 'questo')}`)}
       <div class="u2ground"><span>Fondo ${its('della foto', 'del video')}</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
       ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : `spento: tocca per vederlo ${its('sulla foto', 'sul video')}`)}
+      ${tools.hidden || DESK.matches ? '' : `${go2('u2copy', 'copy', 'Copia impostazioni', `pellicola, scanner ed effetti di ${its('questa foto', 'questo video')}`)}${clip ? go2('u2paste', 'paste', 'Incolla impostazioni', esc(clip.from)) : ''}${clip && roll?.count() > 1 ? go2('u2pasteall', 'paste', 'Incolla su tutte', 'esposizione e ritaglio restano di ognuna') : ''}`}
       ${tools.hidden ? '' : go2('u2resetall', 'reset', 'Azzera tutte le modifiche', 'torna alla pellicola com’è')}
+      ${tools.hidden || DESK.matches ? '' : go2('u2clear', 'trash', roll?.count() > 1 ? 'Togli tutte' : `Togli ${its('questa foto', 'questo video')}`, 'gli originali restano dove sono')}
       ${go2('u2log', 'log', 'Log tecnico', esc(line))}
       ${go2('u2classic', 'base', 'Interfaccia classica', 'quella di prima (si torna da File)')}
       <p class="u2credits">finally cool film ${esc($('ver').textContent.replace(/ · aggiorna.*/, ''))}<br>${document.querySelector('.credits')?.innerHTML || ''}</p>`, (s) => {
@@ -867,6 +901,10 @@ export function initUI2(api) {
       on('u2movie', () => { movie(!document.body.classList.contains('u2movie')); close(); });
       s.querySelectorAll('[data-tone]').forEach((b) => b.onclick = () => { tone(b.dataset.tone); haptic(); close(); });
       on('u2histmenu', () => { histogram(!histoOn()); haptic(); close(); });
+      on('u2copy', () => { close(); copy(); roll?.redraw(); });
+      on('u2paste', () => { close(); paste(); });
+      on('u2pasteall', () => { close(); pasteAll(); });
+      on('u2clear', () => { close(); roll.clear(); });
       on('u2resetall', resetAll);
       on('u2log', () => { close(); const { action } = st.dataset; st.dataset.action = ''; st.click(); st.dataset.action = action ?? ''; });   // the log even when the line itself offers a reload
       on('u2classic', () => { store.set('fcf_ui2', '0'); location.replace(location.pathname + location.search.replace(/[?&]ui2\b/, '')); });
@@ -1182,7 +1220,7 @@ export function initUI2(api) {
       el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
       haptic(); settled(id, commitSoon); draw(false);
     },
-    note: pill.note, flush, picking, choosing: () => !!forSheet?.sheet, keepStage, openPicker, openTool, pickMany,
+    note: pill.note, flush, picking, choosing: () => !!forSheet?.sheet, copy, paste, clip: () => clip, keepStage, openPicker, openTool, pickMany,
     // Libreria (lib/library.js): each photo keeps its own undo history
     history: () => { flush(); return { hist, at }; },
     setHistory: begin,

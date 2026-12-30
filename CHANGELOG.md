@@ -2,6 +2,12 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.14**: **Rullino: copia e incolla le impostazioni, togli tutto.**
+  - **Copia** e **Incolla** sotto il rullino e nel menu ••• della foto aperta: passano pellicola, scanner, effetti e bordo da una foto all'altra. Esposizione, ritaglio e rotazione restano di ognuna, come nei preset.
+  - **Incolla su tutte** nel menu •••. Quello che copi resta anche per il rullino dopo.
+  - Se i comandi dello scanner li aveva messi Auto, incollando Auto li ricalcola per la foto nuova.
+  - **Togli tutte** nel menu •••: si torna all'inizio, con Annulla. Dopo non c'è più niente da riprendere; gli originali non si toccano. Ora Togli vale anche per l'ultima foto rimasta.
+  - Annullare dal rullino un cambio fatto su una foto sola non tocca più le altre che avevano lo stesso valore.
 - **v8.13**: **I DNG di Indigo si aprono anche quando arrivano come TIFF.**
   - Un file `.tiff` (o dichiarato TIFF dal telefono) viene guardato dentro: se è un DNG si sviluppa come raw, con tutta la sua luce, uguale al file DNG.
   - Un TIFF vero, già sviluppato, resta un'immagine normale: si apre solo se il browser legge i TIFF.

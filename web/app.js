@@ -77,6 +77,7 @@ let ui2 = null;   // its handle once started (end of this file)
 let lib = null;   // Libreria (desktop, UI 2: lib/library.js), its handle once started
 let resume = null;   // Riprendi (phone, UI 2: lib/resume.js), likewise
 let roll = null;     // the phone's photos (UI 2: lib/rollview.js), likewise
+const READY = 'Pronto. Scegli una foto o un video.';
 let photo = null;           // { file, size: { w, h } of the full decode, preview, after, auto: scanner AutoSetup [d, c, m, y], rot: quarter turns clockwise, ... }
 // The full-resolution decode of a JPEG / HEIC is not kept (24-48 MP = 96-195 MB for the photo's whole life): the export decodes
 // the file again and closes it.
@@ -1046,6 +1047,25 @@ async function loadPhoto(file, fresh = true) {
   }
 }
 
+/** No photo any more: the welcome, as at the start (the roll's "Togli tutte"). False when something else holds the photo, or a newer pick came. */
+async function closePhoto() {
+  if (exporting) return false;
+  const my = ++loadSeq;   // a photo still decoding does not come
+  loadAbort?.abort(new Error('decodifica annullata'));
+  loadingPhoto = false; loadMark = null;
+  while (rendering || loupeBusy || engineBusy || rotBusy) await sleep(20);
+  if (my !== loadSeq || exporting) return false;
+  peek.drop(); reel.stop(); frames.clear(); frameGen++; smalls.clear();
+  loupe.sync(null); dropFullFrame();
+  photo = null;
+  pic.drop(); view.style.display = 'none'; for (const l of [frameLayer, dustLayer, matLayer]) l.style.display = 'none';
+  movieRows(); resetTransform();
+  $('export').disabled = $('auto').disabled = $('exportIG').disabled = true; $('exportIG').hidden = $('newPhoto').hidden = true;
+  $('tools').hidden = true; $('empty').style.display = ''; enter($('empty'));
+  setBusy(null); status(READY);
+  return true;
+}
+
 /** A failed open in plain words, by the error's kind, never its text (each browser has its own); '' for the decoders' own Italian messages
  * (raw.js, dng.js, orf.js, nef.js: which camera, which format), said as they are. */
 function fileError(e, movie) {
@@ -1280,6 +1300,7 @@ function warmKnots(wait = HYPER_REST_MS) {
   clearTimeout(knotTimer);
   if (!gpu || !photo) return;
   knotTimer = setTimeout(() => {
+    if (!photo) return;   // taken away meanwhile
     if (!idle()) { warmKnots(); return; }
     const s = shot(), ev = s.u.ev, a = Math.floor(ev / EV_KNOT) * EV_KNOT, { min, max } = $('ev');
     const e = [ev - a < 1e-6 ? a - EV_KNOT : a, a + EV_KNOT].find((k) => k >= +min && k <= +max && !photo.autoCache[autoKey(k, s)] && !photo.knots?.[knotKey(k, s)]);
@@ -2110,7 +2131,7 @@ if (UI2) {
     scannerWith: (id) => scannerFor(id, scanChoice, cineScan),
     format: (id, v) => FORMAT[id](v, shownOf()),
     landed, exportFull, exportRoll, movie: () => onMovie(), clip: () => ({ seconds: photo.seconds, sound: photo.sound, fps: photo.phone.fps }), stopMovie: () => movieStop?.abort(new Error('fermato')), exportKey, photoName, addFiles,
-    scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
+    scanAuto: { on: scanAutoOn, toggle: toggleScanAuto, find: async () => { await scanKeys(); await render(); }, applied: () => scanAutoOn() && keysAreAuto(), moved: autoGave, keys: AUTO_KEYS },
   });
   /** Between a cell and the editor (the Libreria's, the roll's). */
   const between = {
@@ -2134,7 +2155,7 @@ if (UI2) {
     ...between,
   });
   roll = initRoll({
-    ui: ui2, baseOf: sliderBase, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, exporting: () => exporting, clampEv, log, ...between,
+    ui: ui2, baseOf: sliderBase, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, exporting: () => exporting, clampEv, log, ...between, close: closePhoto, forget: () => resume.forget(),
     live: () => (loadingPhoto ? null : photo),
   });
   resume = initResume($('helloResume'), {
@@ -2217,5 +2238,5 @@ const booted = bootEngine().then(async (ok) => {
   const ai = gpu ? (await navigator.gpu.requestAdapter().catch(() => null))?.info : null;
   log(`engine ready, gpu=${gpu}${gpu ? ` · ${[ai?.vendor, ai?.architecture, ai?.device, ai?.description].filter(Boolean).join(' ') || '?'} · ${sf.gpu_info()}` : ''}`);
   gpuEvents.on = (m) => log(`webgpu ${m}`);   // logged when it happens, not only at the next render error
-  status(gpu ? 'Pronto. Scegli una foto o un video.' : 'WebGPU non disponibile: userò la CPU (lento).');
+  status(gpu ? READY : 'WebGPU non disponibile: userò la CPU (lento).');
 }).catch((e) => { log('boot error: ' + (e?.stack || e)); bootError = 'Errore avvio: ' + (e?.message || e) + ' — tocca qui per ricaricare'; status(bootError, 'reload', BOOT_SAY); });

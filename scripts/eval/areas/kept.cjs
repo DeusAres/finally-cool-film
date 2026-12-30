@@ -6,6 +6,7 @@ const { chromium } = (() => { for (const m of ['playwright', '/opt/node-tools/no
 const [baseUrl, photo] = process.argv.slice(2), fs = require('fs');
 const PHONE = { viewport: { width: 393, height: 659 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }, DESK = { viewport: { width: 1440, height: 900 } };
 const INDIGO = require('path').join(__dirname, '../../../samples/indigo/IDG_20261008_160856_907');
+const HYPER_MS = 1200;   // what the app still had to do at rest for a photo taken away (app.js warmKnots) would have come by then
 const SLOW_MS = 700;   // a profile's fetch on a slow network: longer than the taps below, shorter than the app's patience (app.js PROFILE_GRACE)
 let bad = 0, done = 0;
 const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(`  ${name}: ${seen}`); } };
@@ -197,6 +198,21 @@ const val = (id) => document.getElementById(id).value;
     // Togli, then closed at once: what is left is kept
     await p.click('#u2dropit'); await p.waitForTimeout(300); await still(p); await p.waitForTimeout(2500); await p.close(); p = await start(); const left = await p.textContent('#helloResume'); ok('a photo taken out stays out', /2 foto/.test(left), left); await c.close();
   };
+  // Copia / Incolla from one photo to another and to all; Togli tutte, its Annulla, and what the page keeps after it (8.14)
+  const settings = async () => {
+    const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles(['a', 'b', 'c'].map((n) => file(`${n}.jpg`))); await u.quiet();
+    const now = () => p.evaluate(() => ['stock', 'grain', 'temp'].map((i) => document.getElementById(i).value).join()), cell = async (n) => { await p.click(`#u2roll .u2fr:nth-child(${n})`); await p.waitForTimeout(400); await u.quiet(); return now(); };
+    const menu = async (id) => { await p.click('#u2menu'); await p.waitForTimeout(300); await p.click(id); await p.waitForTimeout(600); await u.quiet(); }, cells = () => p.locator('#u2roll .u2fr:not(.add)').count();
+    const away = async () => { await p.click('#u2menu'); await p.waitForTimeout(300); await p.click('#u2clear'); await p.waitForFunction(() => document.body.classList.contains('u2empty')); await p.waitForTimeout(400); };
+    const plain = await now(); await p.click('#u2openit'); await p.waitForTimeout(500); await p.evaluate(() => { const e = document.getElementById('grain'); e.value = '3'; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }); await u.stock('fujifilm_xtra_400'); await p.waitForTimeout(500); await u.quiet();
+    const made = await now(); await menu('#u2copy'); await p.click('#u2back'); await p.waitForTimeout(500); await cell(2); await p.click('#u2pasteit'); await p.waitForTimeout(400); await u.quiet(); let s = await now(); ok('Incolla: the look copied from another photo', s === made && s !== plain, `${s}, not ${made}`);
+    await p.click('#u2undo'); await p.waitForTimeout(400); await u.quiet(); s = [await now(), await cell(1), await cell(3)].join(' '); ok('its Annulla is that photo\'s alone', s === [plain, made, plain].join(' '), s);
+    await menu('#u2pasteall'); s = [await now(), await cell(2)].join(' '); ok('Incolla su tutte', s === [made, made].join(' '), s);
+    await p.waitForTimeout(1500); await away(); s = await p.evaluate(() => `${document.body.classList.contains('u2empty')},${document.getElementById('empty').offsetHeight > 0},${document.getElementById('view').offsetHeight}`); ok('Togli tutte: the welcome', s === 'true,true,0' && !await cells(), s);
+    await undoes(p); await u.quiet(); s = `${await cells()} ${await now()}`; ok('and its Annulla: the three, as they were', s === `3 ${made}`, s);
+    await p.waitForTimeout(1500); await away(); await p.waitForTimeout(HYPER_MS); await p.setInputFiles('#pick', file('d.jpg')); await p.waitForTimeout(400); await u.quiet(); s = await cells(); ok('another photo after it is alone', s === 1, s);
+    await p.waitForTimeout(1500); await away(); await p.reload(); await p.waitForTimeout(1500); ok('nothing taken away is offered again', !(await p.isVisible('#u2resume')), 'Riprendi'); await p.context().close();
+  };
   const opening = async () => {   // a stock chosen while another photo is on its way: it is that one's
     const u = await desk(), { p } = u; await u.go('b.jpg'); await u.go('a.jpg'); await p.click('#lbstrip [title="b.jpg"]'); await p.waitForTimeout(40); await u.stock('kodak_ektar_100'); await p.waitForTimeout(600); await u.quiet();
     const b = await p.evaluate(val, 'stock'); await u.go('a.jpg'); const a = await p.evaluate(val, 'stock'); ok('a stock chosen while a photo opens is that photo\'s', b === 'kodak_ektar_100' && a === 'kodak_gold_200', `${b}, ${a}`); await p.context().close();
@@ -272,7 +288,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await tiff(); await Promise.all([opening(), sheet(), seen(), phoneLens(), cine()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await Promise.all([tiff(), settings()]); await Promise.all([opening(), sheet(), seen(), phoneLens(), cine()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

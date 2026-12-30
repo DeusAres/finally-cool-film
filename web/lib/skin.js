@@ -72,7 +72,7 @@ body.u2roll:not(.u2desk):not(.u2picking) #stage { position: fixed; inset: var(--
 .u2msc { display: flex; align-items: center; gap: 6px; min-width: 0; height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; font-size: 14px; color: #3C4448; text-align: left; } .u2msc[hidden] { display: none; } .u2msc canvas { flex: none; width: 24px; height: 24px; margin: 0 4px; image-rendering: pixelated; } .u2msc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .u2keys { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; } .u2kn { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 5px; line-height: 16px; } .u2k3 { display: flex; height: 46px; align-items: center; background: var(--key); border-radius: var(--r); }
 .u2k3 button { width: 46px; height: 46px; display: grid; place-items: center; border: 0; background: none; color: var(--fg); padding: 0; } .u2k3 button:disabled { color: var(--off); } .u2k3 svg { width: 22px; height: 22px; } .u2k3 b { flex: 1; text-align: center; font: 600 16px ${MONO}; }
-.u2two { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 10px; } .u2two .u2sec { padding: 0 4px; }
+.u2four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; } .u2four .u2sec { padding: 0 2px; }
 
 /* --- the opened photo's panel (drawings E3): the film's line, the tool in hand, five tools and Tutti */
 body.ui2 #u2 { background: var(--bg); border: 0; position: relative; z-index: 7; }
