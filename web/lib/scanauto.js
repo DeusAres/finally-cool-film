@@ -41,13 +41,14 @@ export function autoDid({ from, to }) {
  * sunset), its dark stays dark. Resolves { keys, from, to, tries }. */
 export async function scanAuto(measure, { hyper, dim }) {
   const range = { ...KEYS, ...(hyper ? {} : { htLo: [0, 0], htHi: [0, 0] }), ...(dim ? { htLo: [0, 0], labD: [-1, 0] } : {}) }, seen = new Map();
+  /** What the keys alone cost, whatever the photo. */
+  const moving = (k) => AUTO_KEYS.reduce((a, i) => a + MOVE * (k[i] / Math.max(-KEYS[i][0], KEYS[i][1])) ** 2, 0);
   const cost = async (k) => {
     const id = AUTO_KEYS.map((i) => k[i]).join();
     if (!seen.has(id)) {
       const t = await measure(k), low = (i) => (dim && i < 3 ? 0 : REAL[i][0]);
       const off = t.map((v, i) => WEIGHT[i] * (Math.max(low(i) - v, v - REAL[i][1], 0) / OUTSIDE) ** 2);
-      const moved = AUTO_KEYS.map((i) => MOVE * (k[i] / Math.max(-KEYS[i][0], KEYS[i][1])) ** 2);
-      seen.set(id, { t, c: [...off, ...moved].reduce((a, b) => a + b) });
+      seen.set(id, { t, c: off.reduce((a, b) => a + b, moving(k)) });
     }
     return seen.get(id);
   };
@@ -58,7 +59,9 @@ export async function scanAuto(measure, { hyper, dim }) {
     moved = false;
     for (const i of AUTO_KEYS) for (const d of [-1, 1]) {
       for (let v = keys[i] + d; v >= range[i][0] && v <= range[i][1]; v += d) {
-        const k = { ...keys, [i]: v }, r = await cost(k);
+        const k = { ...keys, [i]: v };
+        if (moving(k) > best.c) break;   // it cannot win, whatever its picture: no render for it
+        const r = await cost(k);
         if (r.c > best.c - 1e-3) break;
         keys = k; best = r; moved = true;
       }

@@ -505,16 +505,17 @@ impl FrontierBase {
 
     /// Encoded positive at the `steps^3` nodes of the density box (r-major, 3 per node): `encode` from the cached sensor
     /// densities of the nodes (`raw_density_nodes`), so a key step costs the setup map and the encode only. Neighbouring nodes
-    /// of equal density are encoded once: a black-and-white film's are a few dozen different greys.
+    /// of equal density on the curve (`Stage::on_curve`) are encoded once: a black-and-white film's are a few dozen different greys.
     pub fn node_table(&self, stage: &Stage, data_min: [f64; 3], data_max: [f64; 3], steps: usize) -> Vec<f32> {
         let raw = self.raw_density_nodes(data_min, data_max, steps);
+        let curve = CurveTable::of(&stage.curve);
         let mut out = vec![0.0f32; steps * steps * steps * 3];
         out.par_chunks_exact_mut(3 * steps).zip(raw.par_chunks_exact(steps)).for_each(|(row, raw)| {
             let mut last = ([f64::NAN; 3], [0.0f32; 3]);
             for (dst, r) in row.chunks_exact_mut(3).zip(raw) {
-                let d = self.setup_density_of_raw(*r);
-                if d != last.0 {
-                    last = (d, stage.encode_f32(d));
+                let x = stage.on_curve(self.setup_density_of_raw(*r));
+                if x != last.0 {
+                    last = (x, stage.encode_f32(x, &curve));
                 }
                 dst.copy_from_slice(&last.1);
             }
@@ -578,8 +579,62 @@ impl FrontierBase {
     }
 }
 
+/// A `Gradation` as a table of cubics, for the bake: a node reads the curve up to nine times and its exponentials were ~a quarter of the time in
+/// wasm. It knows nothing of the formula: a cell where the cubic misses the curve (a knee, a change of formula) reads the curve itself.
+struct CurveTable {
+    curve: Gradation,
+    /// Per cell the cubic's coefficients in 0..1 across it; None: `curve`.
+    cells: Vec<Option<[f64; 4]>>,
+}
+
+impl CurveTable {
+    /// Cells over x = 0..1: the cubic's own error is then ~1e-14 on the app's curves, under `TOLERANCE`.
+    const CELLS: usize = 4096;
+    /// Largest miss accepted at the points checked: 1000 times under `encode_f32`'s ROUNDING_GUARD.
+    const TOLERANCE: f64 = 1e-13;
+
+    /// The table of `curve`, kept until another curve asks (only the highlights key and the model change it: a drag of any other key, and
+    /// Auto's trials, build it once).
+    fn of(curve: &Gradation) -> Arc<Self> {
+        static LAST: Mutex<Option<Arc<CurveTable>>> = Mutex::new(None);
+        let mut last = LAST.lock().unwrap();
+        match &*last {
+            Some(t) if t.curve == *curve => t.clone(),
+            _ => last.insert(Arc::new(Self::new(*curve))).clone(),
+        }
+    }
+
+    fn new(curve: Gradation) -> Self {
+        let cells = (0..Self::CELLS).map(|i| {
+            let at = |t: f64| curve.curve((i as f64 + t) / Self::CELLS as f64);
+            // Newton's cubic through the cell's ends and thirds, in powers of t
+            let (y0, y1, y2, y3) = (at(0.0), at(1.0 / 3.0), at(2.0 / 3.0), at(1.0));
+            let (d1, d2, d3) = (y1 - y0, y2 - 2.0 * y1 + y0, y3 - 3.0 * y2 + 3.0 * y1 - y0);
+            let c = [y0, 3.0 * d1 - 1.5 * d2 + d3, 4.5 * (d2 - d3), 4.5 * d3];
+            [1.0 / 6.0, 0.5, 5.0 / 6.0].iter().all(|&t| (Self::cubic(&c, t) - at(t)).abs() <= Self::TOLERANCE).then_some(c)
+        });
+        Self { curve, cells: cells.collect() }
+    }
+
+    #[inline]
+    fn cubic(c: &[f64; 4], t: f64) -> f64 {
+        c[0] + t * (c[1] + t * (c[2] + t * c[3]))
+    }
+
+    /// `curve.curve(x)`, x in 0..1.
+    #[inline]
+    fn at(&self, x: f64) -> f64 {
+        let f = x * Self::CELLS as f64;
+        let i = (f as usize).min(Self::CELLS - 1);
+        match &self.cells[i] {
+            Some(c) => Self::cubic(c, f - i as f64),
+            None => self.curve.curve(x),
+        }
+    }
+}
+
 /// Gradation curve: x in 0..1 -> encoded 0..1.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gradation {
     a: f64,
     m: f64,
@@ -606,7 +661,7 @@ pub struct Gradation {
 
 /// Highlights key down (`SOFT_FULL`): above mid grey the level follows its own sigmoid (steepness `a`, midpoint `m`), from the
 /// level `o0` at mid grey to white at x = 1, with the curve's slope at mid grey.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct SoftHalf {
     a: f64,
     m: f64,
@@ -908,32 +963,33 @@ impl Stage {
 
     /// Setup densities `D'` -> encoded positive RGB (0..1).
     pub fn encode(&self, d: [f64; 3]) -> [f64; 3] {
-        self.encode_with(d, srgb_decode, srgb_encode)
+        self.encode_with(self.on_curve(d), |x| self.curve.curve(x), srgb_decode, srgb_encode)
     }
 
-    /// `encode` rounded to f32, for the GPU's table (~10^5 nodes a bake), with the sRGB curves' powers from a table (`PowTable`: libm's
-    /// were ~40 % of the bake in wasm). They differ from libm's in the last bits of an f64: the node is `encode`'s own wherever
+    /// Setup densities, the density keys added, on the curve's 0..1.
+    fn on_curve(&self, d: [f64; 3]) -> [f64; 3] {
+        let x = [0, 1, 2].map(|c| 0.5 + (d[c] + self.shift[c] - self.d_ref) / self.range);
+        // the density key before the clamp: what was past an end comes back in range first
+        self.exposure.map_or(x, |e| e.apply(x)).map(|v| v.clamp(0.0, 1.0))
+    }
+
+    /// `encode` (of densities already `on_curve`) rounded to f32, for the GPU's table (~10^5 nodes a bake), with the sRGB curves' powers from a table (`PowTable`: libm's
+    /// were ~40 % of the bake in wasm) and the curve from `curve`. They differ from the formulas' in the last digits of an f64: the node is `encode`'s own wherever
     /// that could change its f32, i.e. nearer than `ROUNDING_GUARD` to where the f32 rounds the other way.
-    pub fn encode_f32(&self, d: [f64; 3]) -> [f32; 3] {
-        /// Over 10^4 times the tables' own error (< 1e-15): room for what the steps between the two curves make of it.
-        const ROUNDING_GUARD: f64 = 1e-11;
+    fn encode_f32(&self, x: [f64; 3], curve: &CurveTable) -> [f32; 3] {
+        /// 1000 times the tables' own error (`CurveTable::TOLERANCE`): room for what the steps after them make of it. Measured on Gold 200, 7 nodes in
+        /// 100 are that near (most have a channel at 0) and are computed twice.
+        const ROUNDING_GUARD: f64 = 1e-10;
         static POWERS: OnceLock<(PowTable, PowTable)> = OnceLock::new();
         let (dec, enc) = POWERS.get_or_init(|| (PowTable::new(2.4), PowTable::new(1.0 / 2.4)));
-        let o = self.encode_with(d, |v| srgb_decode_by(v, |x| dec.get(x)), |v| srgb_encode_by(v, |x| enc.get(x)));
+        let o = self.encode_with(x, |x| curve.at(x), |v| srgb_decode_by(v, |x| dec.get(x)), |v| srgb_encode_by(v, |x| enc.get(x)));
         let safe = o.iter().all(|v| (v - ROUNDING_GUARD) as f32 == (v + ROUNDING_GUARD) as f32);
-        (if safe { o } else { self.encode(d) }).map(|v| v as f32)
+        (if safe { o } else { self.encode_with(x, |x| self.curve.curve(x), srgb_decode, srgb_encode) }).map(|v| v as f32)
     }
 
-    fn encode_with(&self, d: [f64; 3], srgb_decode: impl Fn(f64) -> f64, srgb_encode: impl Fn(f64) -> f64) -> [f64; 3] {
-        let mut x = [0.0f64; 3];
+    /// `encode` from densities `on_curve`, with these evaluations of the gradation and the sRGB curves.
+    fn encode_with(&self, mut x: [f64; 3], curve: impl Fn(f64) -> f64, srgb_decode: impl Fn(f64) -> f64, srgb_encode: impl Fn(f64) -> f64) -> [f64; 3] {
         let mut y = [0.0f64; 3];
-        for c in 0..3 {
-            x[c] = 0.5 + (d[c] + self.shift[c] - self.d_ref) / self.range;
-        }
-        if let Some(exposure) = &self.exposure {
-            x = exposure.apply(x);   // before the clamp: what was past an end comes back in range first
-        }
-        x = x.map(|v| v.clamp(0.0, 1.0));
         if self.whites != 0.0 {
             // one shift for the three channels (hue kept), from the pixel's mean density; its slope
             // stays far below 3, so every channel stays non-decreasing in its own density
@@ -941,7 +997,7 @@ impl Stage {
             x = x.map(|v| (v + d).clamp(0.0, 1.0));
         }
         for c in 0..3 {
-            y[c] = self.curve.curve(x[c]);
+            y[c] = curve(x[c]);
         }
         if let Some(tone) = &self.tone {
             y = tone.apply(y);
@@ -963,7 +1019,7 @@ impl Stage {
                 // the step fades with the channel's own curve slope (flat top: no step), which
                 // keeps every output channel non-decreasing in its density
                 let h = 0.01;
-                let sl = ((self.curve.curve((x[c] + h).min(1.0)) - self.curve.curve((x[c] - h).max(0.0))) * (1.0 - self.lift)
+                let sl = ((curve((x[c] + h).min(1.0)) - curve((x[c] - h).max(0.0))) * (1.0 - self.lift)
                     / (((x[c] + h).min(1.0) - (x[c] - h).max(0.0)).max(1e-9)) / self.mid_slope.max(1e-9))
                 .clamp(0.0, 1.0);
                 e[c] = sl * sl * cap * ((want - (y[c] - ym)) / cap).tanh();
@@ -1005,8 +1061,8 @@ impl Stage {
             }
         }
         if self.hue_light != [1.0; 6] {
+            let w = smooth(HUE_LIGHT_CHROMA.0, HUE_LIGHT_CHROMA.1, opp_chroma(&lin) / l.max(1e-6));
             if let Some(h) = opp_hue(&lin) {
-                let w = smooth(HUE_LIGHT_CHROMA.0, HUE_LIGHT_CHROMA.1, opp_chroma(&lin) / l.max(1e-6));
                 let k = 1.0 + w * (knots(h, &self.hue_light) - 1.0);
                 lin = lin.map(|v| v * k);
             }
@@ -2078,6 +2134,42 @@ mod tests {
             });
             eprintln!("factored vs powf sensor densities: max diff {err:e}");
             assert!(err < 1e-12, "factored sensor densities off by {err}");
+        }
+    }
+
+    /// The bake reads the gradation and the sRGB curves from tables: at any key it must give the bits the formulas give, with every hue
+    /// correction of the app's scanners on.
+    #[test]
+    fn bake_is_bit_identical_to_the_formulas_at_any_key() {
+        let Some(p) = pipeline() else { return };
+        let mut params = p.params.clone();
+        let m = &mut params.scanner.frontier.model;
+        // the app's Frontier, rounded (web/lib/look.js V4_FRONTIER): what matters here is that every branch of the encode runs
+        (m.gradation_a, m.black_point, m.white_point, m.white_top, m.white_top_from) = (11.15, 0.023, 0.97, 1.0, 0.92);
+        (m.shoulder_start, m.saturation, m.saturation_blue, m.blue_hue_shift, m.warm_hue_shift) = (0.95, 0.92, 0.05, 18.0, 6.0);
+        (m.saturation_warm, m.green_hue_shift, m.highlight_neutral) = (0.1, 5.0, 0.6);
+        m.hue_shift = [2.4, 1.3, 3.5, 4.1, -2.9, 15.3];
+        m.hue_lightness = [0.91, 0.93, 0.57, 0.8, 0.95, 0.93];
+        m.hue_saturation = [0.86, 1.08, 0.94, 1.07, 0.77, 0.76];
+        m.vivid_turn = crate::params::VividTurn { hue: 177.5, width: 34.0, shift: 13.0 };
+        m.deep_colour = crate::params::DeepColour { luma: [0.03, 0.085], saturation: 0.68, lightness: 0.7, blue_shift: 12.0 };
+        let q = p.clone().with_params(params.clone());
+        let (dmin, dmax) = crate::stages::scanning::scanner_lut_bounds(&q.film, &q.params);
+        let base = &q.frontier().unwrap().base;
+        const N: usize = 25;   // nodes a side: 40 keys in about a second
+        let raw = base.raw_density_nodes(dmin, dmax, N);
+        for i in 0..40 {
+            // keys spread over their whole ranges (golden-ratio steps), 0 itself first
+            let at = |n: usize, r: f32| if i == 0 { 0.0 } else { r * (2.0 * ((i * n) as f32 * 0.618_034).fract() - 1.0) };
+            let mut k = params.scanner.frontier.clone();
+            (k.density, k.contrast, k.highlight, k.black_lift, k.whites) = (at(1, 2.0), at(2, 1.0), at(3, 1.0), at(5, 1.0), at(7, 1.0));
+            (k.saturation, k.cmy) = (1.0 + at(11, 0.6), [at(13, 0.1), at(17, 0.1), at(19, 0.1)]);
+            let stage = base.stage(&k);
+            let got = base.node_table(&stage, dmin, dmax, N);
+            for (node, r) in got.chunks_exact(3).zip(raw.iter()) {
+                let want = stage.encode(base.setup_density_of_raw(*r)).map(|v| v as f32);
+                assert!((0..3).all(|c| node[c].to_bits() == want[c].to_bits()), "keys {i}: {node:?}, the formulas {want:?}");
+            }
         }
     }
 

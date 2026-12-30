@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.4**: **Scanner: Densità e Gradazione rifatte, Auto più svelto.** (chiesto dall'utente: algoritmi degli scanner, soprattutto densità e gradazione)
+  - **Gradazione**: Hard dà contrasto senza schiarire la foto e senza sbiancare cielo e muri chiari. Prima a Hard 5 la foto si schiariva; ora la luminosità media quasi non si muove. Hard 4 e 5 sono un po' più dolci di prima.
+  - **Densità**: in su apre le ombre come prima ma il cielo tiene il colore; in giù le ombre non si chiudono più nel nero (su una foto di scogli il nero passa dal 23,6 al 4,3 % dell'immagine).
+  - Con i due comandi a 0 le foto sono identiche a prima. Quelle salvate con i comandi mossi, se riaperte, escono un po' diverse.
+  - **Auto** prova meno combinazioni e sceglie gli stessi valori: su due foto di tre ci mette circa la metà. La tabella dei colori si rifà circa il 17 % più in fretta mentre giri un comando o cambi scanner (misurato qui, non su iPhone).
 - **v8.3**: **Cornice Limato grezzo: più sottile e più curata.** (segnalato: "troppo grezzo e largo in alcuni punti")
   - I lati larghi sono quasi dimezzati (il più largo da 0,93 a 0,56 mm sulla pellicola), i denti e il gradino sono più bassi della metà, l'inclinazione è più leggera. I quattro lati restano diversi e i confini sfocati come prima.
   - La luce dei fori non si intravede più: ora il nero si ferma prima.
