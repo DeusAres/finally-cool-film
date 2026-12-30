@@ -22,7 +22,7 @@ export const HYPER_THUMB_PX = 512;   // the map's source thumb: its resolution i
 // Densità: + = brighter print (v4.13, user: the lab's own sign, + = denser / darker, read backwards), 1/4 EV per step
 // (FrontierParams.density, EV, + = brighter). Nessuno's Luminosità goes the same way and moves the inversion's mid grey by the
 // same step (invert.js; a choice: one step size in the tab).
-// The middle tones move by the step, black and white stay (since 8.4, frontier.rs Exposure). No published step for the SP-3000 or the Noritsu: a
+// Since 8.4 the end it goes to is spared, up the whites, down the blacks (frontier.rs Exposure). No published step for the SP-3000 or the Noritsu: a
 // choice. Fuji's optical printer (US5001512A) has ~10 % of exposure per step, 0.14 EV; ours stays 0.25, saved photos and presets hold it.
 export const LAB_D_EV = 0.25;
 // Gradazione: what a level adds to the middle tones' slope (frontier.rs Tone, about L* 53, black and white still): Soft 3 x0.51 .. Hard 5 x1.83 at the

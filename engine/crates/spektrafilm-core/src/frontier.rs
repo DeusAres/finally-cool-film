@@ -20,7 +20,7 @@
 //! 4. **Keys.** `D'_c += auto.d * d_per_ev - (cmy_c + auto.c_c + balance_c)`, `balance` being the
 //!    stock's film-type balance (`model.balance_cmy`), a fixed offset AutoSetup does not touch.
 //!    `d_per_ev` is the grey-ramp G density change per EV at mid-scale. The density key is an exposure compensation in the
-//!    same unit, whole at the pivot and fading to nothing at the print's black and white (`Exposure`). A positive C/M/Y key adds that
+//!    same unit, fading towards the end of the print it pushes against (`Exposure`). A positive C/M/Y key adds that
 //!    colour, i.e. lowers the density of its complementary channel (R/G/B).
 //! 5. **Gradation.** `x = 0.5 + (D'_c - d_ref) / range_density`, clamped to
 //!    0..1, then a sigmoid `1/(1+exp(-a (x-m)))` rescaled to 0..1 (`m` solved so x = 0.5 gives
@@ -81,9 +81,10 @@ const SOFT_FLOOR: f64 = 1.02;
 /// 0.5-0.7 Fuji's US6101273A gives for its range compression (about skin). Chosen there by measure: on 8 raws the frame's mean L* moves least
 /// between Soft 2 and Hard 5 (+0.4 .. -0.3; at density 0.6, L* 57: +0.9 .. -0.8).
 const PIVOT: f64 = 0.5;
-/// How fast the density key fades towards black and white: `room^EXPOSURE_FADE`. Fading to nothing at both ends is Fuji's (EP0691627B1, a
-/// gradation correction, medical examples); the power is a choice: on 8 raws a plain shift at -3 steps put 7.4 % more of the frame under L* 3, one
-/// that fades 1.2 %, with the same move at the middle and the same texture in the lights. The app's +-9 steps stay increasing (slope >= 0.27).
+/// How fast the density key fades on the side it pushes against, `room^EXPOSURE_FADE`: up, the lights towards white; down, the shadows towards black.
+/// The other side moves whole, as with a longer or shorter exposure: up is what opens a dark subject (faded at both ends, as Fuji's EP0691627B1
+/// blends a gradation correction, +3 left rocks in shade closed). The power is a choice: on 8 raws a plain shift at -3 steps put 7.4 % more of the
+/// frame under L* 3, one that fades 1.2 %. The app's +-9 steps stay increasing (slope >= 0.27).
 const EXPOSURE_FADE: i32 = 3;
 /// How fast the contrast key fades towards black and white: `room^(GRAD_FADE (1 + c))`, a harder key nearer the pivot, a softer one wider. A choice on
 /// 8 raws: Hard 5 keeps the clouds' and the deep shadows' texture, Soft 2 is as soft as before 8.4 (at 2 Soft 3 went milky).
@@ -845,8 +846,8 @@ fn room(v: f64, pivot: f64) -> f64 {
     (1.0 - u * u).max(0.0)
 }
 
-/// Density key on the normalized density `x`: the print's longer or shorter exposure, `x + shift room(x)^EXPOSURE_FADE`, so black stays black and
-/// white keeps what is left of its texture. One shift for the three channels, from the pixel's mean: hue kept, greys neutral.
+/// Density key on the normalized density `x`: the print's longer or shorter exposure, `x + shift`, times `room(x)^EXPOSURE_FADE` past the
+/// pivot on the side it goes to: up keeps the whites' texture, down the blacks'. One shift for the three channels, from the pixel's mean: hue kept, greys neutral.
 #[derive(Clone, Copy, Debug)]
 struct Exposure {
     shift: f64,
@@ -860,13 +861,14 @@ impl Exposure {
     }
 
     fn at(&self, x: f64) -> f64 {
-        x + self.shift * room(x, self.pivot).powi(EXPOSURE_FADE)
+        let against = (x > self.pivot) == (self.shift > 0.0);
+        x + self.shift * if against { room(x, self.pivot).powi(EXPOSURE_FADE) } else { 1.0 }
     }
 
     fn apply(&self, x: [f64; 3]) -> [f64; 3] {
         let m = (x[0] + x[1] + x[2]) / 3.0;
         let d = self.at(m) - m;
-        x.map(|v| (v + d).clamp(0.0, 1.0))
+        x.map(|v| v + d)
     }
 }
 
@@ -928,10 +930,10 @@ impl Stage {
         for c in 0..3 {
             x[c] = 0.5 + (d[c] + self.shift[c] - self.d_ref) / self.range;
         }
-        x = x.map(|v| v.clamp(0.0, 1.0));
         if let Some(exposure) = &self.exposure {
-            x = exposure.apply(x);
+            x = exposure.apply(x);   // before the clamp: what was past an end comes back in range first
         }
+        x = x.map(|v| v.clamp(0.0, 1.0));
         if self.whites != 0.0 {
             // one shift for the three channels (hue kept), from the pixel's mean density; its slope
             // stays far below 3, so every channel stays non-decreasing in its own density
@@ -1725,7 +1727,7 @@ mod tests {
         assert!(top(&g) > top(&base));
     }
 
-    /// Densità and Gradazione, on every step of the app's sliders (web/lib/look.js) and past them: nothing at 0, black and white where they were, the
+    /// Densità and Gradazione, on every step of the app's sliders (web/lib/look.js) and past them: nothing at 0, the end each pushes against where it was, the
     /// levels in order and each one moving, no jump of slope at the pivot, and texture left everywhere.
     #[test]
     fn density_and_contrast_keys_are_smooth_increasing_and_keep_the_ends() {
@@ -1737,7 +1739,6 @@ mod tests {
                 let (a, b) = (i as f64 * h, (i + 1) as f64 * h);
                 assert!((f(b) - f(a)) / h >= least, "{what}: slope {} at {a}", (f(b) - f(a)) / h);
             }
-            assert!(f(0.0).abs() < 1e-12 && (f(1.0) - 1.0).abs() < 1e-12, "{what}: an end moved");
             let slope = |x: f64| (f(x + 1e-6) - f(x - 1e-6)) / 2e-6;
             assert!((slope(pivot + 1e-4) - slope(pivot - 1e-4)).abs() < 1e-2, "{what}: a corner at the pivot");
         };
@@ -1746,6 +1747,7 @@ mod tests {
             let c = 0.165 * n as f64;
             let at = |y: f64| super::Tone::new(c).map_or(y, |t| t.at(y));
             check(&at, super::PIVOT, 0.45, &format!("contrast {c}"));
+            assert!(at(0.0).abs() < 1e-12 && (at(1.0) - 1.0).abs() < 1e-12, "contrast {c}: an end moved");
             assert_eq!(at(super::PIVOT), super::PIVOT);
             let spread = at(0.7) - at(0.37);
             assert!(spread > last + 0.01, "contrast {c} does not show");
@@ -1760,6 +1762,8 @@ mod tests {
             let e = super::Exposure::new(0.25 * 0.088 * n as f64, &m);
             let pivot = e.map_or(0.5, |e| e.pivot);
             check(&|x| e.map_or(x, |e| e.at(x)), pivot, 0.25, &format!("density {n}"));
+            let end = if n > 0 { 1.0 } else { 0.0 };
+            assert!((e.map_or(end, |e| e.at(end)) - end).abs() < 1e-12, "density {n}: the end it goes to moved");
         }
     }
 

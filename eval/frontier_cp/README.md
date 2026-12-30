@@ -44,7 +44,7 @@ Run from a WORK directory (needs sf-eval, scripts/eval/build-sf-eval.sh; python 
 - Nuisances: the operator's / Lightroom's brightness (the Frontier density key, per frame), the colour balance (C M Y keys, fitted
   on the SG greys; the wall and the lab's AutoSetup are unknown), the Kodak card's light (it reads ~0.5 EV darker than the SG on
   both machines: lower in the frame).
-  Since the density key fades towards black and white (frontier.rs `Exposure`) the brightness nuisance is no longer a plain exposure: far from 0 it bends
+  Since the density key fades towards the end it goes to (frontier.rs `Exposure`) the brightness nuisance is no longer a plain exposure: far from 0 it bends
   the tone. The fits below were made with the plain shift.
 - Tone: the gradation stage is per channel after the film-type setup, so one render with a near-linear curve gives each patch's
   normalised density; `curve.py` (a port of frontier.rs Gradation, matches the engine to 0.004 encoded) then fits the curve in
