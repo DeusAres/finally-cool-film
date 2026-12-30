@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.15**: **CineStill 800T: l'alone rosso attorno alle luci.**
+  - Pellicola nuova, sotto Altre: è la Kodak Vision3 500T venduta senza lo strato nero sul retro. Senza quello la luce rimbalza sulla base e torna rossa attorno alle lampade.
+  - Stessi colori, grana e nitidezza della 500T, 800 ISO. Si può leggere con Frontier e Noritsu, come fanno i laboratori con quella vera. La 500T resta com'era.
+  - L'alone si regola con Halation. È una **stima**: scelto a occhio su foto notturne, senza una scansione vera su cui misurarlo.
 - **v8.14**: **Rullino: copia e incolla le impostazioni, togli tutto.**
   - **Copia** e **Incolla** sotto il rullino e nel menu ••• della foto aperta: passano pellicola, scanner, effetti e bordo da una foto all'altra. Esposizione, ritaglio e rotazione restano di ognuna, come nei preset.
   - **Incolla su tutte** nel menu •••. Quello che copi resta anche per il rullino dopo.
