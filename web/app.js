@@ -370,6 +370,9 @@ const q8 = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
 // OPEN_N (7.18) f/2.8, the usual widest aperture of a 35 mm compact or zoom (a choice): a DSLR's shot at f/7.1 1/80 s ISO 1600 in a wood's shade gave Ultramax 400
 // 2 EV less than the meter asked, and the scanners pulled a thin negative up: magenta rocks. Phones are at f/2.8 or wider already: nothing moves there.
 const RAW_GREY_EV = 0.6, HANDHELD_T = 1 / 30, OPEN_N = 2.8;
+// A slide's slow film goes on a tripod, and thin light is lost on it (nobody prints it up): it is given at least what an ISO 200 film gets in hand, the speed the
+// night frame above was judged at. A choice: at its own 64 Kodachrome would lose 1.6 EV more, a sunset (EV100 7.7) 0.7 under the meter.
+const TRIPOD_ISO = 200;
 const DIM_EV100 = 9;   // under this much light the dark is the scene's (night, sunset 7.7), over it (10.1 and up) a fault of the light. Between nine sample shots; a choice
 /** The light photo `p` was shot in, EV at ISO 100, from its EXIF (a JPEG's or HEIC's too, 6.28: only for this, its Esposizione is the phone's);
  * Infinity without. */
@@ -379,7 +382,8 @@ function cameraEv({ film, photo }) {
   const s = photo.preview.raw?.shot;
   if (!s) return Infinity;
   const wider = s.n > OPEN_N ? (s.n / OPEN_N) ** 2 : 1;   // (a lens that tells no aperture: as it is)
-  return Math.log2(filmOf(film).iso / s.iso * Math.max(s.t, HANDHELD_T) / s.t * wider) + RAW_GREY_EV - baselineEv(photo);
+  const { iso, slide } = filmOf(film);
+  return Math.log2((slide ? Math.max(iso, TRIPOD_ISO) : iso) / s.iso * Math.max(s.t, HANDHELD_T) / s.t * wider) + RAW_GREY_EV - baselineEv(photo);
 }
 
 /** Auto's exposure and the scanner's AutoSetup of the shot `s`'s photo (`evIn`: at that exposure). */

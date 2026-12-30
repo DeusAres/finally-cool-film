@@ -4,7 +4,7 @@
 // else is (app.js developThumb).
 // Whose is a change: the film, the scanner or a preset chosen from the sheet are every photo's, but a photo whose own value was already another
 // one keeps it (spread); everything done on the opened photo is that photo's, until "Usa per tutte".
-import { choosesCine, scannerFor, FILM_DEFAULT } from './films.js';
+import { choosesCine, filmOf, scannerFor, FILM_DEFAULT } from './films.js';
 import { AUTO_KEYS } from './scanauto.js';
 import { LENS_IDS } from './phonelens.js';
 import { FORMAT } from './sliders.js';

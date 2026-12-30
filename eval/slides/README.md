@@ -8,6 +8,8 @@ A slide is a positive, projected as it is: its own dyes in front of the lamp (D5
   (Ektachrome) and 50 30 47 55 40 (Kodachrome), Vision3 250D's print 61 39 58 64 50; over L* 97: 0-0.2 % of the frame.
   Tried: +0.35 EV (54 33 51 56 43; up to 1.9 % burnt) and +0.7 (the print's level; up to 6.5 % burnt). Left at 0: it is how a slide is exposed, for the lights;
   Esposizione does the rest, here a real one.
+- **Thin light**: Auto limits a slow film in the dark by its ISO (app.js `cameraEv`). A slide is given at least what an ISO 200 film gets (`TRIPOD_ISO`, a choice). The
+  sunset raw, opened on each: Kodachrome -0.3 EV without it, Ektachrome +0.3; +0.4 both with it, what the meter asks and Vision3 250D gets.
 - **Greys** (0 to 100 % through the engine): Ektachrome a* 0 to -1.6, b* 0 to +2.6; Kodachrome a* +1 to +2.4, b* +1.6 in the blacks to -2.3 in the lights. Left in.
 - **Black**: 0.05 % / 0.15 % of the white, then the projection's stray light (look.js FLARE, the print's): L* 3-5.
 - **DIR couplers**: spektrafilm's set for the positives (its author: "just eyeballed"), about a third of the negatives'.
