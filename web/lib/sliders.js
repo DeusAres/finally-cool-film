@@ -13,7 +13,7 @@ const signPct = (v) => signed(Math.round(v * 100));
 /** Every slider's value as its output shows it (and the set of the app's sliders: its keys). `photo`: { light: its own (raw.js), autoEv, seconds: a video's length }. */
 export const FORMAT = {
   ev: (v, photo) => { const d = +(v - (photo?.autoEv ?? 0)).toFixed(1); return d ? signed(d, 1) : '0'; },
-  mshift: (v) => signed(v), yshift: (v) => signed(v), vibrance: (v) => `${v}`, temp: (v, photo) => `${lightKelvin(v, photo?.light)} K`,
+  mshift: (v) => signed(v), yshift: (v) => signed(v), vibrance: (v) => `${v}`, temp: (v, photo) => `${lightKelvin(v, photo?.light, photo?.filmLight)} K`,
   grain: (v) => mult2(v / V4_FILM.grain), halation: mult,
   ca: pct, vignette: pct,
   falloff: pct, leak: pct, leakDraw: (v) => `${v}`,

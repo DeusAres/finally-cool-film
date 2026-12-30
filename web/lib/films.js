@@ -3,7 +3,7 @@
 // github.com/andreavolpato/spektrafilm src/spektrafilm/data/profiles @ 3bb2c2d, 2026-06-07; profile format 0.3.2 like Gold 200's,
 // whose file is byte for byte the same there; CC BY-SA 4.0).
 // Left out: the slides (Ektachrome, Kodachrome, Velvia, Provia: a positive is not inverted, the scanners here read negatives),
-// Vericolor, the tungsten Vision3 (200T, 500T: the engine has no tungsten illuminant and would read them as daylight films) and Portra 800's push
+// Vericolor and Portra 800's push
 // profiles (a development choice, not a stock).
 // Not from there (6.5, eval/newfilms/README.md): the black-and-white stocks and Phoenix 200, built from their makers' data sheets, and
 // Sun-kissed, which has none and borrows Gold's profile (`profile`).
@@ -15,6 +15,7 @@
 // "nessuna prende mai la sua caratteristica"). Since 6.0 each stock's measured character (`character`, below) is put back
 // after the setup, so every scanner adds its own look on top of the stock's, as a real lab does. The scanners' and the lab's
 // fits (look.js) are Gold's (its character is the reference, none); the fits of Gold's own profile (V4_STOCK) stay Gold's.
+import { LIGHT_REF } from './color.js';
 import { GRAIN, GRAIN_BW, V4_DIR, V4_STOCK } from './look.js';
 
 export const FILM_DEFAULT = 'kodak_gold_200';
@@ -28,7 +29,9 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // real charts' edges, against Portra 400's), the Ilfords, Phoenix and Sun-kissed (a like stock's: estimates).
 // interimage: the share of Gold's interimage effect the film has (none given: 1).
 // cine: a movie camera's stock (user, 2026-12-28: for videos, and for photos too): no photo lab's scanner ever read it (readersOf below). The grain and the
-// scatter of the two are the like Portra's (160's for 50D, 400's for 250D), and they have no character: estimates, no real scans to fit.
+// scatter are the like Portra's (160's for 50D and for 200T, "the image structure of a 100-speed film" by its sheet; 400's for 250D and Verita 200D; between 400's and 800's for 500T), and they have no
+// character: estimates, no real scans to fit.
+// light: the light it is balanced for, K (filmLight below), where it is not daylight.
 // iso: the box speed (ISO, as each stock is named), what a film camera's meter is set to: app.js cameraEv.
 // character: the stock's own rendering as real lab scans show it, relative to Gold 200 (engine FilmCharacter: contrast and
 // shadow contrast about mid grey, an interimage matrix on the colour, the grey tint by level), applied where the scanners'
@@ -49,6 +52,9 @@ export const FILMS = [
   { id: 'kodak_ektar_100', name: 'Kodak Ektar 100', short: 'Ektar 100', tag: 'ektar100', grain: { area: 0.0341, cloud: 1.7 }, scatter: [[2.06, 6.91], [0.82, 0.67, 0.64]], iso: 100 },
   { id: 'kodak_vision3_50d', name: 'Kodak Vision3 50D', short: 'Vision3 50D', tag: 'v50d', grain: { area: 0.0581, cloud: 2.5 }, scatter: [[2.37, 7.54], [0.75, 0.4, 0.55]], iso: 50, cine: true },
   { id: 'kodak_vision3_250d', name: 'Kodak Vision3 250D', short: 'Vision3 250D', tag: 'v250d', grain: { area: 0.0741, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 250, cine: true },
+  { id: 'kodak_vision3_200t', name: 'Kodak Vision3 200T', short: 'Vision3 200T', tag: 'v200t', grain: { area: 0.0581, cloud: 2.5 }, scatter: [[2.37, 7.54], [0.75, 0.4, 0.55]], iso: 200, cine: true, light: 3200 },
+  { id: 'kodak_vision3_500t', name: 'Kodak Vision3 500T', short: 'Vision3 500T', tag: 'v500t', grain: { area: 0.11, cloud: 3 }, scatter: [[2.21, 6.93], [0.75, 0.5, 0.45]], iso: 500, cine: true, light: 3200 },
+  { id: 'kodak_verita_200d', name: 'Kodak Verita 200D', short: 'Verita 200D', tag: 'verita200d', grain: { area: 0.0741, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 200, cine: true },
   { id: 'fujifilm_c200', name: 'Fujifilm C200', short: 'Fuji C200', tag: 'c200', grain: { area: 0.0717, cloud: 3.6 }, scatter: [[2.34, 7.82], [0.76, 0.53, 0.5]], iso: 200 },
   { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: { area: 0.0818, cloud: 4 }, scatter: [[2.43, 8.03], [0.76, 0.53, 0.49]], iso: 400 },
   { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: { area: 0.105, cloud: 2.5 }, scatter: [[2.35, 8.83], [0.77, 0.56, 0.55]], iso: 400 },
@@ -127,6 +133,9 @@ const FILM_CARD = {
   kodak_ektar_100: { label: '#e8604c', grain: 1.2, line: 'Satura e nitida' },
   kodak_vision3_50d: { label: '#93a9e6', grain: 1.3, line: 'Cinema, al sole' },
   kodak_vision3_250d: { label: '#7990d8', grain: 1.6, line: 'Cinema, di giorno' },
+  kodak_vision3_200t: { label: '#8fc3e8', grain: 1.3, line: 'Cinema, interni' },
+  kodak_vision3_500t: { label: '#6fa6d6', grain: 2.0, line: 'Cinema, di notte' },
+  kodak_verita_200d: { label: '#a9a2ea', grain: 1.6, line: 'Cinema, piena' },
   fujifilm_c200: { label: '#8cc06a', grain: 2.0, line: 'Delicata' },
   fujifilm_xtra_400: { label: '#4faa78', grain: 2.3, line: 'Dolce, ombre verdi' },
   fujifilm_pro_400h: { label: '#93cdbd', grain: 1.8, line: 'Pastello' },
@@ -173,6 +182,8 @@ export const readersOf = (id) => (filmOf(id).cine ? ['none', 'print'] : ['none',
 /** What stock `id` is read with: the lab scanner chosen for the photo films, `cineScan` for the movie ones. Two choices, each kept while the other is in
  * use (the edit states, the presets and the store hold both). A state from before the print (8.6) has no `cineScan`: 'none', as it was. */
 export const scannerFor = (id, chosen, cineScan = 'none') => (filmOf(id).cine ? cineScan : chosen);
+/** The light stock `id` is balanced for, K: tungsten lamps for the T stocks (their makers' 3200 K), daylight for the rest. */
+export const filmLight = (id) => filmOf(id).light ?? LIGHT_REF;
 /** The print film of stock `id`'s engine: the movie stocks' 2383. The others' is never printed on (the scanner reads the negative), but the engine needs one. */
 export const paperOf = (id) => (filmOf(id).cine ? 'kodak_2383' : PAPER);
 export const PAPER = 'kodak_portra_endura';

@@ -24,7 +24,7 @@ use crate::stages::scanning::{output_colorspace_from_xyz_f64, select_illuminant_
 
 /// Steps of the print's dye tables, per layer over its density range (linear between; 256: under 1e-3 in the light, a choice).
 const DYE_STEPS: usize = 256;
-/// Newton steps of `solve_lights`: the error is under 1e-6 after 6 on both movie stocks.
+/// Newton steps of `solve_lights`: the error is under 1e-6 after 6 on the first two movie stocks.
 const SOLVE_STEPS: usize = 12;
 
 /// A stock on a print film: all of the chain that no key moves.
@@ -229,10 +229,10 @@ mod tests {
         Some(out.data.chunks(3).map(|px| [0, 1, 2].map(|c| srgb_decode(px[c]) as f64)).collect())
     }
 
-    /// The timed grey lands where asked, neutral, on both movie stocks; the print rises from its black to a clear white.
+    /// The timed grey lands where asked, neutral, on every movie negative, the tungsten ones under their own light; the print rises from its black to a clear white.
     #[test]
     fn the_timed_grey_is_neutral() {
-        for film in ["kodak_vision3_50d", "kodak_vision3_250d"] {
+        for film in ["kodak_vision3_50d", "kodak_vision3_250d", "kodak_vision3_200t", "kodak_vision3_500t", "kodak_verita_200d"] {
             for (aim_ev, aim_y) in [(0.0, 0.18), (-1.0, 0.18), (-1.0, 0.36), (1.5, 0.1)] {
                 let evs = [aim_ev, -7.0, -2.0, 0.0, 2.0, 8.0];
                 let Some(r) = ramp(film, ProjectionParams { aim_ev, aim_y, ..Default::default() }, &evs) else { return };

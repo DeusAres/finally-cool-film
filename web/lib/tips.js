@@ -27,7 +27,7 @@ const TIPS = {
   mshift: 'Sposta i colori verso il magenta o verso il verde, come un filtro.',
   yshift: 'Sposta i colori verso il giallo (più caldo) o il blu (più freddo).',
   // Colore
-  temp: 'Il colore della luce quando hai scattato. Con un raw è già quella misurata allo scatto, e il numero la dice (un JPEG non la porta: 5500 K, luce di giorno). Qui la sposti, a destra più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto).',
+  temp: 'Il colore della luce quando hai scattato. Con un raw è già quella misurata allo scatto, e il numero la dice (un JPEG o un video non la porta: vale la luce per cui è fatta la pellicola, 5500 K di giorno, 3200 K per le Vision3 T). Qui la sposti, a destra più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto).',
   vibrance: 'Ravviva i colori spenti senza esagerare quelli già vivi né la pelle.',
   // Pellicola
   stock: 'Il negativo su cui scatti: colori, contrasto e latitudine sono quelli della pellicola scelta (profili spektrafilm). Il laboratorio e lo scanner restano gli stessi.',
@@ -58,7 +58,7 @@ const TIPS = {
 
 // what is not the same with a video open (body.movie)
 const MOVIE_TIPS = {
-  temp: 'Il colore della luce della scena: a destra più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto). 5500 K è la luce di giorno.',
+  temp: 'Il colore della luce della scena: a destra più calda (tramonto, lampadine), a sinistra più fredda (ombra, cielo coperto). 5500 K è la luce di giorno, 3200 K le lampadine.',
   ev: 'Quanta luce prende la pellicola. Auto la misura sul momento che vedi, e vale per tutto il video. Nelle scene scure dare più luce rende i colori più puliti senza schiarire il video.',
   texture: 'Fa risaltare i dettagli piccoli (pelle, foglie, muri), o li ammorbidisce verso sinistra. Il rumore del video resta com’è.',
   leak: 'La luce entrata nella cinepresa: arriva all’inizio e alla fine del video, e ogni tanto nel mezzo. Il tasto cambia forma: Banda, Vampata, Bordo, Fori, Angolo.',

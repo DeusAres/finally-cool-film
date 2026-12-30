@@ -98,13 +98,16 @@ fn displayGain(m: f32) -> f32 {
 // LIGHT_REF - v kelvin (right = warmer light); gains = Planckian white at that temperature / at LIGHT_REF, in the engine input
 // space, normalised to luma 1 (no exposure change). v = 0 -> exactly [1, 1, 1] (identical to before).
 export const LIGHT_REF = 5500;
-export function planckRgb(T, space) {   // Kim et al. 2002 cubic fit of the Planckian locus (1667-25000 K), Y = 1
+function planckXYZ(T) {   // Kim et al. 2002 cubic fit of the Planckian locus (1667-25000 K), Y = 1
   const t = 1e3 / T, x = T < 4000 ? -0.2661239 * t ** 3 - 0.2343589 * t ** 2 + 0.8776956 * t + 0.179910
     : -3.0258469 * t ** 3 + 2.1070379 * t ** 2 + 0.2226347 * t + 0.240390;
   const y = T < 2222 ? -1.1063814 * x ** 3 - 1.34811020 * x ** 2 + 2.18555832 * x - 0.20219683
     : T < 4000 ? -0.9549476 * x ** 3 - 1.37418593 * x ** 2 + 2.09137015 * x - 0.16748867
       : 3.0817580 * x ** 3 - 5.87338670 * x ** 2 + 3.75112997 * x - 0.37001483;
-  const XYZ = [x / y, 1, (1 - x - y) / y];
+  return [x / y, 1, (1 - x - y) / y];
+}
+export function planckRgb(T, space) {
+  const XYZ = planckXYZ(T);
   return XYZ_TO_RGB[space].map((r) => r[0] * XYZ[0] + r[1] * XYZ[1] + r[2] * XYZ[2]);
 }
 // The light the scene was lit by (5.3). A raw decode is white-balanced to the camera's as-shot white (dng.js cameraColour: that
@@ -116,14 +119,16 @@ export function planckRgb(T, space) {   // Kim et al. 2002 cubic fit of the Plan
 // chroma 5.2 -> 8.9 and dark mids 12.4 -> 17.3 C* against 10.2 / 20.0 of real Frontier Gold 200 scans (eval/V4.md 5.3).
 // The camera's AWB estimate is the measurement of the light we have; a JPEG carries none (its input keeps the identity).
 const FILM_REF_XYZ = [0.9567908993343901, 1, 0.92136745658606822];   // D55 (engine spectral.rs D55_ILLUMINANT_XYZ_F64)
-export function sceneLight(xy) {
-  const [x, y] = xy, A = adaptBradford(FILM_REF_XYZ, [x / y, 1, (1 - x - y) / y]);
+/** `film`: the light the stock is balanced for, K (films.js filmLight): RGB white is a white under it. A tungsten stock's own: by day everything on it is blue. */
+export function sceneLight(xy, film = LIGHT_REF) {
+  const [x, y] = xy, A = adaptBradford(film === LIGHT_REF ? FILM_REF_XYZ : planckXYZ(film), [x / y, 1, (1 - x - y) / y]);
   return mul(mul(XYZ_TO_RGB.rec2020, [A.slice(0, 3), A.slice(3, 6), A.slice(6, 9)]), RGB_TO_XYZ.rec2020);
 }
-/** The light Temperatura at `v` stands for, K (what its slider shows): the photo's own (`xy`, a raw's as-shot white; none, a JPEG: LIGHT_REF)
+/** The light Temperatura at `v` stands for, K (what its slider shows): the photo's own (`xy`, a raw's as-shot white; none, a JPEG or a video, already
+ * balanced by the phone: the stock's, `film`)
  * moved as lightGains moves it, by the same step in mired (1e6 / K: equal steps, equal changes of colour). To 50 K, the slider's own step. */
-export function lightKelvin(v, xy) {
-  const own = xy ? xyToCCT(...xy) : LIGHT_REF;
+export function lightKelvin(v, xy, film = LIGHT_REF) {
+  const own = xy ? xyToCCT(...xy) : film;
   return Math.round(1 / (1 / own + 1 / (LIGHT_REF - v) - 1 / LIGHT_REF) / 50) * 50;
 }
 export function lightGains(v, space) {

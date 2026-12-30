@@ -40,7 +40,7 @@ import { initResume } from './lib/resume.js';
 import { initRoll } from './lib/rollview.js';
 import { gritOf } from './lib/grit.js';
 import { frameCache, budgetBytes } from './lib/framecache.js';
-import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmScatter, filmOf, paperOf, profileOf, readersOf, scannerFor, stockParams } from './lib/films.js';
+import { FILMS, FILM_DEFAULT, filmCharacter, filmDir, filmGrain, filmLight, filmScatter, filmOf, paperOf, profileOf, readersOf, scannerFor, stockParams } from './lib/films.js';
 import { HS_MAX, HS_T0, HS_T1, HS_UM, HYPER_THUMB_PX, LAB_D_EV, NARROWBAND, printKeys, LENS_BLUR_UM, SCANNER_OPTICS_UM, V4_AUTO, V4_FILM, V4_FRONTIER, V4_NEUTRAL_SIGMA, V4_NORITSU, V4_NORITSU_AUTO, frontierCmy, hyperLevel, labKeys, labModel } from './lib/look.js';
 
 const EXPORT_TILE = 1024;         // export tile core size (px)
@@ -317,18 +317,18 @@ function gpuInput(frame, x0, y0, w, h, s) {
   const ip = inputPass(s), tile = frame.slot === FULL_SLOT ? { span: EXPORT_TILE + 2 * EXPORT_PAD, lift: ip.lift ?? 0 } : null;
   return { wgsl: ip.wgsl, arr: ip.arr, uniform: inputUniform(frame.w, frame.h, space, x0, y0, w, h, 1, lensOf(u), sceneGain(s), u.clarity, u.texture, light, u.sharp, u.vibrance / 100, u.tilt, crop, frameNoise(frame, photo.preview), tile ? frame : photo.preview, tile, frameGrit(frame, photo.preview), leakOf(s, frame)) };
 }
-/** A fresh copy of the photo's scene-linear thumb at `longSide`: the raw's own (decoded with it, raw.js previewThumb) under its
+/** A fresh copy of the shot's scene-linear thumb at `longSide`: the raw's own (decoded with it, raw.js previewThumb) under its
  * light (what the film is exposed to, so what the meter, the lab's AutoSetup and Hyper Tone read), or the JPEG preview's. */
-function thumbOf(preview, longSide = THUMB_PX, mean = false) {
+function thumbOf({ film, photo: { preview } }, longSide = THUMB_PX, mean = false) {
   if (!preview.raw) return jpegThumb(preview, longSide);
   const t = previewThumb(preview.raw, longSide, mean);
-  if (preview.raw.light) applyMatrix(t.rgb, sceneLight(preview.raw.light));
+  if (preview.raw.light) applyMatrix(t.rgb, sceneLight(preview.raw.light, filmLight(film)));
   return t;
 }
 /** The scene's light (scene stage) as a 3x3 in the engine input space `space` ('rec2020' | 'srgb'): a raw's as-shot light
  * (color.js sceneLight; a JPEG carries none), then Temperatura (lightGains), the user's change of it. */
-function lightOf({ u, photo }, space) {
-  const L = photo.preview.raw?.light ? sceneLight(photo.preview.raw.light) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+function lightOf({ u, film, photo }, space) {
+  const L = photo.preview.raw?.light ? sceneLight(photo.preview.raw.light, filmLight(film)) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   const g = lightGains(u.temp, space);
   return L.map((r, i) => r.map((v) => v * g[i]));
 }
@@ -385,7 +385,7 @@ function cameraEv({ film, photo }) {
 /** Auto's exposure and the scanner's AutoSetup of the shot `s`'s photo (`evIn`: at that exposure). */
 function autoSetup(evIn = null, s = shot()) {
   const { photo } = s, eng = syncEngine(s);   // a fresh engine has the library defaults (camera auto-exposure on, no scanner model)
-  const { rgb, w, h } = thumbOf(photo.preview);
+  const { rgb, w, h } = thumbOf(s);
   const scale = (k) => { for (let i = 0; i < rgb.length; i++) rgb[i] *= k; };
   scale(2 ** baselineEv(photo));
   // Auto keeps its own -2..+2.5 range (the slider's before v3.33, when it became -3..+3): a wider slider must not change what Auto picks.
@@ -423,7 +423,7 @@ function syncHyperMap({ u, crop, photo, auto }) {
     const { preview } = photo, noise = noiseAt(preview, Math.min(HYPER_THUMB_PX, Math.max(preview.w, preview.h)))[0], yMin = hyperYMin(gain, noise);
     let areas = photo.hyperBase?.areas;
     if (areas?.yMin !== yMin) {
-      const { rgb, w, h } = thumbOf(preview, HYPER_THUMB_PX, true);   // a raw's mean thumb (raw.js rawMeanThumb)
+      const { rgb, w, h } = thumbOf(s, HYPER_THUMB_PX, true);   // a raw's mean thumb (raw.js rawMeanThumb)
       areas = hyperAreas(rgb, w, h, LUMA[preview.raw || preview.p3 ? 'rec2020' : 'srgb'], yMin, noise);   // a P3 JPEG's thumb is Rec.2020 (extractLinear)
     }
     photo.hyperBase = { ...hyperToneMap(areas, gain), gain, areas: noise > 0 ? areas : null };   // without a noise floor every gain has its own
@@ -469,7 +469,7 @@ const greyEv = (ev, { photo }) => ev - (photo.meterEv ?? ev) + MEDIAN_EV;
 /** v4: the inversion anchors of this frame (lib/invert.js), from the engine's negative scan of the metered thumb (no grain,
  * lens, dodge or Temperatura: the frame's own range, the sliders act on top) and of a mid-grey patch at the same exposure. */
 function v4Anchors(ev, s) {
-  const { film, photo } = s, { rgb, w, h } = thumbOf(photo.preview);
+  const { film, photo } = s, { rgb, w, h } = thumbOf(s);
   const g = 2 ** (ev + baselineEv(photo));
   for (let i = 0; i < rgb.length; i++) rgb[i] *= g;
   const eng = syncEngine(s, { noGrain: true }), scan = eng.process(rgb, w, h);
@@ -1835,7 +1835,7 @@ const DUST_RESEED = 0.27;   // Mescola with Polvere off turns it on at this amou
 const AUTO_EV_MIN = -2, AUTO_EV_MAX = 2.5;   // Auto's exposure range, see autoSetup
 const OVERLAY_ONLY = new Set(['dust', 'frame', 'wear', 'moment']);   // drawn as layers: no engine render (a video's wear is its running frames', its moment another frame: seekMovie)
 /** What the shown values count from (sliders.js FORMAT). */
-const shownOf = () => ({ light: photo?.preview.raw?.light, autoEv: evBase(), seconds: photo?.seconds });
+const shownOf = () => ({ light: photo?.preview.raw?.light, filmLight: filmLight(film), autoEv: evBase(), seconds: photo?.seconds });
 function syncOutputs() { for (const id of Object.keys(FORMAT)) $(id).nextElementSibling.textContent = FORMAT[id](+$(id).value, shownOf()); }
 
 for (const id of Object.keys(FORMAT)) {
