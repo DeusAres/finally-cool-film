@@ -28,7 +28,7 @@ const withFilm = (st, id, cineScan = st.cineScan) => { const { film: _, cineScan
 
 /** `api`: { ui (ui2.js's handle), open(item), now(): what the photo on screen has, develop(item): ImageData or null, idle(), landed(), whileOpening(fn, held), autoOn(): the
  * scanner's Auto is on, exporting(): an export runs, grow(img, from, here), grown(), shrink(to): between a cell and
- * the opened photo (app.js), close(): no photo on screen, forget(): nor in what Riprendi keeps, live(): the photo on screen, once open, clampEv(ev): as the slider holds it, log(text) }.
+ * the opened photo (app.js), close(): no photo on screen, forget(): nor in what Riprendi keeps, live(): the photo on screen, once open, clampEv(ev): as the slider holds it, autoEvOn, evOnFilm: Auto on a film (app.js), log(text) }.
  * An item: app.js openItem's, and { look: the thumbnail's Blob, src: its URL, of: what it was made with, wide, dead: the file does not open }. */
 export function initRoll(api) {
   const { ui } = api, body = document.body;
@@ -48,8 +48,9 @@ export function initRoll(api) {
   const movies = (list = items) => list.filter((it) => isMovie(it.file)).length, wordOf = (it) => (isMovie(it.file) ? 'video' : 'foto');
 
   // ---------- drawing ----------
-  const evOf = (it) => { const { state, autoEv, off = 0 } = shown(it); return state?.v.ev ?? (autoEv === undefined ? null : autoEv + off); };
-  const ownEv = (it) => { const ev = evOf(it), { autoEv } = shown(it); return ev !== null && autoEv !== undefined && Math.abs(ev - autoEv) > 0.05 ? FORMAT.ev(+ev, { autoEv }) : ''; };
+  const autoOf = ({ state, meterEv, room }) => (state ? api.autoEvOn(state.film, { meterEv, room }) : undefined);   // Auto's Esposizione on its film
+  const evOf = (it) => { const x = shown(it), { state, off = 0 } = x, autoEv = autoOf(x); return state?.v.ev ?? (autoEv === undefined ? null : autoEv + off); };
+  const ownEv = (it) => { const ev = evOf(it), autoEv = autoOf(shown(it)); return ev !== null && autoEv !== undefined && Math.abs(ev - autoEv) > 0.05 ? FORMAT.ev(+ev, { autoEv }) : ''; };
   function cellOf(it) {
     it.cell = document.createElement('button');
     it.cell.className = 'u2fr'; it.cell.setAttribute('role', 'option');
@@ -237,6 +238,8 @@ export function initRoll(api) {
     paint(); soon();
     return Object.assign(() => { for (const [it, st, was] of saved) if (it !== live && untouched(it, st, was)) { Object.assign(it, was); mark(it); } paint(); soon(); keep(); }, { n: saved.length });
   }
+  /** `it`'s state `st` on stock `id`, its Esposizione as far from Auto as it was. */
+  const onFilm = (it, st, id, cineScan) => ({ ...withFilm(st, id, cineScan), v: { ...st.v, ev: st.v.ev === null || it.meterEv === undefined ? st.v.ev : api.evOnFilm(st.v.ev, st.film, id, it) } });
   /** What changed between the edit states `from` and `to` of the photo in hand, on those that had the same as it (`all`: on every one). */
   function spread(from, to, all = false) {
     const auto = api.autoOn(), keys = Object.keys(to.v).filter((id) => id !== 'ev' && !same(from.v[id], to.v[id]) && !(auto && AUTO_KEYS.includes(id)));
@@ -244,7 +247,7 @@ export function initRoll(api) {
     return each((st, it) => {
       let next = st;
       const set = (x) => { next = { ...next, ...x }; };
-      if (filmed && (all || filmIn(st) === filmIn(from))) next = withFilm(next, filmIn(to), to.cineScan);
+      if (filmed && (all || filmIn(st) === filmIn(from))) next = onFilm(it, next, filmIn(to), to.cineScan);
       if (cined && filmIn(next) === filmIn(to) && (all || next.cineScan === from.cineScan)) set({ cineScan: to.cineScan });
       if (scanned && (all || st.scanner === from.scanner)) set({ scanner: to.scanner });
       const v = Object.fromEntries(keys.filter((id) => all || same(valueIn(st, id), from.v[id])).map((id) => [id, to.v[id]]));
@@ -275,18 +278,18 @@ export function initRoll(api) {
   }
   /** The copied look `look` on every photo but the one in hand (`auto`: with the scanner's Auto, each one's own keys). Returns each()'s back(). */
   const wearAll = (look, auto) => each((st, it) => {
-    const next = { ...withFilm(st, look.film, look.cineScan), ...(look.scanner ? { scanner: look.scanner } : {}), v: { ...st.v, ...look.v } };
+    const on = onFilm(it, st, look.film, look.cineScan), next = { ...on, ...(look.scanner ? { scanner: look.scanner } : {}), v: { ...on.v, ...look.v } };
     it.autoKeys = auto; if (auto) for (const id of AUTO_KEYS) next.v[id] = null;
     return json(next) === json(st) ? st : next;
   });
   /** "Usa per tutte": tool `id`'s value (`ids`: with the parts it sets) on every photo; Esposizione as so much over each one's Auto. */
   function forAll(ids) {
-    const { state, autoEv } = api.now(), by = +state.v.ev - autoEv;
+    const now = api.now(), { state } = now, by = +state.v.ev - autoOf(now);
     const back = each((st, it) => {
       const v = { ...st.v };
       for (const id of ids) {
         if (id !== 'ev') v[id] = state.v[id];
-        else if (it.autoEv === undefined || st.v.ev === null) { v.ev = null; it.off = by; mark(it); } else v.ev = api.clampEv(it.autoEv + by);
+        else if (autoOf(it) === undefined || st.v.ev === null) { v.ev = null; it.off = by; mark(it); } else v.ev = api.clampEv(autoOf(it) + by);
       }
       return { ...st, v };
     });
@@ -345,13 +348,13 @@ export function initRoll(api) {
   // ---------- kept (resume.js) ----------
   let changed = () => {};
   const keep = () => changed();
-  const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'past', 'autoEv', 'meterEv', 'off', 'autoKeys', 'scanKeys', 'seconds'];
+  const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'past', 'meterEv', 'room', 'off', 'autoKeys', 'scanKeys', 'seconds'];
   const kept1 = (it) => Object.fromEntries(KEPT.map((k) => [k, it[k]]));
   /** The roll as resume.js stores it, a photo that does not open left out. */
   const kept = () => { const list = items.filter((it) => !it.dead || it === live); return { cur: Math.max(0, list.indexOf(items[cur])), items: list.map((it) => kept1(it === live ? { ...it, ...api.now() } : it)) }; };
   /** What resume.js gives back. */
   async function reopen(rec) {
-    items = rec.items.map((it) => ({ ...kept1(it), id: it.id ?? newId(), ...(it.look ? { src: URL.createObjectURL(it.look) } : {}) }));
+    items = rec.items.map((it) => ({ ...kept1(it), ...(it.room === undefined ? { meterEv: undefined } : {}), id: it.id ?? newId(), ...(it.look ? { src: URL.createObjectURL(it.look) } : {}) }));
     for (const it of items) if (it.state && it.src) it.of = keyOf(it);
     cur = rec.cur; body.classList.toggle('u2roll', items.length > 1); ui.screen(); paint();
     for (let i = cur, n = 0; n < items.length; n++, i = (i + 1) % items.length) {

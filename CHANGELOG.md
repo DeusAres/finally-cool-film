@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.16**: **L'esposizione Auto segue la pellicola.**
+  - Se cambi pellicola a foto aperta, Auto si aggiorna alla nuova: prima restava quella della pellicola di partenza. Si vede con poca luce: in una foto notturna, da Portra 800 a Ektar 100, erano 2,3 stop. Di giorno non cambia nulla.
+  - Se avevi spostato tu Esposizione, lo scarto da Auto resta. Vale anche con preset, Incolla e Usa per tutte, e nell'anteprima mentre scorri le etichette.
 - **v8.15**: **CineStill 800T: l'alone rosso attorno alle luci.**
   - Pellicola nuova, sotto Altre: è la Kodak Vision3 500T venduta senza lo strato nero sul retro. Senza quello la luce rimbalza sulla base e torna rossa attorno alle lampade.
   - Stessi colori, grana e nitidezza della 500T, 800 ISO. Si può leggere con Frontier e Noritsu, come fanno i laboratori con quella vera. La 500T resta com'era.

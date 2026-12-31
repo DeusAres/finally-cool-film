@@ -156,7 +156,7 @@ const FILM_CARD = {
   fujifilm_c200: { label: '#8cc06a', grain: 2.0, line: 'Delicata' },
   fujifilm_xtra_400: { label: '#4faa78', grain: 2.3, line: 'Dolce, ombre verdi' },
   fujifilm_pro_400h: { label: '#93cdbd', grain: 1.8, line: 'Pastello' },
-  cinestill_800t: { label: '#e08a86', grain: 2.0, line: 'Notte, aloni rossi', estimate: true },
+  cinestill_800t: { label: '#e08a86', grain: 2.0, line: 'Alone rosso', estimate: true },
   harman_phoenix_200: { label: '#b48ad6', grain: 3.2, line: 'Forti aloni', estimate: true },
   lomochrome_92_sunkissed: { label: '#d98a6a', grain: 2.3, line: 'Smorzata', estimate: true },
   kodak_trix_400: { label: '#d8d0c4', grain: 3.2, line: 'Il classico' },

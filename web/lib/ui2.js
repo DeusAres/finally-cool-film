@@ -469,7 +469,7 @@ export function initUI2(api) {
     haptic(); pill.developing();
     await api.landed();   // a turn on its way is part of the state the look is laid on
     const snap = api.snapshot(), my = era;
-    await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, cineScan: look.cineScan, v: { ...snap.v, ...look.v } });
+    await api.restore({ ...snap, film: look.film, scanner: look.scanner || snap.scanner, cineScan: look.cineScan, v: { ...snap.v, ev: api.evFor(look.film), ...look.v } });
     if (auto && my === era) await api.scanAuto.find();
     if (my === era) commit();
   }

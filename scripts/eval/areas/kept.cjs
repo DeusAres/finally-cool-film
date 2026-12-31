@@ -143,6 +143,14 @@ const val = (id) => document.getElementById(id).value;
     const n = await log(), one = Buffer.from('49492a000800000001000001030001000000010000000000000000', 'hex'); await p.setInputFiles('#pick', { name: 'sviluppata.tiff', mimeType: 'image/tiff', buffer: one }); await p.waitForTimeout(800);
     ok('a developed TIFF is not read as a raw', await log() === n && !/raw/i.test(await p.evaluate(() => document.getElementById('u2pill').textContent)), await p.evaluate(() => document.getElementById('u2pill').textContent)); await p.context().close();
   };
+  const metered = async () => {   // Auto's exposure follows the film (8.16), in a sunset's light: what a hand gave over it stays, and Annulla brings both back
+    const shot = { name: 'IDG_s.dng', mimeType: '', buffer: fs.readFileSync(INDIGO.replace(/[^/]*$/, 'IDG_20261022_182651_466')) }, ev = (p) => p.evaluate(() => +document.getElementById('ev').value), says = (p) => p.evaluate(() => document.querySelector('output[for=ev]').textContent);
+    const at = async (film) => { const u = await open(PHONE); await u.stock(film); await u.p.setInputFiles('#pick', shot); await u.p.waitForTimeout(400); await u.quiet(); return u; };
+    const u = await at('ilford_delta_3200'), { p } = u, fast = await ev(p), v = await at('kodak_ektar_100'), slow = await ev(v.p); await v.p.context().close();
+    await p.click('.u2tool[data-id=ev] [data-step="1"]'); await p.waitForTimeout(900); await u.quiet(); await u.stock('kodak_ektar_100'); await p.waitForTimeout(400); await u.quiet(); let s = [await ev(p), await says(p)];
+    ok("another film's Auto, and the hand's 0.1 over it", fast > slow && Math.abs(s[0] - slow - 0.1) < 0.01 && s[1] === '+0,1', `${fast} -> ${s}, not ${slow} + 0.1`);
+    await u.stock('ilford_delta_3200'); await p.waitForTimeout(400); await u.quiet(); s = [await ev(p), await says(p)]; ok('and back', Math.abs(s[0] - fast - 0.1) < 0.01 && s[1] === '+0,1', s.join()); await p.context().close();
+  };
   const roll = async () => {   // photos picked together: each file is the one it gives alone, a broken one is named, the first photo comes back as it was, and a page closed before Salva still has them
     const c = await browser.newContext({ ...PHONE, serviceWorkers: 'block' }), dir = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'roll-')), at = (n, data) => { const f = `${dir}/${n}`; fs.writeFileSync(f, data); return f; };   // on the disk: one date, one grain
     const start = async () => { const p = await c.newPage(); p.setDefaultTimeout(40000); p.on('pageerror', (e) => errs.push(e.message)); await p.addInitScript(() => { localStorage.setItem('fcf_hint', '1'); navigator.canShare = () => true;
@@ -288,7 +296,7 @@ const val = (id) => document.getElementById(id).value;
     await p.click('#u2export'); await p.waitForTimeout(260); await p.click('#u2full'); await p.waitForFunction(() => !document.getElementById('u2full').disabled); await p.click('.u2x'); await p.waitForTimeout(260); await p.click('#u2export'); await p.waitForTimeout(260);
     const s = await p.evaluate(() => document.getElementById('u2share')?.textContent ?? 'none'); ok('a file not saved yet outlives a failed export', /Salva/.test(s), s); await p.context().close();
   };
-  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await Promise.all([tiff(), settings()]); await Promise.all([opening(), sheet(), seen(), phoneLens(), cine()]);
+  await Promise.all([stockTap(), back(), preset()]); await Promise.all([slider(), unsaved(), batch()]); await Promise.all([resume(), reload(), scanAuto()]); await Promise.all([roll(), rollBack(), looked()]); await Promise.all([broken(), taken(), over(), library()]); await Promise.all([tiff(), settings(), metered()]); await Promise.all([opening(), sheet(), seen(), phoneLens(), cine()]);
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`kept: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

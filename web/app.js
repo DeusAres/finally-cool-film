@@ -378,14 +378,24 @@ const DIM_EV100 = 9;   // under this much light the dark is the scene's (night, 
 /** The light photo `p` was shot in, EV at ISO 100, from its EXIF (a JPEG's or HEIC's too, 6.28: only for this, its Esposizione is the phone's);
  * Infinity without. */
 const sceneEv100 = async (p) => { const x = p.preview.raw ? p.preview.raw.shot : (p.shot ??= readShot(p.file), await p.shot); return x?.n ? Math.log2(x.n * x.n / x.t * 100 / x.iso) : Infinity; };
-/** The Esposizione the photo's shot allows the stock's film (see above), or Infinity without its EXIF. */
-function cameraEv({ film, photo }) {
+/** The Esposizione the photo's shot allows an ISO 1 film (see above; each stock's ISO is on top: autoEvOn), or Infinity without its EXIF. */
+function cameraRoom(photo) {
   const s = photo.preview.raw?.shot;
   if (!s) return Infinity;
   const wider = s.n > OPEN_N ? (s.n / OPEN_N) ** 2 : 1;   // (a lens that tells no aperture: as it is)
-  const { iso, slide } = filmOf(film);
-  return Math.log2((slide ? Math.max(iso, TRIPOD_ISO) : iso) / s.iso * Math.max(s.t, HANDHELD_T) / s.t * wider) + RAW_GREY_EV - baselineEv(photo);
+  return Math.log2(1 / s.iso * Math.max(s.t, HANDHELD_T) / s.t * wider) + RAW_GREY_EV - baselineEv(photo);
 }
+
+/** Auto's Esposizione on stock `id`: what the meter asks, down to what the camera gives (cameraRoom) and to the slider's end. `m`: { meterEv, room }, as autoSetup measured them:
+ * neither is the stock's, so a photo's Auto follows it to another film without measuring again (8.16: it kept the first one's; in thin light a stop and more from Portra 800
+ * to Ektar). Undefined before it is measured. */
+function autoEvOn(id, { meterEv, room }) {
+  if (meterEv === undefined) return undefined;
+  const { iso, slide } = filmOf(id);
+  return Math.max(+$('ev').min, Math.min(meterEv, Math.round((room + Math.log2(slide ? Math.max(iso, TRIPOD_ISO) : iso)) * 10) / 10));
+}
+/** Esposizione `ev` of a photo measured as `m` (autoEvOn), taken from stock `from` to stock `to`: as far from Auto as it was. */
+const evOnFilm = (ev, from, to, m) => { const a = autoEvOn(from, m), b = autoEvOn(to, m); return a === b ? ev : clampEv(+ev + b - a); };
 
 /** Auto's exposure and the scanner's AutoSetup of the shot `s`'s photo (`evIn`: at that exposure). */
 function autoSetup(evIn = null, s = shot()) {
@@ -394,16 +404,15 @@ function autoSetup(evIn = null, s = shot()) {
   const scale = (k) => { for (let i = 0; i < rgb.length; i++) rgb[i] *= k; };
   scale(2 ** baselineEv(photo));
   // Auto keeps its own -2..+2.5 range (the slider's before v3.33, when it became -3..+3): a wider slider must not change what Auto picks.
-  // meterEv: what the meter asks; ev: what the camera gives (cameraEv), down to the slider's end.
   const meterEv = evIn !== null ? evIn : Math.max(AUTO_EV_MIN, Math.min(AUTO_EV_MAX, Math.round(eng.auto_exposure_ev(rgb.slice(), w, h) * 10) / 10));
-  const ev = evIn !== null ? evIn : Math.max(+$('ev').min, Math.min(meterEv, Math.round(cameraEv(s) * 10) / 10));
-  if (!labScan(s.scanner)) return { ev, meterEv, auto: null };   // no scanner AutoSetup: the neutral inversion and the print have their own anchors (v4Anchors, printLights)
+  const room = cameraRoom(photo), ev = evIn ?? autoEvOn(s.film, { meterEv, room });
+  if (!labScan(s.scanner)) return { ev, meterEv, room, auto: null };   // no scanner AutoSetup: the neutral inversion and the print have their own anchors (v4Anchors, printLights)
   scale(2 ** ev);
   // Engine.frontier_auto_setup takes linear RGBA f32 (w*h*4), not RGB.
   const rgba = new Float32Array(w * h * 4);
   for (let i = 0, j = 0; i < w * h * 3; i += 3, j += 4) { rgba[j] = rgb[i]; rgba[j + 1] = rgb[i + 1]; rgba[j + 2] = rgb[i + 2]; rgba[j + 3] = 1; }
   const auto = Array.from(eng.frontier_auto_setup(rgba, w, h));
-  return { ev, meterEv, auto };
+  return { ev, meterEv, room, auto };
 }
 
 function hyperSharp(s, region) {
@@ -464,7 +473,7 @@ function hyperPass(s) {
 // above -3.4): -1 keeps the old median anchor's brightness on average (the look the user approved), each frame now within its
 // own +-0.6 EV of it. Tried: the meter's grey itself (check cases 6-12 L* darker) and the DNG's grey (18 % after its
 // BaselineExposure; 10-17 L* darker: the phone exposes for the highlights and its renderer lifts the mids).
-// Moved from the meter's exposure (photo.meterEv), not Auto's: a night shot the camera could not expose (cameraEv) prints as thin
+// Moved from the meter's exposure (photo.meterEv), not Auto's: a night shot the camera could not expose (cameraRoom) prints as thin
 // as its negative, as on the Frontier (5.4).
 const SCENE_GREY = 0.18, MEDIAN_EV = -1.0, GREY_PX = 8;
 // The stock's grey ramp (invert.js `ramp`), EV about SCENE_GREY: the character's tint knots (engine CHARACTER_TINT_EV, -3 .. +3) with
@@ -906,7 +915,7 @@ const setPanel = initPanel(controls, $('grip'));
 // Bottom tab bar: one section of sliders at a time; tapping while collapsed expands the sheet.
 /** A slider's default, what Azzera gives it (UI 2): the photo's Auto exposure, the film's grain / halation, a phone photo's lens (phonelens.js), else 0. */
 /** The exposure the shown one counts from: the photo's Auto; until it is measured, where the slider was left by the photo before (so it reads 0, not a number of nobody's). */
-const evBase = () => photo?.autoEv ?? (photo ? +$('ev').value : 0);
+const evBase = () => (photo && autoEvOn(film, photo)) ?? (photo ? +$('ev').value : 0);
 function sliderBase(id) { return id === 'ev' ? evBase() : id in CINE_BASE ? CINE_BASE[id] : id in V4_FILM ? V4_FILM[id] : LENS_IDS.includes(id) ? lensBase(id, photo?.phone) : 0; }
 // Magenta ↔ Verde / Giallo ↔ Blu are the scanner's colour keys (the inversion's, or the Frontier's cmy): in the Scanner tab
 // (index.html). Esposizione (and its Auto) is the camera's: how much light the film gets, at the top of Pellicola. Measured on a
@@ -1221,7 +1230,7 @@ async function runAuto(fresh = false) {
   // render() returns early while another render / export is in flight: wait first (the engine is shared).
   while (rendering || exporting) await sleep(20);
   const a = autoSetup();
-  photo.autoEv = a.ev; photo.meterEv = a.meterEv; photo.autoCache = a.auto ? { [autoKey(a.ev)]: a.auto } : {}; photo.inv = null;
+  photo.meterEv = a.meterEv; photo.room = a.room; photo.autoCache = a.auto ? { [autoKey(a.ev)]: a.auto } : {}; photo.inv = null;
   $('ev').value = a.ev;
   syncOutputs();
   photo.opened.v.ev ??= $('ev').value;
@@ -1376,7 +1385,7 @@ for (const b of document.querySelectorAll('[data-scanner]')) b.addEventListener(
 // The choice is remembered, like the scanner's, and is part of the edit state (undo, Libreria, a preset's look).
 let film = filmOf(store.get('fcf_film')).id;
 let filmSeq = 0;   // the last stock asked for: a slower profile fetch for an earlier tap does not win
-function showFilm(id) { film = id; store.set('fcf_film', id); $('stock').value = id; showScanner(); }
+function showFilm(id) { film = id; store.set('fcf_film', id); $('stock').value = id; showScanner(); if (photo) syncOutputs(); }
 showScanner();
 // A profile's fetch may hang (weak signal): alone it is waited for, but what else is asked meanwhile (an undo, an export, a turn, another photo)
 // waits PROFILE_GRACE more, ms (a choice: a fetch that works takes less), then the stock on screen stays.
@@ -1402,7 +1411,7 @@ async function setFilm(id) {
   const here = await fetchProfile(id);
   if (my !== filmSeq) return;
   if (!here) { $('stock').value = film; ui2?.redraw(); status('Pellicola non disponibile (sei offline?)'); return; }
-  await withScanAuto(() => switchEngine(() => showFilm(id)));
+  await withScanAuto(() => switchEngine(() => { if (photo && !loadingPhoto) $('ev').value = evOnFilm($('ev').value, film, id, photo); showFilm(id); }));
   log(`film ${id}`);
 }
 $('stock').innerHTML = [['Colore', false], ['Bianco e nero', true]].map(([name, bw]) => `<optgroup label="${name}">${
@@ -1456,10 +1465,10 @@ async function seekMovie(show = true) {
   if (photo !== p || my !== seekSeq) { bmp.close(); return; }
   const preview = decodeRGBA(bmp, PREVIEW_LONG_SIDE, p.rot); bmp.close();
   preview.before = new ImageData(preview.data, preview.w, preview.h, preview.p3 ? { colorSpace: 'display-p3' } : undefined);
-  const auto = Math.abs(+$('ev').value - p.autoEv) < 0.05;
+  const auto = Math.abs(+$('ev').value - evBase()) < 0.05;
   Object.assign(p, { at, preview, inv: null, autoCache: {}, knots: null, hyper: null, hyperBase: null });
   bindPreview(preview); frames.clear(); frameGen++;
-  const a = autoSetup(); p.autoEv = a.ev; p.meterEv = a.meterEv;
+  const a = autoSetup(); p.meterEv = a.meterEv; p.room = a.room;
   if (show && auto) $('ev').value = a.ev;
   syncOutputs();
   if (show) await render();
@@ -1888,7 +1897,7 @@ $('reseed').addEventListener('click', () => {
 const addFiles = (files) => { if (lib && DESK.matches) lib.add(files); else if (roll && files.length) roll.start(files); else if (files[0]) loadPhoto(files[0]); };
 
 // ---------- a roll's photos (lib/rollview.js), one on screen at a time ----------
-// A photo of the roll: { file, state, hist, at, autoEv, meterEv, off, autoKeys, scanKeys }. `state`: an edit state (UI2_SNAPSHOT) in which v.ev null is
+// A photo of the roll: { file, state, hist, at, meterEv, room, off, autoKeys, scanKeys }. `state`: an edit state (UI2_SNAPSHOT) in which v.ev null is
 // "this photo's Auto" (and `off` EV over it) and the operator's keys null "the ones the scanner's Auto finds", the lens' sliders and the crop null "the photo's own" (phonelens.js), until the photo is opened.
 /** `st` with the lens and the crop of the photo on screen where it says "its own" (null). */
 const ownBase = (st) => withBase(st, photo.phone, photo.preview.w, photo.preview.h);
@@ -1900,7 +1909,7 @@ async function openItem(it) {
   const ok = await quietly(async () => {   // its settings render once, with the photo
     await loadPhoto(file, false);
     if (!mine()) return false;
-    const measure = state.v[AUTO_KEYS[0]] === null, v = { ...state.v, ev: state.v.ev ?? clampEv(photo.autoEv + (it.off || 0)) };
+    const measure = state.v[AUTO_KEYS[0]] === null, v = { ...state.v, ev: state.v.ev ?? clampEv(autoEvOn(filmOf(state.film).id, photo) + (it.off || 0)) };
     if (measure) for (const id of AUTO_KEYS) v[id] = '0';
     await ui2Restore(ownBase({ ...state, v }));
     if (it.scanKeys) photo.scanKeys = it.scanKeys;
@@ -1921,7 +1930,7 @@ function pastOf(past, now) {
   return past.slice(past.findLastIndex(lost) + 1).map((st) => found(ownBase(st)));
 }
 /** What the photo on screen has now, to be opened again with (openItem). */
-const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), autoEv: photo.autoEv, meterEv: photo.meterEv, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto(), seconds: photo.seconds });
+const itemNow = () => ({ ...ui2.history(), state: ui2.settling() ?? UI2_SNAPSHOT(), meterEv: photo.meterEv, room: photo.room, off: 0, scanKeys: photo.scanKeys, autoKeys: scanAutoOn() && keysAreAuto(), seconds: photo.seconds });
 
 // Its thumbnails, developed one at a time while nothing else is: from a small decode of the file, kept up to SMALL_BYTES (a JPEG ~0.8 MB, a raw ~7:
 // its frame, its view and its thumbs; twelve were 170 at 14 each) so that another film does not read them all again. SMALL_PX: Hyper Tone's thumb (look.js), the largest of what is measured on it.
@@ -1960,8 +1969,8 @@ async function developThumb(it) {
     const state = withBase(it.state, phone, preview.w, preview.h);
     const p = { file, preview, auto: NO_AUTO, autoCache: {}, inv: null, meterEv: it.meterEv, grainSeed: fileSeed(file), rot: q, phone };
     const s = { u: uiOf((id) => (id === 'tilt' ? state.tilt : state.v[id])), crop: state.crop, film: stock, scanner: scannerFor(stock, state.scanner, state.cineScan), photo: p, auto: NO_AUTO, inv: null };
-    if (it.autoEv === undefined) { const a = autoSetup(null, s); it.autoEv = a.ev; it.meterEv = p.meterEv = a.meterEv; }
-    if (state.v.ev === null) s.u.ev = +clampEv(it.autoEv + (it.off || 0));
+    if (it.room === undefined) { const a = autoSetup(null, s); it.room = a.room; it.meterEv = p.meterEv = a.meterEv; }
+    if (state.v.ev === null) s.u.ev = +clampEv(autoEvOn(stock, it) + (it.off || 0));
     const measure = () => { prepareScanner(s.u.ev, s.u, s); s.auto = p.auto; s.inv = p.inv; };
     measure();
     if (state.v[AUTO_KEYS[0]] === null && labScan(s.scanner)) Object.assign(s.u, (await trialKeys(s, await sceneEv100(p))).keys);
@@ -1988,6 +1997,7 @@ const peek = initPeek({ host: peekLayer, free: () => gpu && photo && idle(), log
     rendering = true;   // held as by a render, as developThumb
     try {
       const p = { ...photo, auto: NO_AUTO, inv: null }, pv = p.preview, s = { u: ui(), crop: viewCrop(), film: id, scanner: sc, photo: p, auto: NO_AUTO, inv: null };
+      s.u.ev = +evOnFilm(s.u.ev, film, id, p);
       prepareScanner(s.u.ev, s.u, s); s.auto = p.auto; s.inv = p.inv;
       if (autoKeysOn() && labScan(sc)) Object.assign(s.u, (await trialKeys(s, await sceneEv100(p))).keys);
       const o = outFrame(pv.w, pv.h, s.crop), k = Math.min(1, PEEK_PX / Math.max(o.w, o.h));
@@ -2124,7 +2134,7 @@ function freshState() {
 if (UI2) {
   ui2 = initUI2({
     baseOf: sliderBase, renderDefault,
-    snapshot: UI2_SNAPSHOT, restore: ui2Restore,
+    snapshot: UI2_SNAPSHOT, restore: ui2Restore, evFor: (id) => evOnFilm($('ev').value, film, id, photo),
     openTab: (t) => document.querySelector(`#tabs [data-tab="${t}"]`)?.click(),
     cropEditing: (on) => { cropUI.setEditing(on); if (viewport.isFitted()) fitToScreen({ smooth: true }); },   // keepFree changes with it
     cropGrid: (on) => cropUI.guide(on), cropMoved: () => !!photo && cropMoved(cropUI.state(), photo.phone, photo.preview.w, photo.preview.h), fit: (how) => fitToScreen(how), peek, library: () => lib,
@@ -2155,7 +2165,7 @@ if (UI2) {
     ...between,
   });
   roll = initRoll({
-    ui: ui2, baseOf: sliderBase, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, exporting: () => exporting, clampEv, log, ...between, close: closePhoto, forget: () => resume.forget(),
+    ui: ui2, baseOf: sliderBase, open: openItem, now: itemNow, develop: developThumb, idle, landed, whileOpening, waiting: () => resume?.waiting(), autoOn: scanAutoOn, exporting: () => exporting, clampEv, autoEvOn, evOnFilm, log, ...between, close: closePhoto, forget: () => resume.forget(),
     live: () => (loadingPhoto ? null : photo),
   });
   resume = initResume($('helloResume'), {

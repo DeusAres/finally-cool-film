@@ -401,7 +401,7 @@ export function initLibrary(api) {
     bgRunning = true;
     const state = wants(e), of = JSON.stringify(state);
     try {
-      const file = await fileOf(e.file), img = await api.develop({ file, state, autoEv: e.autoEv, meterEv: e.meterEv });
+      const file = await fileOf(e.file), img = await api.develop({ file, state });
       if (img && view === 'dev' && e !== shown) {
         const blob = await thumbFromImage(img);
         if (e.look) URL.revokeObjectURL(e.look);
