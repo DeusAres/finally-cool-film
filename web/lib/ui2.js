@@ -61,7 +61,7 @@ const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>'
 const SCANS = ['scanNone', 'scanFrontier', 'scanNoritsu', 'scanPrint', 'scanSlide'];
 /** Those the stock in hand can be read with: the page hides the others (app.js showScanner). */
 const scans = () => SCANS.filter((b) => $(b) && !$(b).hidden);
-const SHORT = { gauge: 'Formato', wear: 'Usura', moment: 'Punto', stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temperat.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
+const SHORT = { tilt: 'Raddriz.', gauge: 'Formato', wear: 'Usura', moment: 'Punto', stock: 'Pellicola', scan: 'Scanner', ev: 'Esposiz.', labD: 'Densità', nbBright: 'Luminos.', temp: 'Temp.', mshift: 'Magenta', yshift: 'Giallo', vibrance: 'Vividezza',
   grain: 'Grana', labGrad: 'Gradaz.', labHi: 'Luci', labLo: 'Ombre', labSat: 'Saturaz.', labBright: 'Bright', htLo: 'HT ombre',
   htHi: 'HT luci', hypersharp: 'Hyper Sh.', halation: 'Halation', texture: 'Texture', clarity: 'Chiarezza', sharp: 'Nitidezza',
   ca: 'Aberraz.', vignette: 'Vignett.', leak: 'Light leak', dust: 'Polvere' };
@@ -393,7 +393,7 @@ export function initUI2(api) {
     if (DESK.matches) return;
     const ids = inHand();
     if ([...dock.children].map((b) => b.dataset.t).join() !== ids.join()) {
-      dock.innerHTML = ids.map((t) => `<button class="u2t" data-t="${t}">${svg(ICON[t] || TR_ICON[t] || 'base')}<span>${TR_NAMES[t] || SHORT[t] || labelOf(t)}</span><span class="v"></span></button>`).join('');
+      dock.innerHTML = ids.map((t) => `<button class="u2t" data-t="${t}">${svg(ICON[t] || TR_ICON[t] || 'base')}<span>${SHORT[t] || TR_NAMES[t] || labelOf(t)}</span><span class="v"></span></button>`).join('');
       for (const b of dock.children) b.onclick = () => pickTool(b.dataset.t);
     }
     for (const b of dock.children) {

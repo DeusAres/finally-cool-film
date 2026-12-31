@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.20**: **Le etichette della barra non si toccano più.**
+  - Tra un nome e l'altro resta sempre dello spazio, anche con i caratteri grandi: la barra scorre un po' di più.
+  - Temperatura e Raddrizza hanno un nome più corto nella barra (Temp., Raddriz.). Nel comando e in Tutti restano interi.
 - **v8.19**: **Rifiniture e pulizia.**
   - Con i caratteri grandi i nomi dei comandi non si spezzano più a metà parola: se manca posto, Azzera resta solo freccia.
   - Se nel rullino ci sono video, i comandi dicono "per tutti" e non più "per tutte".

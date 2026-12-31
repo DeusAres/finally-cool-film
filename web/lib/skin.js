@@ -124,14 +124,15 @@ body.ui2:not(.u2desk) .u2row .u2range { position: absolute; inset: 0; height: 10
 /* the strip: five tools a turn, Tutti always there */
 .u2dock { flex: none; display: flex; height: 62px; padding: 6px 6px 0; } body.u2desk .u2dock { display: none; }
 .u2dock .u2tools { flex: 5; min-width: 0; gap: 0; padding: 0; scroll-padding: 0; -webkit-mask: none; scroll-snap-type: x mandatory; } .u2dock #u2all { flex: 1; min-width: 0; }
-/* a fifth of the strip each; wider only for a name in enlarged text (they lay over each other): the turn then stops at both its ends, so that its five are all reached */
-.u2dock .u2t { flex: 0 0 auto; min-width: 20%; } .u2dock .u2t:nth-child(5n+1) { scroll-snap-align: start; } .u2dock .u2t:is(:nth-child(5n), :last-child) { scroll-snap-align: end; }
+/* a fifth of the strip each; wider only for a name in enlarged text (they lay over each other), 6 px at least from one name to the next (8.20): the turn then stops at both its ends, so that its five are all reached */
+.u2dock .u2tools .u2t { flex: 0 0 auto; min-width: 20%; padding-inline: 3px; } .u2dock .u2t:nth-child(5n+1) { scroll-snap-align: start; } .u2dock .u2t:is(:nth-child(5n), :last-child) { scroll-snap-align: end; }
 .u2dock .u2t, #u2all { height: 54px; display: flex; flex-direction: column; align-items: center; padding: 7px 0 0; gap: 5px; border: 0; border-radius: 0; background: none; font: 500 12px/1.2 ${FONT}; letter-spacing: -.01em; color: var(--muted); white-space: nowrap; } #u2all { border-left: 1px solid var(--line); color: var(--fg); font-weight: 600; }
 :is(.u2dock .u2t, #u2all) svg { width: 23px; height: 23px; } .u2dock .u2t.on { color: var(--fg); font-weight: 650; background: none; }
 .u2t .v { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body.ui2 .u2dock .u2t::after { display: none; }
 /* 360 px phones: "Vignettatura" whole beside its button (measured) */
 @media (max-width: 374px) { .u2dock .u2t { font-size: 11px; } body.ui2:not(.u2desk) .u2row { column-gap: 5px; } body.ui2:not(.u2desk) .u2row .u2name, body.ui2:not(.u2desk) .u2ask span { font-size: 15px; } body.ui2:not(.u2desk, .u2fine) .u2row .u2val { min-width: 48px; font-size: 16px; } body.ui2:not(.u2desk) .u2row .u2reset { font-size: 13px; } body.ui2:not(.u2desk) .u2auto { padding: 0 8px; } }
+@media (max-width: 340px) { .u2dock .u2tools .u2t { font-size: 10.5px; padding-inline: 2px; } }   /* 320 px: the five of a turn whole, 4 px between the names */
 
 /* --- over the photo */
 .m-glow { background: var(--seg); z-index: -1; }
