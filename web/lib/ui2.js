@@ -756,7 +756,7 @@ export function initUI2(api) {
   }
   $('u2look').onclick = () => openPicker(); $('u2prev').onclick = () => roll.go(-1); $('u2next').onclick = () => roll.go(1); $('u2back').onclick = () => { fine(false); roll.sheet(); haptic(); };
   [...$('u2rec').children].forEach((b, i) => { b.onclick = () => (picking() ? closePicker() : openPicker(i ? 'scan' : 'films')); });
-  addEventListener('pointerdown', (e) => { if (DESK.matches && picking() && !e.target.closest('#u2pk, #u2rec')) closePicker(); }, { capture: true });
+  addEventListener('pointerdown', (e) => { if (DESK.matches && picking() && !e.target.closest('#u2pk, #u2rec, #u2pill')) closePicker(); }, { capture: true });   // the pill: it says what the film just chosen did, and its button answers it
   function syncNav() { document.querySelectorAll('.u2nav button').forEach((b) => { const on = b.dataset.g === group; b.classList.toggle('on', on); b.setAttribute('aria-current', on); }); }
   document.querySelectorAll('.u2nav button').forEach((b) => b.onclick = () => {
     const g = b.dataset.g;

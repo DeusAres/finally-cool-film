@@ -219,6 +219,8 @@ const watchFrame = async () => {
   u = await open(DESK); p = u.p;
   ok('desktop welcome: no column', !(await u.vis('#u2'))); await p.setInputFiles('#pick', photo); await u.quiet();
   ok('desktop: the column, no render times', await u.vis('#u2') && !(await u.vis('#status')));
+  const press = (q) => p.evaluate((q) => { document.querySelector(q).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return !!document.querySelector('#u2pk')?.getClientRects().length; }, q);
+  await p.locator('#u2rec > *').first().click(); await p.waitForTimeout(400); const onPill = await press('#u2pill'); await press('#stage'); await p.waitForTimeout(400); ok("desktop: the message on the photo leaves the films open, the photo closes them", onPill && !(await u.vis('#u2pk')), String(onPill));
   await u.group('transform'); const names = await p.$$eval('#u2 .tilthead label', (e) => e.filter((x) => x.getClientRects().length).map((x) => x.textContent).join()); ok('desktop: every block of Trasforma has its name', names === 'Griglia,Raddrizza,Ritaglia,Bordo,Cornice', names); await u.group('base'); await u.quiet();
   const d0 = await u.val('ev'); await p.locator('#u2 [data-id=ev] .u2range').focus(); await p.keyboard.press('ArrowRight'); await u.quiet(); ok('an arrow moves the slider', same(await u.val('ev'), d0 + 0.1));
   await p.keyboard.press('Control+z'); await u.quiet(); ok('Ctrl+Z', same(await u.val('ev'), d0)); await p.keyboard.press('Control+Shift+Z'); await u.quiet(); ok('Ctrl+Shift+Z', same(await u.val('ev'), d0 + 0.1));

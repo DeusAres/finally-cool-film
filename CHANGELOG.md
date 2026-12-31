@@ -2,6 +2,9 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.21**: **Due rifiniture per il computer.**
+  - Con la scelta della pellicola aperta, un clic sul messaggio sopra la foto non la chiude più.
+  - Libreria: i `.tiff` già sviluppati hanno la miniatura in Safari (non provato lì). Chrome non legge i TIFF: lì restano senza.
 - **v8.20**: **Le etichette della barra non si toccano più.**
   - Tra un nome e l'altro resta sempre dello spazio, anche con i caratteri grandi: la barra scorre un po' di più.
   - Temperatura e Raddrizza hanno un nome più corto nella barra (Temp., Raddriz.). Nel comando e in Tutti restano interi.

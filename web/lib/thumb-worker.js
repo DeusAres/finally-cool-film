@@ -2,13 +2,13 @@
 // piccolo parallelismo per il loading della libreria, basta sia veloce"). One request at a time per worker.
 // Protocol: in { id, file, h } (a File, its thumbnail's height in px); out { id, blob } (a JPEG) or { id, error }.
 // The fastest picture the file holds, the photo as shot, before any look:
-//   JPEG / PNG / HEIC... : the browser's decode, scaled while decoding (createImageBitmap resizeHeight).
+//   JPEG / PNG / HEIC..., a developed TIFF (where the browser reads them: Safari): the browser's decode, scaled while decoding (createImageBitmap resizeHeight).
 //   DNG, NEF: the largest embedded JPEG preview (a NEF's full-size one in its first SubIFD); ORF: the maker note's preview (Olympus CameraSettings 0x2020, tags 0x101 / 0x102,
 //     offsets from the maker note's start; 3200x2400 at ~50 KB into the sample ORF). Only the IFDs and that JPEG are read
 //     (small slices: the file is not loaded).
 //   A raw without a preview (Indigo's DNGs hold only the raw and a 512x384 mask): a reduced decode (raw.js, longest side
 //     RAW_SIDE) shown as the app's 'before' view (rawPreviewRGBA): ~0.5-0.9 s a file (node, one core, the samples).
-import { decodeRaw, rawPreviewRGBA } from './raw.js';
+import { decodeRaw, isRaw, rawPreviewRGBA } from './raw.js';
 import { tiffMagic } from './dng.js';
 import { isORFHeader } from './orf.js';
 import { toJpeg } from './thumbjpeg.js';
@@ -23,7 +23,7 @@ self.onmessage = async ({ data: { id, file, h } }) => {
 
 async function thumbOf(file, h) {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  if (!tiffMagic(head)) {
+  if (!tiffMagic(head) || !await isRaw(file)) {
     const bmp = await createImageBitmap(file, { resizeHeight: h, resizeQuality: 'medium' });   // EXIF orientation applied
     try { return await toJpeg(bmp, 1, h); } finally { bmp.close(); }
   }
