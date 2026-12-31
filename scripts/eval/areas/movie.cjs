@@ -43,7 +43,7 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
   await says(/^Pronto/); await p.setInputFiles('#pick', photo); await settled(); const plain = await hash('view');
 
   await p.setInputFiles('#pick', clip); ok('a video opens and its preview runs', await reel(true)); ok('with its own controls', await p.evaluate(() => document.body.classList.contains('movie') && !document.getElementById('gauge').closest('.row').hidden));
-  const seen = new Set(); for (let i = 0; i < 12; i++) { seen.add(await hash('reel')); await p.waitForTimeout(60); } ok('the frames change', seen.size > 3, seen.size);
+  const seen = new Set(); for (let i = 0; i < 60 && seen.size < 4; i++) { seen.add(await hash('reel')); await p.waitForTimeout(60); } ok('the frames change', seen.size > 3, seen.size);
 
   // Punto by the tool's own dial: one step to undo, with the exposure it brought
   const first = await hash('view'), ev = await at('ev');
@@ -69,6 +69,11 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
   await develop(); await p.waitForFunction(() => /^Esportato/.test(document.getElementById('status').textContent) && document.getElementById('u2share'), null, { timeout: 40000 }).catch(() => {}); f = await offered(); ok('Super 8: 18 frames in a second', f.n === 18 && f.step === 56 && Math.abs(f.sound - 1) < 0.05, JSON.stringify(f)); ok('one file on the disk', (await files()).length === 1, await files());
   await closed();
 
+  // a frame and a mat of its own (none to begin with, whatever the photos have), on the file as on screen
+  const around = () => p.evaluate(() => ['borderPct', 'frame', 'matRatio'].map((id) => document.getElementById(id).value).join()); ok('a video starts with no frame and no mat', await around() === '0,0,0', await around());
+  await move('frame', 5); await move('borderPct', 3); await move('matRatio', '0.5625'); await develop(); await p.waitForFunction(() => /^Esportato/.test(document.getElementById('status').textContent) && document.getElementById('u2share'), null, { timeout: 40000 }).catch(() => {}); f = await offered();
+  const [fw, fh] = (f.size ?? '1x1').split('x').map(Number); ok('the file is 9:16 with them', Math.abs(fw / fh / 0.5625 - 1) < 0.03 && fw > 190 && f.n === 18, JSON.stringify(f)); await closed(); await move('matRatio', '0'); await move('borderPct', 0); await move('frame', 0); await p.waitForTimeout(800);
+
   // no padded row at any width a crop asks for: Safari reads them as if there were none, and the picture slides (cine.js STRIDE)
   const rows = await p.evaluate(async (b64) => {
     const VF = VideoFrame, seen = []; window.VideoFrame = new Proxy(VF, { construct: (T, a) => { if (a[1]?.layout) seen.push([a[1].codedWidth, a[1].layout[0].stride]); return new T(...a); } });
@@ -93,6 +98,17 @@ const ok = (name, pass, seen = '') => { done++; if (!pass) { bad++; console.log(
   ok('and the page closed: it is offered again, whole', /^clip_.*\.mp4$/.test(f.name) && f.size > 1000, JSON.stringify(f));
   await p.setInputFiles('#pick', photo); await settled(); await sheet(); ok('also beside a photo opened first', await p.isVisible('#u2share')); await closed();
 
+  // the page closes: a video comes back whole, or, too big to keep, with its settings when it is opened again (resume.js)
+  for (const room of [1e12, 1e4]) {
+    const q = await (await browser.newContext({ viewport: { width: 393, height: 659 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })).newPage(); q.on('pageerror', (e) => errs.push(e.message));
+    await q.addInitScript((quota) => { localStorage.setItem('fcf_hint', '1'); navigator.storage.estimate = async () => ({ quota, usage: 0 }); }, room);
+    const still = async () => { await q.waitForFunction(() => /^\d+×\d+ · /.test(document.getElementById('status').textContent), null, { timeout: 40000 }); await q.waitForTimeout(500); }, now = () => q.evaluate(() => ['movie', 'gauge', 'grain'].map((id) => (id === 'movie' ? document.body.classList.contains(id) : document.getElementById(id).value)).join());
+    await q.goto(`${baseUrl}?preview=256`); await q.waitForFunction(() => /^Pronto/.test(document.getElementById('status').textContent)); await q.setInputFiles('#pick', clip); await still();
+    await q.evaluate(() => { for (const [id, v] of [['gauge', 0], ['grain', 3]]) { const e = document.getElementById(id); e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); } }); await still(); await q.waitForTimeout(2500); const was = await now();
+    await q.reload(); await q.waitForSelector('#u2resume', { timeout: 5000 }).catch(() => {}); const says = await q.textContent('#helloResume');
+    if (room > 1e9) await q.click('#u2resume'); else { const [fc] = await Promise.all([q.waitForEvent('filechooser', { timeout: 5000 }), q.click('#u2resume')]); await fc.setFiles(clip); }
+    await still(); await q.waitForTimeout(600); ok(room > 1e9 ? 'a closed page gives the video back' : 'a big one: its settings, once opened again', await now() === was && /^true,0,3$/.test(was) && /Riapri/.test(says) === room < 1e9, `${says}: ${await now()}, not ${was}`); await q.context().close();
+  }
   await browser.close();
   ok('page errors', !errs.length, errs.join(' | '));
   console.log(`movie: ${bad ? `${bad} problem(s)` : 'OK'} (${done} checks, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);

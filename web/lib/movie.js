@@ -8,7 +8,7 @@ import { newMade } from './catalog.js';
 import { MARKER } from './exif.js';
 import { STRIDE } from './cine.js';
 
-export const SHORT_SIDE = 1080;   // the finished video's, px
+export const SHORT_SIDE = 1080, LONG_SIDE = 1920;   // the finished video's, px; the long one only where a frame or a mat is around the picture (a story: 1080 x 1920)
 const BITRATE = 40e6;        // of a whole 1920 x 1080 (a smaller cut: its share). The grain is new in every frame and the encoder throws it away first. Left of it in a
                              // flat sky (x265 without B frames standing in for the phone's encoder, Gold 200): 36 mm 9 % at 24 Mbps, 32 % at 40; 16 mm 59 % and 69 %; Super 8 77 % and 84 %
 const KEY_S = 2;             // a key frame every 2 s (a choice)

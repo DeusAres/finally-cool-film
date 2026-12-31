@@ -2,6 +2,13 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.18**: **Video: si ritrovano dopo una chiusura, e l'anteprima riparte subito.**
+  - Se il telefono chiude la pagina, Riprendi ridà anche i video con le loro modifiche (fino a 300 MB, se c'è spazio libero). Di quelli più grandi tiene le modifiche: riapri lo stesso video e le ritrova.
+  - L'anteprima mostra ogni fotogramma appena è pronto e aspetta meno dopo un tocco. Prima restava ferma finché non li aveva tutti e dodici.
+- **v8.17**: **Video: cornici, bordo e Hyper Tone.**
+  - Cornice nera, limata o limata grezza anche sui video. Intera e Perforata no: sono strisce da 35 mm per foto.
+  - Bordo con colore e formato: per esempio un video in 9:16 con il bianco attorno. I video partono senza, e ricordano il loro separatamente dalle foto.
+  - Hyper Tone sul Frontier, calcolato su ogni fotogramma. Nella prova non fa sfarfallare la luce. Con Hyper Tone acceso il salvataggio è più lento (circa metà tempo in più nella prova al computer).
 - **v8.16**: **L'esposizione Auto segue la pellicola.**
   - Se cambi pellicola a foto aperta, Auto si aggiorna alla nuova: prima restava quella della pellicola di partenza. Si vede con poca luce: in una foto notturna, da Portra 800 a Ektar 100, erano 2,3 stop. Di giorno non cambia nulla.
   - Se avevi spostato tu Esposizione, lo scarto da Auto resta. Vale anche con preset, Incolla e Usa per tutte, e nell'anteprima mentre scorri le etichette.

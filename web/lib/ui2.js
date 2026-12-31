@@ -14,7 +14,7 @@ import { initMascot } from './mascot.js';
 import { tiltRuler, wheelOf } from './ruler.js';
 import { MAT_RATIOS } from './mat.js';
 import { autoDid } from './scanauto.js';
-import { FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
+import { FRAME_MOVIE, FRAME_OPTS, FRAME_STYLES, FRAME_NAMES, NERO_DEFAULT, FILED_DEFAULT } from './filmframe.js';
 import { onThumbDoubleTap, WORDS, stepOf } from './sliders.js';
 import { loadPresets, savePreset, deletePreset, freeName, putBack } from './presets.js';
 import { TOUCH_SLOP_PX } from './viewport.js';
@@ -379,7 +379,7 @@ export function initUI2(api) {
   const TR_NAMES = { grid: 'Griglia', tilt: 'Raddrizza', crop: 'Ritaglia', border: 'Bordo', frame: 'Cornice' }, TR_ICON = { grid: 'grid', tilt: 'level', crop: 'crop', border: 'photo', frame: 'frame' };
   const trValue = { grid: () => $('gridOut').textContent, tilt: () => $('tiltOut').textContent, crop: () => $('cropOut').textContent, border: () => matName(), frame: () => FRAME_SHORT[FRAME_STYLES[+$('frame').value]] };
   const trModified = { grid: () => $('gridOut').textContent !== 'Terzi', tilt: () => +$('tilt').value !== 0, crop: () => api.cropMoved(), border: () => modified('borderPct') || $('matRatio').value !== '0', frame: () => +$('frame').value > 0 };
-  const trTools = () => Object.keys(TR_NAMES).filter((t) => !api.movie() || !['border', 'frame'].includes(t));
+  const trTools = () => Object.keys(TR_NAMES);
   const inHand = () => [...toolsOf('cine'), ...toolsOf('base'), ...trTools(), ...toolsOf('scanner').filter((id) => id !== 'scan'), ...toolsOf('effects')];
   const groupOf = (t) => (t in TR_NAMES ? 'transform' : GROUPS.find((g) => g.tools.includes(t)).id);
   const isMod = (t) => (t in TR_NAMES ? trModified[t]() : modified(t));
@@ -781,12 +781,17 @@ export function initUI2(api) {
   for (const id of ['tilt', ...MAT_IDS]) $(id).addEventListener('input', commitSoon);
   /** The Bordo chip: the format where one is chosen, else its width. */
   const matName = () => { const r = $('matRatio'); return r.value !== '0' ? r.selectedOptions[0].textContent : $('borderOut').textContent; };
-  // --- Bordo and Cornice (Trasforma): the dial, the swatches, the frame's styles; remembered across photos
+  // --- Bordo and Cornice (Trasforma): the dial, the swatches, the frame's styles; remembered across photos. The videos remember theirs apart (8.17), none to
+  // begin with: a photo's white edge on every video would be a surprise. mats(on): what a new one starts from; matKind(on): the controls are a video's now.
+  let mats, matKind;
   {
     const bp = $('borderPct'), bc = $('borderColor'), fr = $('frame'), legacy = store.get('fcf_border');
-    bp.value = store.get('fcf_borderPct') ?? (legacy === '0' ? 0 : 1);
+    let movie = false;
+    const own = (name, on = movie) => `fcf_${on ? 'video_' : ''}${name}`;
+    mats = (on) => ({ borderPct: String(store.get(own('borderPct', on)) ?? (on || legacy === '0' ? 0 : 1)), frame: String(Math.max(0, FRAME_STYLES.indexOf(store.get(own('frame', on))))), matRatio: store.get(own('matRatio', on)) ?? '0' });
+    bp.value = mats(false).borderPct;
     bc.value = store.get('fcf_borderColor') || SWATCHES[0];
-    fr.value = Math.max(0, FRAME_STYLES.indexOf(store.get('fcf_frame')));
+    fr.value = mats(false).frame;
     // Carrier limato's Spessore: the visible black, % of the long side (filmframe.js FILED_DEFAULT), a dial as Bordo's
     // (FILED_TICK % a tick, a number every FILED_BIG %, FILED_PX px per 1 %); shown with limato. The Bordo
     // nero has its own (NERO_*), a value apart: the two blacks are not the same width.
@@ -798,7 +803,7 @@ export function initUI2(api) {
       inp.addEventListener('input', () => { store.set(`fcf_${inp.id}`, inp.value); syncF(); });
     }
     const pct = (v) => (v ? `${num(+v.toFixed(2))}%` : '0');
-    tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => `${d}`, tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
+    const dial = tiltRuler($('borderRuler'), bp, $('borderOut'), { fmt: pct, tickLabel: (d) => `${d}`, tick: BORDER_TICK, big: 1, px: BORDER_PX, snap: BORDER_TICK / 2 });
     // a row of swatches and a free picker for the colour input `inp`; returns its sync (the chosen one marked)
     const swatchRow = (sw, inp, list, hex = null) => {
       sw.className = 'u2sws';
@@ -814,12 +819,12 @@ export function initUI2(api) {
     };
     const sw = $('borderSwatches'), syncBorderSw = swatchRow(sw, bc, SWATCHES, $('borderHex')), ra = $('matRatio');
     ra.innerHTML = MAT_RATIOS.map(([v, name]) => `<option value="${v}">${name}</option>`).join('');
-    ra.value = store.get('fcf_matRatio') ?? '0'; if (!ra.value) ra.value = '0';
+    ra.value = mats(false).matRatio; if (!ra.value) ra.value = '0';
     const syncB = () => { sw.classList.toggle('off', !+bp.value && ra.value === '0'); ra.classList.toggle('on', ra.value !== '0'); syncBorderSw(); syncDock(); };
     // any change of these (a tap here, a preset or an undo, app.js ui2Restore) is remembered for the next photo and shown
     bc.addEventListener('input', () => { store.set('fcf_borderColor', bc.value); syncB(); });
-    bp.addEventListener('input', () => { store.set('fcf_borderPct', bp.value); syncB(); });
-    ra.addEventListener('input', () => { store.set('fcf_matRatio', ra.value); syncB(); });
+    bp.addEventListener('input', () => { store.set(own('borderPct'), bp.value); syncB(); });
+    ra.addEventListener('input', () => { store.set(own('matRatio'), ra.value); syncB(); });
     const fc = $('frameChips');
     fc.className = 'u2seg';
     fc.innerHTML = Object.keys(FRAME_SHORT).map((st) => `<button role="radio" data-f="${FRAME_STYLES.indexOf(st)}" aria-label="${FRAME_NAMES[st]}">${FRAME_SHORT[st]}</button>`).join('');
@@ -846,7 +851,15 @@ export function initUI2(api) {
       fr.value = x.dataset.f; haptic();
       fr.dispatchEvent(new Event('input')); syncF();
     });
-    fr.addEventListener('input', () => { store.set('fcf_frame', FRAME_STYLES[+fr.value]); syncF(); });
+    fr.addEventListener('input', () => { store.set(own('frame'), FRAME_STYLES[+fr.value]); syncF(); });
+    matKind = (on) => {
+      if (on === movie) return;
+      movie = on;
+      const m = mats(on); bp.defaultValue = on ? '0' : '1';   // what Azzera gives it back
+      bp.value = m.borderPct; dial.sync(); fr.value = m.frame; ra.value = m.matRatio; if (!ra.value) ra.value = '0';
+      fc.querySelectorAll('[data-f]').forEach((x) => { x.hidden = on && !FRAME_MOVIE.includes(FRAME_STYLES[+x.dataset.f]); });
+      syncB(); syncF();
+    };
     syncB(); syncF();
   }
 
@@ -1218,7 +1231,7 @@ export function initUI2(api) {
       el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
       haptic(); settled(id, commitSoon); draw(false);
     },
-    note: pill.note, flush, picking, choosing: () => !!forSheet?.sheet, copy, paste, clip: () => clip, keepStage, openPicker, openTool, pickMany,
+    note: pill.note, flush, picking, choosing: () => !!forSheet?.sheet, mats, matKind, copy, paste, clip: () => clip, keepStage, openPicker, openTool, pickMany,
     // Libreria (lib/library.js): each photo keeps its own undo history
     history: () => { flush(); return { hist, at }; },
     setHistory: begin,

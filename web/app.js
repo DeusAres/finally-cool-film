@@ -24,7 +24,7 @@ import { LUMA, lightGains, sceneLight } from './lib/color.js';
 import { igCanvas, fitInside } from './lib/igout.js';
 import { dustField, borderFields, drawDustFramed, dustIntoStrip, releaseDustStrip } from './lib/dust.js';
 import { AUTO_KEYS, AUTO_PX, scanAuto, tones } from './lib/scanauto.js';
-import { FRAME_STYLES, FRAME_OPTS, frameMargins, frameOptsKey, drawFrame, frameIntoStrip } from './lib/filmframe.js';
+import { FRAME_MOVIE, FRAME_STYLES, FRAME_OPTS, frameMargins, frameOptsKey, drawFrame, frameIntoStrip } from './lib/filmframe.js';
 import { OUTPUT_WGSL, packParams, toSrgbCPU } from './lib/output.js';
 import { frameMap, frameImage, cropPx, turnCrop, isFull, FULL } from './lib/tilt.js';
 import { matMargins } from './lib/mat.js';
@@ -422,7 +422,7 @@ function hyperSharp(s, region) {
   return { unsharp_mask: [HS_UM * kpx, u.hypersharp * HS_MAX], unsharp_threshold: [HS_T0 * gate, HS_T1 * gate] };
 }
 
-const htOn = ({ u, scanner, photo }) => scanner === 'frontier' && !onMovie(photo) && (u.htHi > 0 || u.htLo > 0);
+const htOn = ({ u, scanner }) => scanner === 'frontier' && (u.htHi > 0 || u.htLo > 0);
 /** photo.hyper: the Hyper Tone map of the output frame (lib/hypertone.js): built from the thumb at HYPER_THUMB_PX once per photo
  * and scanner density (photo.hyperBase, whose `areas` are the costly part), then turned and cropped like the render, a cheap
  * resample of the smooth map, so a Raddrizza drag or a crop does not rebuild it. */
@@ -788,9 +788,9 @@ function histoSoon() {
 
 const dustLayer = $('dustLayer'), dctx = dustLayer.getContext('2d');
 const frameLayer = $('frameLayer'), fctx = frameLayer.getContext('2d'), matLayer = $('matLayer');
-// a video has no still dust, frame nor mat (its film's wear is lib/cine.js's)
+// a video has no still dust (its film's wear is lib/cine.js's)
 const dustAmount = () => (onMovie() ? 0 : +$('dust').value);
-const frameStyle = () => (!onMovie() && FRAME_STYLES[+$('frame').value]) || 'none';
+const frameStyle = () => { const st = FRAME_STYLES[+$('frame').value] ?? 'none'; return onMovie() && !FRAME_MOVIE.includes(st) ? 'none' : st; };
 /** Spessore (Cornice, ui2.js), nero's or limato's, fraction of the long side; undefined for the others. */
 const frameWidth = () => ({ nero: +$('neroPct').value / 100, limato: +$('filedWidth').value / 100 })[frameStyle()];
 /** The frame's options (filmframe.js FRAME_OPTS) from the Cornice's controls (ui2.js): Spessore, the holes' colour, the number; the stock's kind and the light leak on it. */
@@ -1424,7 +1424,8 @@ $('stock').addEventListener('change', () => { const id = $('stock').value; edit(
 // A video is a photo that runs (user, 2026-12-28: "uguale a quello che abbiamo sulla nostra app per le foto"): one of its frames is opened, framed and edited as
 // any photo; its film is a movie camera's (lib/cine.js, in photo.phone: the kind of thing the photo is). A few of its frames run in place of the still
 // one while nothing is touched (reel); the export develops them all with the same shot. What the scanner measured on the open frame holds for the clip:
-// measured on each, the picture would breathe. Not there: Hyper Tone (a map of one picture), dust, frames and mat.
+// measured on each, the picture would breathe. Hyper Tone alone is mapped on each frame (8.17): it follows what moves, and with
+// the gain and the scanner's keys held it moves with nothing else. Around it the frames a movie can have (FRAME_MOVIE) and the mat; no still dust.
 let movieLib = null;
 /** lib/movie.js, with the first video. */
 const movies = () => (movieLib ??= import(`./lib/movie.js${new URL(import.meta.url).search}`).catch((e) => { movieLib = null; log(`movie.js: ${e?.message || e}`); throw new Error('Per il primo video serve la rete: ora non è raggiungibile'); }));
@@ -1436,7 +1437,8 @@ function movieRows() {
   const on = onMovie(), row = (id) => $(id).closest('.row');
   document.body.classList.toggle('movie', on);
   for (const id of Object.keys(CINE_BASE)) row(id).hidden = !on;
-  for (const id of ['htHi', 'htLo', 'dust']) row(id).hidden = on;
+  row('dust').hidden = on;
+  ui2?.matKind(on);
   if (on) $('moment').dataset.step = momentStep(photo.seconds);
 }
 /** Another Formato: its lens and its frame in place of the last one's, where they had not been moved. */
@@ -1486,15 +1488,15 @@ function runOf(s, W, H, n) {
 async function developFrame(s, pv, run, n, px, leak) {
   const f = run.frames[n], { w, h } = run, u = { ...s.u, ev: s.u.ev + f.ev, leak: s.u.leak * leak.amount, leakDraw: s.u.leakDraw + leak.n };
   pv.grit = frameGrit(pv, s.photo.preview);
-  const one = { ...s, u, crop: f.crop, photo: { ...s.photo, preview: pv, grainSeed: seeds(s.photo, n), leakSeed: s.photo.grainSeed } };
+  const one = { ...s, u, crop: f.crop, photo: { ...s.photo, preview: pv, hyperBase: null, hyper: null, hyperArr: null, grainSeed: seeds(s.photo, n), leakSeed: s.photo.grainSeed } };
   syncEngine(one, { region: { x0: 0, y0: 0, fw: w, fh: h, W: w, H: h }, filmCache: false });
   await renderRegion(pv, 0, 0, w, h, new Uint8Array(px.buffer), one);
   drawMarks(px, w, h, f.marks, s.scanner);
 }
 
 // The preview runs (user, 2026-12-28: "invece di una foto statica in anteprima, è quella piccola anteprima"): REEL_N frames from the open one on, as large as it is (at
-// 640 px, a phone's screen drew them 2.4 times larger: "così tanta sfocatura", user, 2026-12-28), round and round. Any render stops it (the still frame answers a finger at once) and it starts again REEL_REST_MS after the last; one frame alone while the crop is edited.
-const REEL_N = 12, REEL_REST_MS = 450;   // choices: half a second of film (the developed ones held: ~75 MB at 1440 x 1080; the clip's own are read again each time, not kept), between two steps of a slider
+// 640 px, a phone's screen drew them 2.4 times larger: "così tanta sfocatura", user, 2026-12-28), round and round. Any render stops it (the still frame answers a finger at once) and it starts again REEL_REST_MS after the last, each frame on screen as soon as it is developed, at speed once they are all there (8.18: waiting for the twelve it stood still for a second and more); one frame alone while the crop is edited.
+const REEL_N = 12, REEL_REST_MS = 250;   // choices: half a second of film (the developed ones held: ~75 MB at 1440 x 1080; the clip's own are read again each time, not kept), between two steps of a slider
 const reel = (() => {
   let timer = 0, turn = 0, shots = [], my = 0, reading = null, up = false;   // up: on screen, or coming
   const c = reelLayer.getContext('2d', { colorSpace: OUT_SPACE });
@@ -1523,9 +1525,10 @@ const reel = (() => {
         rendering = true;   // held as by a render, as developThumb
         try { await developFrame(s, pv, film, n, img.data, { amount: 1, n: 0 }); } finally { rendering = false; if (dirty) render(); }
         next.push(img);
+        if (live() && seen()) put(img);
       });
       if (!live() || !next.length) return;
-      hide(); shots = next;
+      shots = next;
       let i = 0;
       const step = () => { if (seen()) put(shots[i++ % shots.length]); };
       step(); turn = setInterval(step, 1000 / fps);
@@ -1543,6 +1546,32 @@ $('gauge').addEventListener('input', gaugeMoved, true);
 $('wear').addEventListener('input', () => { reel.stop(); reel.soon(); });
 $('moment').addEventListener('change', () => edit(() => withScanAuto(() => seekMovie())).catch((e) => { log('seek error: ' + (e?.stack || e)); status('Errore: ' + (e?.message || e), '', 'Quel punto del video non si apre'); }));
 
+/** What is around the finished video, as around a photo (exportFull): its film's frame and its mat, the same on every frame. `e`: { style, fo, bFrac, ratio, mat, seed }. */
+function marginsOf(e, w, h) {
+  const f = frameMargins(e.style, w, h, e.fo.width), W = w + 2 * f.mx, H = h + 2 * f.my, m = matMargins(W, H, e.bFrac, e.ratio);
+  return { ...f, W, H, x: m.x, y: m.y, w: W + 2 * m.x, h: H + 2 * m.y };
+}
+/** The whole for pictures of w x h: { w, h (an encoder's: even, w a multiple of STRIDE; what is over goes from the edges), put(px): the picture laid in, the RGBA of the whole }. */
+function surround(e, w, h) {
+  const m = marginsOf(e, w, h);
+  if (m.w === w && m.h === h) return { w, h, put: (px) => px };
+  const W = STRIDE * Math.floor(m.w / STRIDE), H = 2 * Math.floor(m.h / 2), ox = m.x - ((m.w - W) >> 1), oy = m.y - ((m.h - H) >> 1), px0 = ox + m.mx, py0 = oy + m.my;   // where the frame's canvas starts, and the picture
+  const out = new Uint8ClampedArray(W * H * 4), film = new Uint8ClampedArray(m.W * m.H * 4), at = [], lay = (i, j) => { const t = film[j + 3] / 255; for (let c = 0; c < 3; c++) out[i + c] += (film[j + c] - out[i + c]) * t; };
+  for (let i = 0; i < out.length; i += 4) { out.set(e.mat, i); out[i + 3] = 255; }
+  drawFrame(film, e.style, e.seed, w, h, 0, 0, m.W, m.H, e.fo);
+  for (let y = 0, j = 0; y < m.H; y++) for (let x = 0; x < m.W; x++, j += 4) {
+    const X = ox + x, Y = oy + y;
+    if (!film[j + 3] || X < 0 || Y < 0 || X >= W || Y >= H) continue;
+    const i = 4 * (Y * W + X);
+    if (x >= m.mx && x < m.mx + w && y >= m.my && y < m.my + h) at.push(i, j); else lay(i, j);   // over the picture (the gate's edge): on every frame
+  }
+  const x0 = Math.max(0, -px0), x1 = Math.min(w, W - px0);
+  return { w: W, h: H, put(px) {
+    for (let y = Math.max(0, -py0), n = Math.min(h, H - py0); y < n; y++) out.set(px.subarray(4 * (y * w + x0), 4 * (y * w + x1)), 4 * ((py0 + y) * W + px0 + x0));
+    for (let k = 0; k < at.length; k += 2) lay(at[k], at[k + 1]);
+    return out;
+  } };
+}
 /** Every frame of the video with the shot on screen, its sound beside it. `deliver`: exportFull's. */
 let movieStop = null;
 const SHOW_EVERY = 8;   // one developed frame in eight is shown as it goes (a choice)
@@ -1557,33 +1586,33 @@ async function exportMovie(deliver) {
   const leaves = () => { left ||= document.visibilityState === 'hidden'; };
   document.addEventListener('visibilitychange', leaves);
   try {
-    const key = exportKey(), u = ui(), crop = cropUI.crop();
+    const key = exportKey(), u = ui(), crop = cropUI.crop(), e = { style: frameStyle(), fo: frameOpts(), bFrac: borderFrac(), ratio: matRatio(), mat: matColour(), seed: photo.grainSeed };
     while (rendering) await sleep(20);
     prepareScanner(u.ev, u);
     const s = movieShot(u, crop), { file, rot, phone: { fps } } = s.photo, name = `${photoName()}_${filmOf(s.film).tag}.mp4`, t0 = performance.now();
     status('Esporto: leggo il video…');
-    const { SHORT_SIDE, openClip, openWriter, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(file, log);
+    const { LONG_SIDE, SHORT_SIDE, openClip, openWriter, pickFrames, pixelsOf, readFrames } = await movies(), clip = await openClip(file, log);
     signal.throwIfAborted();
     if (gpu) sf.drop_films();
     const list = pickFrames(clip, fps), turned = rot & 1, cw = (turned ? clip.h : clip.w) * crop.w, ch = (turned ? clip.w : clip.h) * crop.h;
-    const scale = Math.min(1, SHORT_SIDE / Math.min(cw, ch));
-    let run = null, px = null, from = 0;
+    const all = marginsOf(e, cw, ch), scale = Math.min(1, SHORT_SIDE / Math.min(all.w, all.h), all.w > cw || all.h > ch ? LONG_SIDE / Math.max(all.w, all.h) : 1);   // the whole of a video's size, the picture smaller in it
+    let run = null, whole = null, px = null, from = 0;
     await awake(() => readFrames(clip, list, scale, rot, signal, async (c, n) => {
       const pv = pixelsOf(c);
       if (!run) {
         run = runOf(s, pv.w, pv.h, list.length); px = new ImageData(run.w, run.h, { colorSpace: OUT_SPACE });
-        out = await openWriter(clip, run.w, run.h, fps, name, log);
+        whole = surround(e, run.w, run.h); out = await openWriter(clip, whole.w, whole.h, fps, name, log);
       }
       await developFrame(s, pv, run, n, px.data, leakAt(list[n].at / 1e6, clip.seconds, s.photo.grainSeed));
-      await out.add(px.data, list[n].at);
+      await out.add(whole.put(px.data), list[n].at);
       if (n % SHOW_EVERY === 0) reel.show(px);
       if (!n) from = performance.now();   // the first one also compiles the shaders
-      else status(`Esporto video ${run.w}×${run.h}: fotogramma ${n + 1}/${list.length}, mancano ${Math.ceil((performance.now() - from) / n * (list.length - n - 1) / 1000)} s`);
+      else status(`Esporto video ${whole.w}×${whole.h}: fotogramma ${n + 1}/${list.length}, mancano ${Math.ceil((performance.now() - from) / n * (list.length - n - 1) / 1000)} s`);
     }));
     const made = await out.close(); out = null;
     const secs = (performance.now() - t0) / 1000;
-    log(`export video ${run.w}x${run.h} ${list.length} frames at ${fps} fps, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s (${Math.round(1000 * secs / list.length)} ms a frame)`);
-    status(`Esportato: ${run.w}×${run.h}, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
+    log(`export video ${whole.w}x${whole.h} ${list.length} frames at ${fps} fps, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s (${Math.round(1000 * secs / list.length)} ms a frame)`);
+    status(`Esportato: ${whole.w}×${whole.h}, ${(made.size / 1e6).toFixed(1)} MB in ${secs.toFixed(1)} s`);
     deliver(new Blob([made], { type: 'video/mp4' }), name, key);
   } catch (e) {
     await out?.cancel();
@@ -1620,9 +1649,9 @@ startEncoder();
 const MAT_WHITE = [255, 255, 255];
 /** The export's mat: its width as a fraction of the long side and its colour. UI 2: its border slider (0 = none, % of the long
  * side) and colour (#borderPct / #borderColor, lib/ui2.js); classic: the switch, BORDER_FRACTION, white. */
-const borderFrac = () => (onMovie() ? 0 : UI2 && $('borderPct') ? +$('borderPct').value / 100 : $('border').checked ? BORDER_FRACTION : 0);
+const borderFrac = () => (UI2 && $('borderPct') ? +$('borderPct').value / 100 : $('border').checked ? BORDER_FRACTION : 0);
 /** The format the mat brings the file to (width / height), 0 the photo's own. */
-const matRatio = () => (UI2 && !onMovie() ? +$('matRatio').value : 0);
+const matRatio = () => (UI2 ? +$('matRatio').value : 0);
 /** '#rrggbb' as [r, g, b] (0-255), or `fallback`. */
 const hexRgb = (h, fallback) => (h && /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : fallback);
 const matColour = () => (UI2 ? hexRgb($('borderColor')?.value, MAT_WHITE) : MAT_WHITE);
@@ -2171,8 +2200,7 @@ if (UI2) {
   resume = initResume($('helloResume'), {
     photo: () => photo, steady: () => !(rolling || loadingPhoto || renderHold || landing || restoring || exporting),
     open: (r) => roll.reopen(r), log,
-    // not the videos: a copy of each is hundreds of MB
-    roll: () => { const { cur, items } = roll.kept(), kept = items.filter((it) => !isMovie(it.file)); return { cur: Math.max(0, kept.indexOf(items[cur])), items: kept, movies: items.length - kept.length }; },
+    roll: () => roll.kept(),
   });
   roll.onChange(() => resume.changed());
 }

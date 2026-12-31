@@ -47,15 +47,16 @@ export const putRoll = (roll) => last('last', 'readwrite', (s) => {
   return s.put(roll, 'roll');
 });
 export const dropRoll = () => last('last', 'readwrite', (s) => s.clear()).catch(() => {});
-/** { cur, of, items: [{ file, … }] }, or null. */
+/** { cur, of, items: [{ file, … }], lost: [{ name, … }] }, or null. */
 export async function lastRoll() {
   const get = (k) => last('last', 'readonly', (s) => s.get(k));
   try {
     const roll = await get('roll');
     if (!roll) { const file = await get('file'), edit = await get('edit'); return file && edit ? { cur: 0, of: 1, items: [{ file, ...edit }] } : null; }
     const items = [];
-    for (const it of roll.items) { const file = await get(`file:${it.id}`); if (file) items.push({ file, ...it }); }
-    return items.length ? { ...roll, items, cur: Math.max(0, items.findIndex((it) => it.id === roll.items[roll.cur]?.id)) } : null;
+    const lost = [];   // a video too big to keep: its settings, found again when it is opened again (rollview.js)
+    for (const it of roll.items) { const file = await get(`file:${it.id}`); if (file) items.push({ file, ...it }); else if (it.gone) lost.push(it); }
+    return items.length || lost.length ? { ...roll, items, lost, cur: Math.max(0, items.findIndex((it) => it.id === roll.items[roll.cur]?.id)) } : null;
   } catch { return null; }
 }
 

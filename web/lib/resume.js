@@ -4,12 +4,18 @@
 // every start. The files are kept whole, they may not be reachable again (the browser gets a copy from Photos, not its place), one written at a
 // time, the photo in hand first; the next roll replaces them. They stay on the device.
 import { lastRoll, putFile, putRoll, dropRoll } from './catalog.js';
+import { howMany, isMovie } from './cine.js';
 import { DESK } from './util.js';
 import { ACTION_MS } from './pill.js';
 
+// A video is kept whole up to this (8.18), bytes, and only with as much again left free: ~2 minutes of an iPhone's 1080p. A choice, not tried on the phone; a bigger one
+// keeps its settings alone, for when it is opened again.
+const MOVIE_MAX = 300e6;
+const fits = async ({ size }) => { const d = await navigator.storage?.estimate?.().catch(() => null); return size <= MOVIE_MAX && !!d?.quota && d.quota - d.usage > 2 * size; };
+
 const KEEP_MS = 1000;   // after the last render: past a run of − / + steps (ui2.js STEP_MS 600), so that it stays one undo step (a choice)
 
-/** `api`: { photo(); steady(): nothing is opening, landing or being put back; roll(): { cur, items } (rollview.js kept), movies: how many videos are not among them; open(roll); log }.
+/** `api`: { photo(); steady(): nothing is opening, landing or being put back; roll(): { cur, items, lost } (rollview.js kept); open(roll); log }.
  * Returns { changed(): call it after each full render, each redraw of the frame and the dust, each change of the roll;
  * forget(): the roll is gone; waiting(): null, or what opens the roll still offered on the welcome: another begun in its place gives it back for a while, and is not written over it before }. */
 export function initResume(box, api) {
@@ -27,20 +33,21 @@ export function initResume(box, api) {
     busy = true;
     const my = era;
     try {
-      const { cur, items, movies } = api.roll();
+      const { cur, items, lost } = api.roll();
       // what is kept already, at once: the edits first, then the files still missing, from the photo in hand on
-      await write(cur, items, movies);
+      await write(cur, items, lost);
       for (const it of [...items.slice(cur), ...items.slice(0, cur)]) {
         if (stored.has(it.id) || refused.has(it.id)) continue;
+        if (isMovie(it.file) && !await fits(it.file)) { refused.add(it.id); await write(cur, items, lost); continue; }
         try { await putFile(it.id, it.file); if (my !== era) return; stored.add(it.id); } catch (e) { refused.add(it.id); api.log(`riprendi: ${it.file.name} not kept (${e?.message || e})`); continue; }
-        await write(cur, items, movies);
+        await write(cur, items, lost);
       }
     } catch (e) { api.log(`riprendi: not kept (${e?.message || e})`); } finally { busy = false; }
   }
-  async function write(cur, items, movies) {
-    const here = items.filter((it) => stored.has(it.id));
+  async function write(cur, items, lost) {
+    const here = items.filter((it) => stored.has(it.id) || refused.has(it.id) && isMovie(it.file));
     if (!here.length) return;
-    await putRoll({ cur: Math.max(0, here.indexOf(items[cur])), of: items.length, movies, items: here.map(({ file, ...it }) => ({ ...it, name: file.name })) });
+    await putRoll({ cur: Math.max(0, here.indexOf(items[cur])), of: items.length, items: [...here.map(({ file, ...it }) => ({ ...it, name: file.name, gone: !stored.has(it.id) })), ...lost] });
     const ids = new Set(here.map((it) => it.id));
     for (const id of stored) if (!ids.has(id)) stored.delete(id);   // putRoll dropped their files
   }
@@ -50,12 +57,12 @@ export function initResume(box, api) {
   (async () => {
     const r = DESK.matches ? null : await lastRoll();
     if (!r || api.photo()) return;
-    const n = r.items.length, it = r.items[r.cur], src = it.look ? URL.createObjectURL(it.look) : '', done = () => { box.hidden = true; box.replaceChildren(); URL.revokeObjectURL(src); };
+    const n = r.items.length, back = r.lost ?? [], it = r.items[r.cur] ?? back[0], src = it.look ? URL.createObjectURL(it.look) : '', done = () => { box.hidden = true; box.replaceChildren(); URL.revokeObjectURL(src); };
     box.innerHTML = '<button class="u2go" id="u2resume"><img alt=""><span><b></b><i></i></span></button><button class="u2ib" id="u2forget" aria-label="Non riprendere">✕</button>';
-    box.querySelector('b').textContent = n > 1 ? 'Riprendi il rullino' : 'Riprendi';
+    box.querySelector('b').textContent = !n ? 'Riapri il video' : n > 1 ? 'Riprendi il rullino' : 'Riprendi';
     if (src) box.querySelector('img').src = src; else box.querySelector('img').hidden = true;
-    const lost = r.movies ? ` · ${r.movies > 1 ? 'i video vanno riaperti' : 'il video va riaperto'}` : '';   // a copy of each is hundreds of MB: not kept
-    box.querySelector('i').textContent = n > 1 || r.of > n ? `${n} foto${r.of > n ? ` su ${r.of}: per le altre non c’era spazio` : ''}${lost}` : it.name + lost;
+    const lost = !back.length ? '' : ` · ${back.length > 1 ? 'i video grandi vanno riaperti' : 'un video grande va riaperto'}`, less = r.of > n + back.length;
+    box.querySelector('i').textContent = !n ? `${it.name}: ritrova le sue modifiche` : n > 1 || r.of > n ? `${howMany(n, r.items.filter((x) => isMovie(x.file)).length)}${less ? ` su ${r.of}: per le altre non c’era spazio` : ''}${lost}` : it.name;
     box.hidden = false; left = r;
     box.querySelector('#u2resume').onclick = take;
     box.querySelector('#u2forget').onclick = () => { left = null; done(); dropRoll(); };

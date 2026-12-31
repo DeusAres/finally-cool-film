@@ -143,7 +143,11 @@ export function initRoll(api) {
   // ---------- the roll itself ----------
   let made = 0;
   const newId = () => `${Date.now().toString(36)}-${++made}`;   // one of its own in the store too, over reloads
-  const itemOf = (file) => ({ id: newId(), file, state: null });
+  let lost = [];   // what the last roll's big videos had (resume.js), by name: an iPhone's picker may make the file again, so not by its size
+  function itemOf(file) {
+    const i = isMovie(file) ? lost.findIndex((x) => x.name === file.name) : -1, { id: _, file: __, ...had } = i < 0 ? {} : kept1(lost.splice(i, 1)[0]);
+    return { state: null, ...had, id: newId(), file, ...(had.look ? { src: URL.createObjectURL(had.look) } : {}) };
+  }
   /** Another photo's settings before anyone touches it: the look of `st` (of the photo in hand) with its own exposure, lens (where that one's is its own) and crop, upright. */
   function plain(st) {
     const v = { ...st.v, ev: null };
@@ -153,13 +157,13 @@ export function initRoll(api) {
     const { dust: _, ...rest } = st;
     return { ...rest, v, tilt: '0', rot: 0, crop: null };
   }
-  const settle = (list, st) => { for (const it of list) if (!it.state) Object.assign(it, { state: plain(st), autoKeys: api.autoOn(), stale: true }); };
+  const settle = (list, st) => { for (const it of list) if (!it.state) Object.assign(it, { state: plain(isMovie(it.file) === isMovie(live.file) ? st : { ...st, v: { ...st.v, ...ui.mats(isMovie(it.file)) } }), autoKeys: api.autoOn(), stale: true }); };
   /** New photos in place of what is here (offered back when there is something to lose). */
   async function start(files) {
     if (held()) return;
     const before = { items, cur, was: seen() }, edited = items.some((it) => (it === live ? api.now() : it).hist?.length > 1);
     if (live) { ui.flush(); stow(); }
-    items = files.map(itemOf); cur = 0;
+    items = files.map(itemOf); cur = 0; if (items.some((it) => it.state) || !movies()) lost = [];
     hold(null); body.classList.toggle('u2roll', files.length > 1); ui.screen(); paint();
     const mine = items, back = () => { stow(); ({ items, cur } = before); body.classList.toggle('u2roll', before.was); ui.screen(); };
     for (let i = 0; i < mine.length; i++) {   // the first that opens
@@ -205,7 +209,7 @@ export function initRoll(api) {
     if (!items.length || held()) return;
     ui.flush(); await api.landed(); stow();
     const was = { items, cur, all: seen() }, n = items.length;
-    items = []; cur = 0; gone = []; runs.length = alone.length = 0; bringing++;
+    items = []; cur = 0; gone = []; lost = []; runs.length = alone.length = 0; bringing++;
     if (!await api.close()) { ({ items, cur } = was); cur = -1; bring(was.cur); return; }
     api.forget(); hold(null); clearTimeout(timer); clearTimeout(frameTimer);
     body.classList.remove('u2roll'); ui.screen(); paint();
@@ -351,9 +355,11 @@ export function initRoll(api) {
   const KEPT = ['id', 'file', 'look', 'wide', 'state', 'hist', 'at', 'past', 'meterEv', 'room', 'off', 'autoKeys', 'scanKeys', 'seconds'];
   const kept1 = (it) => Object.fromEntries(KEPT.map((k) => [k, it[k]]));
   /** The roll as resume.js stores it, a photo that does not open left out. */
-  const kept = () => { const list = items.filter((it) => !it.dead || it === live); return { cur: Math.max(0, list.indexOf(items[cur])), items: list.map((it) => kept1(it === live ? { ...it, ...api.now() } : it)) }; };
+  const kept = () => { const list = items.filter((it) => !it.dead || it === live); return { cur: Math.max(0, list.indexOf(items[cur])), lost, items: list.map((it) => kept1(it === live ? { ...it, ...api.now() } : it)) }; };
   /** What resume.js gives back. */
   async function reopen(rec) {
+    lost = rec.lost ?? [];
+    if (!rec.items.length) { document.getElementById('pick').click(); return; }   // only a video to be opened again
     items = rec.items.map((it) => ({ ...kept1(it), ...(it.room === undefined ? { meterEv: undefined } : {}), id: it.id ?? newId(), ...(it.look ? { src: URL.createObjectURL(it.look) } : {}) }));
     for (const it of items) if (it.state && it.src) it.of = keyOf(it);
     cur = rec.cur; body.classList.toggle('u2roll', items.length > 1); ui.screen(); paint();

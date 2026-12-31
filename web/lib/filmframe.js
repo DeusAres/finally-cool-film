@@ -35,6 +35,8 @@ import { FRAME_UM, rng } from './util.js';
 import { leakDose, leakUniform, leaksOf } from './leak.js';
 
 export const FRAME_STYLES = ['none', 'nero', 'limato', 'intera', 'perforata', 'grezzo'];   // saved by their place: a new one goes last
+/** Those that are not a 35 mm still's own strip (its holes, its numbers): a movie's frame has them too, in the scanner's carrier or its gate (a video's: app.js). */
+export const FRAME_MOVIE = ['none', 'nero', 'limato', 'grezzo'];
 export const FRAME_NAMES = { none: 'Nessuna', nero: 'Bordo nero', limato: 'Carrier limato', grezzo: 'Limato grezzo', intera: 'Pellicola intera', perforata: 'Perforata' };
 
 const FRAME_MM = FRAME_UM / 1000;      // the picture's long side, mm of film
