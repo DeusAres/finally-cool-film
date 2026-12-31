@@ -901,8 +901,8 @@ export function initUI2(api) {
       ${tools.hidden ? '' : `${DESK.matches ? `${go2('u2others', 'open', 'Aggiungi foto o video', 'dal computer, anche più insieme')}${go2('u2lib', 'sheet', 'Libreria', 'tutto in grande: ordina, scegli, rimuovi')}${go2('u2movie', 'movie', 'Movie', document.body.classList.contains('u2movie') ? 'acceso: tocca per tornare al foglio' : 'tutto a destra, spazio libero a sinistra')}` : go2('u2others', 'open', 'Apri altre foto o video', `al posto di ${its('queste', 'questo')}`)}
       <div class="u2ground"><span>Fondo ${its('della foto', 'del video')}</span><div class="u2seg" role="radiogroup" aria-label="Fondo della foto">${TONES.map(([id, , name]) => `<button role="radio" data-tone="${id}" aria-checked="${id === toneChosen()}" class="${id === toneChosen() ? 'on' : ''}">${name.replace(/^Fondo (.)/, (_, c) => c.toUpperCase())}</button>`).join('')}</div></div>`}
       ${tools.hidden || DESK.matches ? '' : go2('u2histmenu', 'histo', 'Istogramma', histoOn() ? 'acceso: tocca per nasconderlo' : `spento: tocca per vederlo ${its('sulla foto', 'sul video')}`)}
-      ${tools.hidden || DESK.matches ? '' : `<div class="u2ground"><span>Impostazioni${clip ? `<small>${esc(clip.from)}</small>` : ''}</span><div class="u2seg"><button id="u2copy">Copia</button>${clip ? `<button id="u2paste">Incolla</button>${roll?.count() > 1 ? '<button id="u2pasteall">Su tutte</button>' : ''}` : ''}</div></div>`}
-      ${tools.hidden ? '' : `<div class="u2duo">${go2('u2resetall', 'reset', 'Azzera', 'tutte le modifiche')}${DESK.matches ? '' : go2('u2clear', 'trash', roll?.count() > 1 ? 'Togli tutte' : 'Togli', 'non cancella i file')}</div>`}
+      ${tools.hidden || DESK.matches ? '' : `<div class="u2ground"><span>Impostazioni${clip ? `<small>${esc(clip.from)}</small>` : ''}</span><div class="u2seg"><button id="u2copy">Copia</button>${clip ? `<button id="u2paste">Incolla</button>${roll?.count() > 1 ? `<button id="u2pasteall">Su ${roll.movies() ? 'tutti' : 'tutte'}</button>` : ''}` : ''}</div></div>`}
+      ${tools.hidden ? '' : `<div class="u2duo">${go2('u2resetall', 'reset', 'Azzera', 'tutte le modifiche')}${DESK.matches ? '' : go2('u2clear', 'trash', roll?.count() > 1 ? `Togli ${roll.movies() ? 'tutti' : 'tutte'}` : 'Togli', 'non cancella i file')}</div>`}
       <div class="u2duo">${go2('u2log', 'log', 'Log tecnico', 'tempi e messaggi')}${go2('u2classic', 'base', 'App classica', 'si torna da File')}</div>
       <p class="u2credits">finally cool film ${esc($('ver').textContent.replace(/ · aggiorna.*/, ''))}<br>${document.querySelector('.credits')?.innerHTML || ''}</p>`, (s) => {
       const on = (id, fn) => { const b = s.querySelector('#' + id); if (b) b.onclick = fn; };
@@ -1216,10 +1216,10 @@ export function initUI2(api) {
     place(i, n, all, movies, movie) {
       $('u2count').textContent = all ? howMany(n, movies) : n > 1 ? `${i + 1} di ${n}` : '';
       saves.phone = all && !movie && n - movies > 1 ? `Salva ${n - movies}` : 'Salva'; saySave();
-      $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; pkGo[0].disabled = $('u2prev').disabled; pkGo[1].disabled = $('u2next').disabled; $('u2forall').hidden = n < 2;
+      $('u2prev').disabled = !i; $('u2next').disabled = i === n - 1; pkGo[0].disabled = $('u2prev').disabled; pkGo[1].disabled = $('u2next').disabled; $('u2forall').hidden = n < 2; $('u2forall').textContent = `Usa per ${movies ? 'tutti' : 'tutte'}`;
     },
     /** Desktop: `n` photos on the sheet; a video in hand (`movie`) is developed alone. */
-    counted(n, movie) { saves.desk = n > 1 && !movie ? `${EXPORT} ${n}` : EXPORT; saySave(); $('u2forlook').hidden = n < 2; },
+    counted(n, movie) { saves.desk = n > 1 && !movie ? `${EXPORT} ${n}` : EXPORT; saySave(); $('u2forlook').hidden = n < 2; $('u2forlook').textContent = `Usa queste correzioni per ${api.library().movies() ? 'tutti' : 'tutte'}`; },
     /** The sheet came or went. */
     screen() { closePicker(); syncTone(); syncCrop(); if (!onSheet()) api.fit(); syncDock(); mascot.again(); },
     lookBar: (bar, whose) => syncLookBar(bar, $('stock').value, SCANNER_NAME[scannerNow()], whose),

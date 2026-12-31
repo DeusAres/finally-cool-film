@@ -45,7 +45,7 @@ export function initRoll(api) {
   const shown = (it) => (it === live ? api.now() : it);
   /** No photo opens during an export (a video's takes minutes): the one asked for was taken for one that does not open. */
   const held = () => api.exporting() && !!ui.note('Aspetta: prima finisco l’esportazione', { action: 'Ok' });   // (with a button the export’s own lines do not take its place: pill.js)
-  const movies = (list = items) => list.filter((it) => isMovie(it.file)).length, wordOf = (it) => (isMovie(it.file) ? 'video' : 'foto');
+  const movies = (list = items) => list.filter((it) => isMovie(it.file)).length, forAllOf = () => (movies() ? 'tutti' : 'tutte'), wordOf = (it) => (isMovie(it.file) ? 'video' : 'foto');
 
   // ---------- drawing ----------
   const autoOf = ({ state, meterEv, room }) => (state ? api.autoEvOn(state.film, { meterEv, room }) : undefined);   // Auto's Esposizione on its film
@@ -297,13 +297,13 @@ export function initRoll(api) {
       }
       return { ...st, v };
     });
-    ui.note(ids[0] === 'ev' ? `Su tutte: ${signed(by, 1)} rispetto ad Auto` : 'Usato per tutte', { action: 'Annulla', run: back });
+    ui.note(ids[0] === 'ev' ? `Su ${forAllOf()}: ${signed(by, 1)} rispetto ad Auto` : `Usato per ${forAllOf()}`, { action: 'Annulla', run: back });
     keep();
   }
   /** The film, the scanner and the look changed on the opened photo, offered to the others. */
   function offer(from, to) {
     if (items.length < 2 || json(lookOf(from)) === json(lookOf(to))) return;
-    offered = ui.note(`Cambiato solo su ${isMovie(items[cur].file) ? 'questo video' : 'questa foto'}`, { action: 'Usa per tutte', run: () => { const back = spread(from, to, true); ui.note('Usato per tutte', { action: 'Annulla', run: back }); keep(); } });
+    offered = ui.note(`Cambiato solo su ${isMovie(items[cur].file) ? 'questo video' : 'questa foto'}`, { action: `Usa per ${forAllOf()}`, run: () => { const back = spread(from, to, true); ui.note(`Usato per ${forAllOf()}`, { action: 'Annulla', run: back }); keep(); } });
   }
 
   // ---------- the thumbnails ----------
@@ -373,7 +373,7 @@ export function initRoll(api) {
   q('#u2openit').onclick = open; q('#u2dropit').onclick = drop; q('#u2copyit').onclick = () => { ui.copy(); paint(); }; q('#u2pasteit').onclick = ui.paste;
   q('.u2msc').onclick = () => { const t = q('.u2msc').dataset.tool; open(); if (t) ui.openTool(t); };
   [...q('.u2rec').children].forEach((b, i) => { b.onclick = () => ui.openPicker(i ? 'scan' : 'films'); });
-  ui.roll({ sheet, go, step, forAll, clear, redraw: paint, wearAll, count: () => items.length, name: () => (items.length > 1 ? `${isMovie(items[cur].file) ? 'Video' : 'Foto'} ${cur + 1}` : ''), offer, append, seen, photos: () => items.length - movies(), dead: () => !!items[cur]?.dead, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
+  ui.roll({ sheet, go, step, forAll, movies, clear, redraw: paint, wearAll, count: () => items.length, name: () => (items.length > 1 ? `${isMovie(items[cur].file) ? 'Video' : 'Foto'} ${cur + 1}` : ''), offer, append, seen, photos: () => items.length - movies(), dead: () => !!items[cur]?.dead, wake: soon, thumb: () => items[cur]?.src ?? '', advice: q('.u2msc') });
   return {
     start, rendered, kept, reopen, cur: () => cur,
     onChange: (fn) => { changed = fn; },

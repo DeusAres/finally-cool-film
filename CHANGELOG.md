@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.19**: **Rifiniture e pulizia.**
+  - Con i caratteri grandi i nomi dei comandi non si spezzano più a metà parola: se manca posto, Azzera resta solo freccia.
+  - Se nel rullino ci sono video, i comandi dicono "per tutti" e non più "per tutte".
+  - Tolto codice mai usato: 17 funzioni del motore e la vecchia pagina `debugv3.html`. L'aspetto delle foto non cambia.
 - **v8.18**: **Video: si ritrovano dopo una chiusura, e l'anteprima riparte subito.**
   - Se il telefono chiude la pagina, Riprendi ridà anche i video con le loro modifiche (fino a 300 MB, se c'è spazio libero). Di quelli più grandi tiene le modifiche: riapri lo stesso video e le ritrova.
   - L'anteprima mostra ogni fotogramma appena è pronto e aspetta meno dopo un tocco. Prima restava ferma finché non li aveva tutti e dodici.

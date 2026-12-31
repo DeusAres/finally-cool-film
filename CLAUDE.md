@@ -40,7 +40,7 @@ X-Tra), the Frontier's vivid reds moving with exposure (no fixed setting follows
 4. Fix while rewriting: no copy-paste of a broken pattern next to the fixed one.
 
 ## Code principles
-- One source of truth: a parameter or formula lives in one place (e.g. `web/lib/interno.js` shared by app and eval);
+- One source of truth: a parameter or formula lives in one place (e.g. `web/lib/look.js`, read by the app and by eval/appconst.py);
   callers import it. No re-stated constants in two files.
 - No magic numbers: every tuned constant gets a comment with what it does and where the value came from (measurement,
   datasheet, user choice). Unverified values are marked as such.

@@ -97,15 +97,17 @@ body.u2fine:not(.u2desk) :is(.u2lb, .u2dock) { display: none; } body.u2fine:not(
 /* a tool (E3): its name and what it does, its own button, the value (a tap: fine adjustment), Azzera; under them its scale between one step back and
    one on */
 .u2name { font-size: 16px; font-weight: 650; } .u2val { font: 600 17px ${MONO}; }
-body.ui2:not(.u2desk) .u2row { padding: 0 14px; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "name auto val rst" "track track track track"; grid-template-rows: 44px 48px; column-gap: 8px; }
+body.ui2:not(.u2desk) .u2row { padding: 0 14px; grid-template-columns: minmax(min-content, 1fr) auto auto minmax(17px, auto); grid-template-areas: "name auto val rst" "track track track track"; grid-template-rows: 44px 48px; column-gap: 8px; }
 body.ui2:not(.u2desk) .u2row::before { inset: 44px 12px 0; border-radius: var(--r); background: var(--key); }
-body.ui2:not(.u2desk) .u2row .u2name { font-size: 16px; line-height: 1.12; -webkit-line-clamp: 2; justify-self: start; max-width: calc(100% - 23px); overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
+body.ui2:not(.u2desk) .u2row .u2name { font-size: 16px; line-height: 1.12; -webkit-line-clamp: 2; justify-self: start; margin-right: 23px; }
 body.ui2:not(.u2desk) .u2ask { grid-area: name; justify-self: start; display: grid; grid-template-columns: minmax(0, auto) 17px; gap: 6px; max-width: 100%; height: 44px; color: var(--muted); } .u2ask svg { width: 17px; height: 17px; } body.ui2:not(.u2desk) .u2ask span { display: block; visibility: hidden; overflow: hidden; font: 650 16px/1.12 ${FONT}; text-align: left; } body.ui2:not(.u2desk) .u2ask svg { order: 2; }
 body.ui2:not(.u2desk) .u2row .u2val { width: auto; min-width: 58px; font-size: 17px; min-height: 44px; display: flex; align-items: center; justify-content: center; white-space: nowrap; cursor: pointer; color: var(--accent); }
 .u2auto, .u2sauto { background: none; box-shadow: inset 0 0 0 1.5px var(--fg); color: var(--fg); border-radius: var(--r); font: 600 14.5px ${FONT}; }
 body.ui2:not(.u2desk) .u2auto { width: auto; max-width: none; height: 44px; padding: 0 13px; box-shadow: none; position: relative; } body.ui2:not(.u2desk) .u2auto::before { content: ""; position: absolute; inset: 0; border: 1.5px solid currentColor; border-radius: var(--r); } .u2auto:disabled, .u2sauto:disabled { color: var(--off); box-shadow: inset 0 0 0 1.5px var(--line); }
 .u2pkscan .u2sauto { font-size: 15px; } .u2sauto[aria-pressed="true"]:not(:disabled) { background: var(--pri) padding-box; color: var(--onpri); }
-body.ui2:not(.u2desk) .u2row .u2reset { font-size: 14px; gap: 4px; color: var(--muted); } .u2reset svg { width: 17px; height: 17px; }
+body.ui2:not(.u2desk) .u2row .u2reset { font-size: 14px; gap: 4px; color: var(--muted); }
+/* where the words are large and the row is short the tool's name stays whole: Azzera gives its word up first (it wraps out of sight) and keeps its arrow */
+body.ui2:not(.u2desk, .u2fine) .u2row .u2reset { flex-wrap: wrap; justify-content: flex-end; height: 44px; min-width: 17px; overflow: hidden; row-gap: 44px; align-content: flex-start; } body.ui2:not(.u2desk, .u2fine) .u2row .u2reset > * { min-height: 44px; display: flex; align-items: center; } .u2reset svg { width: 17px; height: 17px; }
 body.ui2:not(.u2desk) .u2row .u2step { position: absolute; top: 44px; left: 12px; width: 48px; height: 48px; background: none; border-radius: var(--r); color: var(--fg); } body.ui2:not(.u2desk) .u2row .u2step[data-step="1"] { left: auto; right: 12px; }
 .u2step svg { width: 22px; height: 22px; } .u2step:active { background: var(--seg); } .u2step:disabled { color: var(--off); }
 body.ui2:not(.u2desk) .u2row .u2track { height: 48px; margin: 0 46px; }

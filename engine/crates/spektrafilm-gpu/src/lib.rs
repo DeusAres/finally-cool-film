@@ -422,33 +422,3 @@ pub struct Lut3D {
     pub data: Vec<f32>,
 }
 
-/// Select the best available backend at runtime.
-///
-/// Honors `SPEKTRAFILM_BACKEND=cpu|wgpu` when the requested backend is compiled in.
-/// Useful for benchmarking and for f64 mode where the GPU shaders truncate to f32.
-pub fn select_backend() -> Box<dyn ComputeBackend> {
-    let requested = std::env::var("SPEKTRAFILM_BACKEND")
-        .ok()
-        .map(|v| v.to_ascii_lowercase());
-
-    if requested.as_deref() == Some("cpu") {
-        tracing::info!("using CPU backend");
-        return Box::new(cpu_backend::CpuBackend);
-    }
-
-    // wasm: the wgpu backend needs async init (`WgpuBackend::new_async`).
-    #[cfg(all(feature = "wgpu-backend", not(target_arch = "wasm32")))]
-    {
-        if requested.as_deref().is_none() || requested.as_deref() == Some("wgpu") {
-            if let Some(gpu) = wgpu_backend::WgpuBackend::new() {
-                tracing::info!("using wgpu GPU backend");
-                return Box::new(gpu);
-            }
-            if requested.as_deref() == Some("wgpu") {
-                tracing::warn!("wgpu backend requested but unavailable; falling back");
-            }
-        }
-    }
-    tracing::info!("using CPU backend");
-    Box::new(cpu_backend::CpuBackend)
-}

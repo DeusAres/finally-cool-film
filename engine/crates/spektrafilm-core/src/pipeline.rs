@@ -212,11 +212,6 @@ impl Pipeline {
         self
     }
 
-    /// True when the scan returns the Frontier positive.
-    pub fn frontier_active(&self) -> bool {
-        Self::frontier_wanted(&self.film, &self.params)
-    }
-
     fn frontier_wanted(film: &Profile, params: &RuntimeParams) -> bool {
         params.io.scan_film
             && film.is_negative()

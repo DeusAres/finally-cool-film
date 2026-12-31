@@ -118,69 +118,6 @@ pub fn bicubic_2d_f64(
     result
 }
 
-/// Mitchell-Netravali bicubic 2D interpolation on a regular grid.
-///
-/// Uses B=1/3, C=1/3 kernel matching Python's `fast_interp_lut._cubic_interp_lut_at_2d`.
-/// Reflected boundary handling. f64 accumulation for precision.
-pub fn bicubic_2d(
-    data: &[f32],
-    width: usize,
-    height: usize,
-    channels: usize,
-    x: f32,
-    y: f32,
-) -> Vec<f32> {
-    let max_x = (width - 1) as f64;
-    let max_y = (height - 1) as f64;
-
-    let xf = (x as f64).clamp(0.0, max_x);
-    let yf = (y as f64).clamp(0.0, max_y);
-
-    // Base cell (clamped to allow cubic stencil)
-    let xi = if xf >= max_x { width - 2 } else { xf as usize };
-    let yi = if yf >= max_y { height - 2 } else { yf as usize };
-
-    let fx = xf - xi as f64;
-    let fy = yf - yi as f64;
-
-    // Mitchell-Netravali weights
-    let wx = [
-        mitchell_weight(fx + 1.0),
-        mitchell_weight(fx),
-        mitchell_weight(fx - 1.0),
-        mitchell_weight(fx - 2.0),
-    ];
-    let wy = [
-        mitchell_weight(fy + 1.0),
-        mitchell_weight(fy),
-        mitchell_weight(fy - 1.0),
-        mitchell_weight(fy - 2.0),
-    ];
-
-    let mut result = vec![0.0f32; channels];
-
-    for c in 0..channels {
-        let mut sum = 0.0f64;
-        let mut weight_sum = 0.0f64;
-        for dy in 0..4usize {
-            let sy = reflect_index(yi as isize + dy as isize - 1, height);
-            for dx in 0..4usize {
-                let sx = reflect_index(xi as isize + dx as isize - 1, width);
-                let w = wx[dx] * wy[dy];
-                weight_sum += w;
-                sum += w * data[(sy * width + sx) * channels + c] as f64;
-            }
-        }
-        result[c] = if weight_sum != 0.0 {
-            (sum / weight_sum) as f32
-        } else {
-            0.0
-        };
-    }
-
-    result
-}
-
 /// Mitchell-Netravali kernel weight (B=1/3, C=1/3).
 /// Matches Python's `mitchell_weight` in `fast_interp_lut.py`.
 #[inline]

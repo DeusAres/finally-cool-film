@@ -135,12 +135,6 @@ pub fn register_file(path: &str, bytes: Vec<u8>) {
     spektrafilm_core::vfs::register(path, bytes);
 }
 
-/// Default `RuntimeParams` as JSON, for the UI to read and patch.
-#[wasm_bindgen]
-pub fn default_params() -> String {
-    serde_json::to_string(&RuntimeParams::default()).unwrap()
-}
-
 #[wasm_bindgen]
 pub struct Engine {
     pipeline: Option<Pipeline>,

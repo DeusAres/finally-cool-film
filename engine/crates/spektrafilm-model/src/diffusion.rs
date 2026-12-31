@@ -66,21 +66,6 @@ pub fn unsharp_gate(o: [f32; 3], b: [f32; 3], threshold: [f32; 2]) -> f32 {
 /// is not read as huge relative detail. A choice (0.01 = ~L* 9).
 pub const UNSHARP_Y_FLOOR: f32 = 0.01;
 
-/// Apply Gaussian blur in physical units (micrometers).
-pub fn apply_gaussian_blur_um(
-    image: &ImageBuf,
-    sigma_um: f32,
-    pixel_size_um: f32,
-    backend: &dyn ComputeBackend,
-) -> ImageBuf {
-    let sigma_px = sigma_um / pixel_size_um;
-    if sigma_px > 0.0 {
-        backend.gaussian_blur(image, sigma_px)
-    } else {
-        image.clone()
-    }
-}
-
 /// Apply in-emulsion scatter and back-reflection halation.
 ///
 /// Port of Python `apply_halation_um`.
