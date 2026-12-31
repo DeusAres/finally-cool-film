@@ -110,7 +110,7 @@ const watch = () => {
   const during = await p.evaluate(() => window.__chosen); await p.waitForTimeout(1500); await u.quiet(); await p.waitForTimeout(400); const wf = await wheel(), fast = await p.evaluate(() => [window.__chosen, window.__most]);
   ok('turned fast: nothing developed until it stops, one picture over the photo', during === 0 && fast[0] === 1 && fast[1] <= 1 && wf.film === wf.middle, `${during}, then ${fast.join(', ')}; ${say(wf)}`);
   await p.click('.u2pkbar [data-tab=Fujifilm]'); await p.waitForTimeout(700); await u.quiet(); const w5 = await wheel(); ok('a maker: its first film', w5.film === 'fujifilm_c200' && w5.middle === w5.film && w5.tab === 'Fujifilm', say(w5));
-  await p.click('.u2pkbar [data-tab=Altre]'); await p.evaluate(() => M.$('#u2pkdone').click()); ok('Fatto while they turn: the one asked for', (await wheel()).film === 'harman_phoenix_200', (await wheel()).film); await u.quiet();
+  await p.click('.u2pkbar [data-tab=Altre]'); await p.evaluate(() => M.$('#u2pkdone').click()); ok('Fatto while they turn: the one asked for', (await wheel()).film === 'cinestill_800t', (await wheel()).film); await u.quiet();
   // the scanner beside them: by its name, or a finger sideways
   await p.evaluate(() => M.$('#u2look').click()); await u.rest(); await p.waitForTimeout(300);
   const page = () => p.evaluate(() => M.$('.u2pktabs .on').dataset.tab + Math.round(M.$('.u2pklist').scrollLeft / innerWidth)), w6 = await wheel();
