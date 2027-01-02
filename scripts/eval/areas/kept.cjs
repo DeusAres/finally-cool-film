@@ -164,7 +164,8 @@ const val = (id) => document.getElementById(id).value;
     let p = await start(); const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles(files); await still(p);
     await p.click('#u2roll .u2rec button'); await p.waitForTimeout(400); await p.click('#u2pk [data-film=kodak_ektar_100]'); await p.waitForTimeout(400); await still(p); await p.click('#u2pkdone'); await p.waitForTimeout(400); await still(p); const was = await state(p);   // from the sheet: every photo's
     await p.click('#u2export'); await p.click('#u2rollgo'); await p.waitForSelector('#u2share.u2gopri'); const said = await p.evaluate(() => document.getElementById('u2st').textContent), got = await share(p, '#u2share'), is = await state(p);
-    ok('a roll: the two good ones, the broken one named', got.length === 2 && /rotta\.jpg/.test(said), `${got.length}, ${said}`); ok('the first photo is back as it was', was === is, `${is}, not ${was}`); await p.close();
+    ok('a roll: the two good ones, the broken one named', got.length === 2 && /rotta\.jpg/.test(said), `${got.length}, ${said}`); ok('the first photo is back as it was', was === is, `${is}, not ${was}`); await still(p); await p.close();   // at rest: closed in the middle of a render, the next start says so (the log panel, app.js crashed)
+   
     p = await start(); await p.waitForSelector('#u2done'); const again = await share(p, '#u2done'); ok('a page closed before Salva still has them', again.join() === got.join(), again.join());
     await p.setInputFiles('#pick', files[2]); await still(p); await p.click('#u2export'); await p.click('#u2full'); await p.waitForSelector('#u2share.u2gopri'); const alone = await share(p, '#u2share'); ok('a photo of a roll is the one it gives alone', alone[0] === got[1], `${alone[0]}, not ${got[1]}`);
     await c.close(); fs.rmSync(dir, { recursive: true });
@@ -274,9 +275,10 @@ const val = (id) => document.getElementById(id).value;
   };
   const looked = async () => {   // what was given to the roll is taken back from a photo opened after it too; and a photo on its way says no number that is not its own
     const u = await open(PHONE), { p } = u; const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#helloMany')]); await fc.setFiles([file('a.jpg'), file('b.jpg')]); await u.quiet();
-    const cell = async (n) => { await p.click(`#u2roll .u2fr:nth-child(${n})`); await p.waitForTimeout(300); await u.quiet(); }, film = () => p.evaluate(val, 'stock'), both = async () => { const a = [await film()]; for (const n of [1, 2]) { await cell(n); a.push(await film()); } return a.join(); };
+    const cell = async (n) => { await p.click(`#u2roll .u2fr:nth-child(${n})`); await p.waitForTimeout(300); await p.waitForFunction(() => !document.body.classList.contains('u2opening')); await u.quiet(); }, film = () => p.evaluate(val, 'stock'), both = async () => { const a = [await film()]; for (const n of [1, 2]) { await cell(n); a.push(await film()); } return a.join(); };
     await p.evaluate(() => { window.EV = new Set(); const look = () => { EV.add(document.querySelector('.u2k3[data-id=ev] b, .u2k3[data-id=ev] output, .u2k3[data-id=ev] span')?.textContent.trim()); requestAnimationFrame(look); }; look(); });
-    await p.click('#u2roll .u2rec button'); await p.waitForTimeout(400); await p.click('#u2pk [data-film=kodak_ektar_100]'); await p.click('#u2pkdone'); await p.waitForTimeout(600); await u.quiet();
+    await p.click('#u2roll .u2rec button'); await p.waitForTimeout(400); await p.click('#u2pk [data-film=kodak_ektar_100]'); await p.click('#u2pkdone');
+    await p.waitForFunction(() => !document.getElementById('u2undo').disabled, null, { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(600); await u.quiet();   // on a slow machine the film lands seconds after the tap
     await cell(2); const can = await p.evaluate(() => !document.getElementById('u2undo').disabled); ok('a photo opened after a change to all: Annulla is there', can);
     if (can) {
       await p.click('#u2undo'); await p.waitForFunction(() => document.getElementById('stock').value === 'kodak_gold_200', null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(300); await u.quiet();
