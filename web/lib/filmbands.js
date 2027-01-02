@@ -8,7 +8,7 @@ import { DESK } from './util.js';
 
 const GRAIN_NAMES = ['finissima', 'fine', 'media', 'marcata', 'grossa'];   // by films.js filmCard's step
 const PAGES = [['films', 'Pellicola'], ['scan', 'Scanner'], ['presets', 'Preset']], DESK_TABS = [['films', 'Pellicole'], ['presets', 'Preset']];   // the desktop's card has the scanner under the films (D3)
-const MAKERS = ['Kodak', 'Fujifilm', 'Ilford', 'Altre'];   // the last: whoever has one stock here (Harman, LomoChrome)
+const MAKERS = ['Kodak', 'Fujifilm', 'Ilford', 'Altre'];   // the last: the small makers (CineStill, Harman, LomoChrome)
 const makerOf = (id) => { const m = filmOf(id).name.split(' ')[0]; return MAKERS.includes(m) ? m : MAKERS.at(-1); };
 /** Every stock, by maker (each one's black and white after its colours, as films.js lists them). */
 const STOCKS = MAKERS.flatMap((m) => FILMS.filter((f) => makerOf(f.id) === m));

@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.24**: **CineStill 50D e 400D.**
+  - Sotto Altre, accanto alla 800T. Sono da luce diurna: toni caldi, e l'alone rosso-arancio attorno alle luci forti.
+  - La 50D è la Kodak Vision3 50D senza lo strato nero sul retro: grana fine, da pieno sole.
+  - La 400D è fatta sulla Vision3 250D, come dicono quasi tutte le recensioni; CineStill però non lo conferma.
+  - Tutte e due sono **stime**, come la 800T: nessuna scansione vera su cui misurarle. L'alone si regola con Halation.
 - **v8.23**: **DNG, NEF e ORF: le luci che sembravano perse tornano.**
   - In un cielo molto chiaro il sensore spesso satura due colori su tre. Prima lì mettevamo un bianco piatto; ora il colore rimasto ridà la forma a nuvole e foschia.
   - Si vede già senza toccare nulla. Con HT luci il cielo scende ancora.

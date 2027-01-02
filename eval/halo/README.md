@@ -15,3 +15,9 @@ No real scan was measured: the numbers are choices, looked at on three raws (a n
 
 Known: a photo whose lamps are clipped far down (a night shot Auto cannot expose) shows weak rings; Halation goes up to 3. Not done: the C-41 colour
 shift of the real film (it is read as 500T is).
+
+## 50D and 400D (8.24)
+
+The same bare base (HALO_BARE) on the daylight stocks: 50D is Vision3 50D (Petapixel, Wikipedia, read 2027-01-02). 400D is taken for Vision3 250D: most reviews say so, its
+maker denies it (Fstoppers, Japan Camera Hunter, same day); how strong its halation is, the reviews do not agree. Seen on a street in the sun, a night market and a portrait:
+warmer than Portra 400, lamps ringed orange, a white shirt clean. Grain on the Frontier (eval/grain/ours.py): 1.4 and 1.6, next to Portra 160's 1.3 and 400's 1.7.

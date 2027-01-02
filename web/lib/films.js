@@ -49,7 +49,8 @@ export const FILM_DEFAULT = 'kodak_gold_200';
 // and Pro 400H (on C200 and X-Tra both keep 6.4's: their targets are estimates, the fit gained 0.1-0.3). Values: FILM_CHARACTER below.
 // halo: the light its base throws back (engine HalationParams), where it is not what the profile's antihalation says. CineStill 800T (8.15) is Vision3 500T sold without its remjet, the
 // black backing that takes that light: same emulsion, grain and sharpness, and a red ring around every lamp. Rated 800 and developed in C-41 by its maker, so the labs' scanners
-// read it. No real scan to fit: an estimate.
+// read it. No real scan to fit: an estimate. The 50D (8.24) is Vision3 50D in the same way. The 400D is taken for Vision3 250D: what most reviews say
+// (Petapixel, Emulsive, read 2027-01-02), while its maker says it is not; rated 400, it is exposed as it is sold.
 /** The base bare (choices, on a night market with bulbs and coloured lamps, eval/halo/README.md). strength: the engine takes a quarter of it, the profile is still 500T's with its
  * backing: 1 of the red layer's light over the threshold comes back, the red layer being the nearest to the base; the green gets a little (the ring turns orange next to the lamp).
  * first_sigma: the light turned back by a 0.12 mm base lands up to ~0.2 mm away. threshold: from 2.2 EV over mid grey: lamps, not a white coat (at 1.5 its edge was red too). */
@@ -72,6 +73,8 @@ export const FILMS = [
   { id: 'fujifilm_xtra_400', name: 'Fujifilm X-Tra 400', short: 'X-Tra 400', tag: 'xtra400', grain: { area: 0.0818, cloud: 4 }, scatter: [[2.43, 8.03], [0.76, 0.53, 0.49]], iso: 400 },
   { id: 'fujifilm_pro_400h', name: 'Fujifilm Pro 400H', short: 'Pro 400H', tag: 'pro400h', grain: { area: 0.105, cloud: 2.5 }, scatter: [[2.35, 8.83], [0.77, 0.56, 0.55]], iso: 400 },
   { id: 'cinestill_800t', name: 'CineStill 800T', short: 'CineStill 800T', tag: 'cinestill800t', profile: 'kodak_vision3_500t', grain: { area: 0.11, cloud: 3 }, scatter: [[2.21, 6.93], [0.75, 0.5, 0.45]], iso: 800, light: 3200, halo: HALO_BARE },
+  { id: 'cinestill_50d', name: 'CineStill 50D', short: 'CineStill 50D', tag: 'cinestill50d', profile: 'kodak_vision3_50d', grain: { area: 0.0581, cloud: 2.5 }, scatter: [[2.37, 7.54], [0.75, 0.4, 0.55]], iso: 50, halo: HALO_BARE },
+  { id: 'cinestill_400d', name: 'CineStill 400D', short: 'CineStill 400D', tag: 'cinestill400d', profile: 'kodak_vision3_250d', grain: { area: 0.0741, cloud: 2.6 }, scatter: [[1.95, 6.42], [0.75, 0.55, 0.53]], iso: 400, halo: HALO_BARE },
   { id: 'harman_phoenix_200', name: 'Harman Phoenix 200', short: 'Phoenix 200', tag: 'phoenix200', grain: { area: 0.627, cloud: 3.2 }, scatter: [[4.8, 7.8], [0.75, 0.55, 0.53]], iso: 200, interimage: 0 },
   { id: 'lomochrome_92_sunkissed', name: "LomoChrome Color '92 Sun-kissed", short: 'Sun-kissed', tag: 'sunkissed', grain: { area: 0.28, cloud: 3.2 }, scatter: [[4.8, 7.8], [0.75, 0.55, 0.53]], iso: 400, profile: 'kodak_gold_200' },
   { id: 'kodak_trix_400', name: 'Kodak Tri-X 400', short: 'Tri-X 400', tag: 'trix400', grain: { area: 0.5, cloud: 2.4, bw: true }, scatter: [[3.69, 3.69], [0, 0, 0]], iso: 400 },
@@ -157,6 +160,8 @@ const FILM_CARD = {
   fujifilm_xtra_400: { label: '#4faa78', grain: 2.3, line: 'Dolce, ombre verdi' },
   fujifilm_pro_400h: { label: '#93cdbd', grain: 1.8, line: 'Pastello' },
   cinestill_800t: { label: '#e08a86', grain: 2.0, line: 'Alone rosso', estimate: true },
+  cinestill_50d: { label: '#eaa27c', grain: 1.4, line: 'Sole, aloni rossi', estimate: true },
+  cinestill_400d: { label: '#dc8f9a', grain: 1.6, line: 'Giorno, aloni rossi', estimate: true },
   harman_phoenix_200: { label: '#b48ad6', grain: 3.2, line: 'Forti aloni', estimate: true },
   lomochrome_92_sunkissed: { label: '#d98a6a', grain: 2.3, line: 'Smorzata', estimate: true },
   kodak_trix_400: { label: '#d8d0c4', grain: 3.2, line: 'Il classico' },
