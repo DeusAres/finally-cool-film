@@ -15,7 +15,7 @@ const DIRECTION = [
   ['labLo', -5, 'frontier', 'p5', +1],         // Tono ombre Soft 5 (the full key): lighter shadows
   ['labSat', 6, 'frontier', 'C', +1],          // Saturazione +
   ['labBright', 4, 'frontier', 'C', +1],       // Bright +: primaries more saturated
-  ['htHi', 5, 'frontier', 'p95', -1],          // Hyper Tone luci: lights recovered (darker)
+  ['htHi', 5, 'frontier', 'L', -1],            // Hyper Tone luci: lights recovered (darker); not p95, this photo's sky is blown in the file and stays white (8.22)
   ['htLo', 5, 'frontier', 'p5', +1],           // Hyper Tone ombre: shadows opened
   ['hypersharp', 1, 'frontier', 'hf', +1],     // Hyper Sharpness: more fine detail
   ['mshift', 20, 'frontier', 'a', -1],         // Magenta <-> Verde +: greener

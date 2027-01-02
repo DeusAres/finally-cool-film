@@ -2,6 +2,11 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.22**: **Hyper Tone luci nuovo: niente aloni, e i bianchi hanno una forma.**
+  - Il cielo accanto a una cresta o ai rami scende quanto il resto: sparisce il bordo chiaro che restava attorno.
+  - Nuvole, pelo chiaro e stoffe bianche: le punte restano bianche e i lati in ombra si vedono. Nella foto di prova, sulle nuvole c'è metà contrasto in più.
+  - Un cielo bruciato nel file resta bianco: prima diventava una macchia grigio-beige.
+  - Le foto già modificate con HT luci cambiano un po'. Senza HT luci non cambia nulla.
 - **v8.21**: **Due rifiniture per il computer.**
   - Con la scelta della pellicola aperta, un clic sul messaggio sopra la foto non la chiude più.
   - Libreria: i `.tiff` già sviluppati hanno la miniatura in Safari (non provato lì). Chrome non legge i TIFF: lì restano senza.

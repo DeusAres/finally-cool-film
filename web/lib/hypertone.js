@@ -6,7 +6,8 @@
 // The input pass gives each pixel 2^(-level x this map) of light (hyperWGSL), so large bright areas reach the film darker and
 // large dark ones lighter while the detail inside them stays (it is not in the map).
 //
-// Edges: a self-guided filter (He et al. 2010) on log2 luminance (the shadows' on a pre-smoothed log, PRE_FRAC). Inside a window whose variance is below EDGE_EV² the
+// Edges: the lights' base is a bilateral one since 8.22 (LEVEL_EV); the shadows' a self-guided filter (He et al. 2010) on a pre-smoothed log2
+// luminance (PRE_FRAC). Inside a window whose variance is below EDGE_EV² the
 // output is the window mean (texture and small detail are flattened out of the base); across a step much larger than that
 // it follows the step, so the base does not bleed over a skyline (no halo).
 // No DOM: shared by app.js and node eval scripts.
@@ -43,7 +44,25 @@ const PRE_FRAC = 1 / 100;
 // (L* 66 at level 5); a larger EDGE_EV or a smaller radius widen the rim. The shadows keep 1 (their side was not asked; its
 // SHADOW_CYAN lift was measured with it).
 const DEAD_EV_HI = 0.5, DEAD_EV_LO = 1;
-// The shadows' dead zone ends in a soft knee KNEE_EV wide (quadratic, C1): with a hard corner, an area whose base hovers around
+// The lights' base since 8.22 (user, 2027-01-02: bright zones "si scassano", with halos; a hill in shade under a hazy sky with clouds, on his keys): the
+// guided filter let a big step into the window's mean, so the sky beside a dark ridge came down less than the sky above it (a light rim), and the clouds,
+// under 1 EV over their sky, rode on its base up to where the scanner gives ~5 L* to an EV. Now each pixel's base is the mean of the pixels of its own
+// level around it, a bilateral filter (Durand and Dorsey 2002, for this very job; on a grid: Chen, Paris and Durand 2007): a dark ridge is not in the
+// sky's mean. LEVEL_EV: how unlike, sigma in EV: 0.8 by eye and by the clouds' contrast (0.5 the same, mids a little flatter).
+const LEVEL_EV = 0.8, LEVEL_STEP = 0.5, CELL_PX = 4;
+// The whites: what stands out of its area inside a lowered one (cloud against cloud, the folds of a white shirt) is given WHITES more of its own contrast, in
+// full from 1 EV of excess, to make up for the scanner's curve, flatter up there: peaks stay white, their shaded sides come down. Read on the thumb, so
+// neither grain nor noise is in it. In the app, std of L* in the clouds of the user's photo: 1.6 before 8.22, 2.4 at 0.7, 2.6 at 0.9 (shades too blue, by eye). A
+// white shirt in the sun (a4543, level 5): 5 / 50 / 95 % of L* 74 / 80 / 83 before, 69 / 78 / 84 now. Lowering the whites themselves, the first try, only greyed them.
+const WHITES = 0.7;
+// What is blown in the file stays white: there is nothing to bring back, and lowered it was a flat beige-grey sky with a light rim (Yosemite's fall, NIC_8404, a blown
+// sky; as in the map before). Blown pixels all have one value: there 2.4 % of the frame lies in one PILE_EV step, its neighbours 0.01-0.07 %; the user's
+// photo and three Indigo raws, not blown, have no such step (at most twice their neighbours). The PILE numbers: choices inside that gap;
+// PILE_FULL, the share of the frame from which it counts in full, so that on a video a lamp coming in does not switch the lights at one frame.
+// The move fades by their share of the area and over the NEAR_EV under their value: without this a sky blown on one side only went from white to a grey corner
+// (a cat at a window, JPEG). 1 EV by eye on it; a face in the sun with clipped spots about it still comes down (a0941, L* 66 -> 58 at level 5).
+const PILE_EV = 0.04, PILE_TOP_EV = 1.5, PILE_X = 8, PILE_FULL = 0.01, NEAR_EV = 1;
+// The dead zones end in a soft knee (the lights' too since 8.22) KNEE_EV wide (quadratic, C1): with a hard corner, a dark area whose base hovers around
 // -1 EV broke into lifted and unlifted islands. 0.5 a choice (same prototype).
 const KNEE_EV = 0.5;
 // Edge stop for the shadows' base: a pixel takes at most the lift of its own (bare log) level SPILL_EV darker. The shadows'
@@ -68,6 +87,9 @@ const JPEG_FLOOR_EV = 6;
 // a half lift at DARK_T under the base, DARK_S wide. 1.5 / 0.5 EV: the expert's starting values, by eye on the cafe and pub
 // frames (eval/out/diag_ht_lr_*.jpg).
 const DARK_T = 1.5, DARK_S = 0.5;
+// The same for the lights (8.22): a pixel far darker than its bright area (twigs against the sky) is not lowered with it. Without it the move had to stop at the map's
+// edge, one map pixel (~4 px of 2000) short of the twig, which kept a light rim. LIGHT_S wide, a choice, and never under a quarter of the move: steeper would turn the order of the tones round.
+const LIGHT_S = 0.4;
 // An area that is the sensor's noise and little else (a flash frame's background, a night sky) gets its lift faded in over
 // NOISE_FADE_EV above the noise floor (smoothstep on the area's base): nothing recorded, little to open (user: such a
 // background lifts "un po'"). 2 EV a choice. Only where the floor is known (DNG NoiseProfile).
@@ -123,10 +145,61 @@ function guided(L, w, h, r, edge) {
   return base;
 }
 
-/** The shadows' excess beyond the dead zone (`d` EV below mid grey, > 0), through the soft knee: 0 up to DEAD_EV_LO - KNEE_EV/2,
- * then d - DEAD_EV_LO beyond DEAD_EV_LO + KNEE_EV/2. */
-function shadowExcess(d) {
-  const t = KNEE_EV / 2, x = d - DEAD_EV_LO;
+/** Where the file is blown: `top`, the log2 luminance above which (the fullest PILE_EV step of the top PILE_TOP_EV, over PILE_X times what the steps about it hold),
+ * and `sure`, 0..1, how far that step stands out (PILE_FULL); 0: nowhere. */
+function blownAt(L) {
+  let max = -Infinity;
+  for (const v of L) if (v > max) max = v;
+  const n = Math.round(PILE_TOP_EV / PILE_EV), count = new Float32Array(n + 4);   // [0] the top one
+  for (const v of L) { const k = Math.floor((max - v) / PILE_EV + 0.5); if (k < count.length) count[k]++; }
+  let at = -1, most = 0;
+  for (let k = 0; k < n; k++) {
+    const about = (count[k + 2] + count[k + 3] + (k > 2 ? count[k - 2] + count[k - 3] : 0)) / (k > 2 ? 4 : 2), over = count[k] - PILE_X * about;
+    if (over > most) { most = over; at = k; }
+  }
+  return { top: max - (at + 1) * PILE_EV, sure: Math.min(1, most / L.length / PILE_FULL) };
+}
+
+/** At each pixel, over those of its own level around it (LEVEL_EV), about 1/20 of the frame: `hi`, their mean, and `blown`, 0..1, how much they are so: their share over `top`, and and how near
+ * it their mean is (NEAR_EV). A bilateral grid, cells of CELL_PX x LEVEL_STEP. */
+function levelBase(L, w, h, { top, sure }) {
+  let min = Infinity, max = -Infinity;
+  for (const v of L) { if (v < min) min = v; if (v > max) max = v; }
+  const gw = Math.ceil(w / CELL_PX) + 1, gh = Math.ceil(h / CELL_PX) + 1, gl = Math.ceil((max - min) / LEVEL_STEP) + 2, n = gw * gh;
+  const grid = () => Array.from({ length: gl }, () => new Float32Array(n)), sum = grid(), cnt = grid(), over = sure > 0 ? grid() : null;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+    const c = Math.round(y / CELL_PX) * gw + Math.round(x / CELL_PX), z = (L[i] - min) / LEVEL_STEP, k = Math.floor(z), f = z - k;
+    sum[k][c] += L[i] * (1 - f); cnt[k][c] += 1 - f; sum[k + 1][c] += L[i] * f; cnt[k + 1][c] += f;
+    if (over && L[i] > top) { over[k][c] += 1 - f; over[k + 1][c] += f; }
+  }
+  // along the levels, then twice a box over the cells
+  const s = LEVEL_EV / LEVEL_STEP, reach = Math.ceil(2.5 * s), r = Math.max(1, Math.round(Math.max(w, h) / 20 / CELL_PX));
+  const blur = (g) => g.map((_, k) => {
+    const o = new Float32Array(n);
+    for (let j = Math.max(0, k - reach); j <= Math.min(gl - 1, k + reach); j++) { const t = Math.exp(-0.5 * ((j - k) / s) ** 2), a = g[j]; for (let i = 0; i < n; i++) o[i] += t * a[i]; }
+    return box(box(o, gw, gh, r), gw, gh, r);
+  });
+  const flat = (g) => { const o = new Float32Array(gl * n); blur(g).forEach((a, k) => o.set(a, k * n)); return o; };
+  const S = flat(sum), C = flat(cnt), O = over && flat(over), hi = new Float32Array(w * h), blown = new Float32Array(w * h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+    const X = x / CELL_PX, Y = y / CELL_PX, x0 = Math.floor(X), y0 = Math.floor(Y), fx = X - x0, fy = Y - y0, z = (L[i] - min) / LEVEL_STEP, k = Math.floor(z), fz = z - k, o = k * n + y0 * gw + x0;
+    let a = 0, b = 0, c = 0;
+    for (let q = 0; q < 8; q++) {
+      const t = (q & 1 ? fx : 1 - fx) * (q & 2 ? fy : 1 - fy) * (q & 4 ? fz : 1 - fz), at = o + (q & 1) + (q & 2 ? gw : 0) + (q & 4 ? n : 0);
+      if (t > 0) { a += t * S[at]; b += t * C[at]; if (O) c += t * O[at]; }
+    }
+    hi[i] = b > 1e-6 ? a / b : L[i];
+    if (!O) continue;
+    const t = Math.min(1, Math.max(0, (top - hi[i]) / NEAR_EV));
+    blown[i] = sure * (1 - t * t * (3 - 2 * t) * (b > 1e-6 ? 1 - c / b : 1));
+  }
+  return { hi, blown };
+}
+
+/** The excess beyond a dead zone of `dead` EV (`d` EV from mid grey, > 0), through the soft knee: 0 up to dead - KNEE_EV/2,
+ * then d - dead beyond dead + KNEE_EV/2. */
+function excess(d, dead) {
+  const t = KNEE_EV / 2, x = d - dead;
   return x <= -t ? 0 : x >= t ? x : (x + t) * (x + t) / (4 * t);
 }
 
@@ -134,14 +207,14 @@ function shadowExcess(d) {
 export const hyperYMin = (gain, noise) => (noise > 0 ? Y_MIN : MID_GREY / gain * 2 ** -JPEG_FLOOR_EV);
 
 /** The costly part of the map, the areas of a thumb (`rgb` w×h×3, scene-linear, upright as rendered; `luma`: its luminance
- * weights): its log2 luminance L from `yMin` up (hyperYMin) and the two filtered bases, `hi` the lights', `lo` the shadows'. The gain
+ * weights): its log2 luminance L from `yMin` up (hyperYMin), and the two bases, `hi` the lights', `lo` the shadows', and `blown` (levelBase). The gain
  * only moves mid grey over them, so while yMin stays (a raw with a noise profile) Esposizione asks for them once. */
 export function hyperAreas(rgb, w, h, luma, yMin, noise = 0) {
   const n = w * h, L = new Float32Array(n), off = NOISE_FLOOR_SIGMAS * noise;
   for (let i = 0; i < n; i++) L[i] = Math.log2(Math.max(yMin, off + luma[0] * rgb[3 * i] + luma[1] * rgb[3 * i + 1] + luma[2] * rgb[3 * i + 2]));
   const r = Math.max(1, Math.round(RADIUS_FRAC * Math.max(w, h)));
   const pr = Math.max(1, Math.round(PRE_FRAC * Math.max(w, h))), Ls = box(box(L, w, h, pr), w, h, pr);
-  return { w, h, L, hi: guided(L, w, h, r, EDGE_EV), lo: guided(Ls, w, h, r, EDGE_EV), off, yMin };
+  return { w, h, L, ...levelBase(L, w, h, blownAt(L)), lo: guided(Ls, w, h, r, EDGE_EV), off, yMin };
 }
 
 /**
@@ -153,18 +226,24 @@ export function hyperAreas(rgb, w, h, luma, yMin, noise = 0) {
  * Two bases: the lights' (bare log) and the shadows' (pre-smoothed, PRE_FRAC); where the lights' says bright it wins (a sky next to
  * a dark roof is never lifted by the shadows' wider base).
  */
-export function hyperToneMap({ w, h, L, hi, lo, off }, gain = 1) {
+export function hyperToneMap({ w, h, L, hi, blown, lo, off }, gain = 1) {
   const n = w * h, ref = Math.log2(MID_GREY / gain), full = new Float32Array(n), base = new Float32Array(n);
   const floor = off > 0 ? Math.log2(off) : -Infinity;   // the noise floor in the log (none known: no fade)
   for (let i = 0; i < n; i++) {
-    const up = hi[i] - ref - DEAD_EV_HI, b = Math.max(lo[i], L[i] - SPILL_EV);
+    const up = excess(hi[i] - ref, DEAD_EV_HI) * (1 - blown[i]), b = Math.max(lo[i], L[i] - SPILL_EV);
     const t = Math.min(1, Math.max(0, (b - floor) / NOISE_FADE_EV)), fade = t * t * (3 - 2 * t);
-    full[i] = up > 0 ? up : -shadowExcess(ref - b) * fade;
-    base[i] = b;
+    full[i] = up > 0 ? Math.max(0, up - WHITES * Math.min(1, up) * (L[i] - hi[i])) : -excess(ref - b, DEAD_EV_LO) * fade;
+    base[i] = up > 0 ? hi[i] : b;
   }
   const s = Math.min(1, MAP_LONG / Math.max(w, h)), mw = Math.max(1, Math.round(w * s)), mh = Math.max(1, Math.round(h * s));
   const ms = shrink(full, w, h, mw, mh), bs = shrink(base, w, h, mw, mh), map = new Float32Array(2 * mw * mh);
-  for (let i = 0; i < mw * mh; i++) { map[2 * i] = ms[i]; map[2 * i + 1] = bs[i]; }
+  // a light's move reaches one map pixel past its edge, with its base: what is dark there is left alone by its own tone (LIGHT_S)
+  for (let y = 0, i = 0; y < mh; y++) for (let x = 0; x < mw; x++, i++) {
+    let m = i;
+    for (let Y = Math.max(0, y - 1); Y <= Math.min(mh - 1, y + 1); Y++) for (let X = Math.max(0, x - 1); X <= Math.min(mw - 1, x + 1); X++) if (ms[Y * mw + X] > Math.max(0, ms[m])) m = Y * mw + X;
+    if (bs[i] > bs[m]) m = i;
+    map[2 * i] = ms[m]; map[2 * i + 1] = bs[m];
+  }
   return { map, w: mw, h: mh };
 }
 
@@ -223,7 +302,7 @@ fn hyperEv(pos: vec2<f32>) -> f32 {   // the area's move, EV of light (> 0 a lif
 fn hyperGain(pos: vec2<f32>, y: f32) -> vec3<f32> {   // at a pixel of luminance y (thumb units, noise offset in)
   let h = hyperAt(pos);
   var ev = -h.x * select(${arr}[${at0}u + 3u], ${arr}[${at0}u + 2u], h.x > 0.0);
-  if (ev > 0.0) { ev *= 1.0 / (1.0 + exp(-(log2(max(y, 1e-12)) - h.y + ${wf(DARK_T)}) / ${wf(DARK_S)})); }
+  ev *= 1.0 / (1.0 + exp(-(log2(max(y, 1e-12)) - h.y + ${wf(DARK_T)}) / select(max(${wf(LIGHT_S)}, -0.25 * ev), ${wf(DARK_S)}, ev > 0.0)));
   return exp2(vec3<f32>(ev * select(1.0, ${1 - SHADOW_CYAN}, ev > 0.0), ev, ev));
 }
 fn hyperLift(pos: vec2<f32>) -> f32 { return max(0.0, hyperEv(pos)); }`;
@@ -244,7 +323,7 @@ const moveCPU = (arr, at0, m) => -m * (m > 0 ? arr[at0 + 2] : arr[at0 + 3]);
 export function hyperGainCPU(arr, at0, x, y, fw, fh, lum, out) {
   const [m, b] = hyperAtCPU(arr, at0, x, y, fw, fh);
   let ev = moveCPU(arr, at0, m);
-  if (ev > 0) ev /= 1 + Math.exp(-(Math.log2(Math.max(lum, 1e-12)) - b + DARK_T) / DARK_S);
+  ev /= 1 + Math.exp(-(Math.log2(Math.max(lum, 1e-12)) - b + DARK_T) / (ev > 0 ? DARK_S : Math.max(LIGHT_S, -ev / 4)));
   out[0] = 2 ** (ev > 0 ? ev * (1 - SHADOW_CYAN) : ev); out[1] = out[2] = 2 ** ev;
   return out;
 }
