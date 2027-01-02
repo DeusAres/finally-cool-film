@@ -2,6 +2,10 @@
 
 Una voce per rilascio (la più recente in alto); misure e tarature in `eval/`.
 
+- **v8.23**: **DNG, NEF e ORF: le luci che sembravano perse tornano.**
+  - In un cielo molto chiaro il sensore spesso satura due colori su tre. Prima lì mettevamo un bianco piatto; ora il colore rimasto ridà la forma a nuvole e foschia.
+  - Si vede già senza toccare nulla. Con HT luci il cielo scende ancora.
+  - Spariscono anche le bolle bianco-rosa in certi cieli azzurri. Dove tutti e tre i colori sono saturi resta bianco.
 - **v8.22**: **Hyper Tone luci nuovo: niente aloni, e i bianchi hanno una forma.**
   - Il cielo accanto a una cresta o ai rami scende quanto il resto: sparisce il bordo chiaro che restava attorno.
   - Nuvole, pelo chiaro e stoffe bianche: le punte restano bianche e i lati in ombra si vedono. Nella foto di prova, sulle nuvole c'è metà contrasto in più.

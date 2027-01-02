@@ -177,11 +177,11 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
 // blown highlights of a raw (dng.js liftPixel): a patch with two channels at sensor white inside a flat field of one colour. An orange
 // cloud (blue measured far below) keeps its colour, 7.25; an overcast sky and a white shirt on a sensor weak in red go white, 4.48
 {
-  const blown = (wb, scene, gain) => {   // scene: white-balanced colour of the field, the patch is `gain` times it, clipped
+  const blown = (wb, scene, gain, patch = scene.map((v) => v * gain)) => {   // scene: white-balanced colour of the field, the patch is `gain` times it, clipped
     const n = 96, P = n + 2 * PAD, cfa = new Int16Array(P * P), top = Math.max(...wb), colorAt = (y, x) => (y & 1) + (x & 1);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const c = colorAt(y, x), k = Math.abs(x - 48) < 12 && Math.abs(y - 48) < 12 ? gain : 1;
-      cfa[(y + PAD) * P + x + PAD] = Math.round(Math.min(wb[c] / top, scene[c] * k) * CFA_WHITE);
+      const c = colorAt(y, x), v = (Math.abs(x - 48) < 12 && Math.abs(y - 48) < 12 ? patch : scene)[c];
+      cfa[(y + PAD) * P + x + PAD] = Math.round(Math.min(wb[c] / top, v) * CFA_WHITE);
     }
     const r = developCFA({ cfa, PW: P, PH: P, aW: n, aH: n, cx: 0, cy: 0, cw: n, ch: n, colorAt, wb, M: [1, 0, 0, 0, 1, 0, 0, 0, 1], maps: [] });
     return [...r.rgb.slice((48 * n + 48) * 3, (48 * n + 48) * 3 + 3)];
@@ -190,6 +190,10 @@ for (const [W, H] of [[4243, 2828], [2736, 3648], [3000, 3000], [401, 1999]]) fo
   const cloud = blown([2.47, 1, 1.59], [0.85, 0.36, 0.22], 1.3), sky = blown([1.7, 1, 1.8], [0.5, 0.5, 0.52], 1.5), shirt = blown([2.4, 1, 1.4], [0.33, 0.36, 0.38], 1.7);
   ok(spread(cloud) < 0.4, `blown orange cloud keeps its colour ${cloud.map((v) => v.toFixed(2))}`);
   ok(spread(sky) > 0.9, `blown overcast sky is white ${sky.map((v) => v.toFixed(2))}`);
+  // green and blue blown, red still measuring (a cloud in a blown blue sky, 8.23): more red is more light, and with red blown too it is white
+  const wb = [2.2, 1, 1.82], sky2 = [0.5, 0.7, 0.8], steps = [0.55, 0.65, 0.78, 0.9, 1.1].map((r) => blown(wb, sky2, 1, [r, 1.2, 1.2]));
+  ok(steps.every((v, i) => !i || v.every((c, k) => c >= steps[i - 1][k] - 1e-3) && v[1] > steps[i - 1][1] + 0.01), `blown sky: its clouds are still there ${steps.map((v) => v[1].toFixed(2))}`);
+  ok(steps[0][2] > steps[0][0] + 0.1 && spread(steps[4]) > 0.99, `blown sky: blue beside the blue, white where all is blown ${steps[0].map((v) => v.toFixed(2))} ${steps[4].map((v) => v.toFixed(2))}`);
   ok(spread(shirt) > 0.9, `blown white shirt is white ${shirt.map((v) => v.toFixed(2))}`);
 }
 // a raw's full frame read a strip at a time (raw.js rawStrip, demosaiced from the CFA): the bits of the whole decode, for every
